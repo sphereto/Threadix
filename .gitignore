@@ -1,0 +1,9 @@
+/target
+node_modules
+/dist
+/dist-portable
+/release
+/src-tauri/gen
+ThreadixData
+*.log
+.DS_Store

@@ -1,0 +1,63 @@
+name: Release
+
+# Push a tag like v0.1.0 to build the installer and the portable zip and publish a draft release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check version
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then node scripts/check-versions.mjs "${GITHUB_REF_NAME}"; else node scripts/check-versions.mjs; fi
+      - run: cargo test --workspace
+
+      # One build produces both: the installer bundles the same exe the portable zip contains.
+      - name: Build exe and installer
+        run: npm run tauri -- build --bundles nsis
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $v = (node -p "require('./package.json').version")
+          ./scripts/package-portable.ps1 -Version $v
+
+      - name: Collect installer and checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path release -Force | Out-Null
+          Copy-Item "target/release/bundle/nsis/*.exe" release/
+          Get-ChildItem release -File | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          } | Set-Content release/SHA256SUMS.txt -Encoding ascii
+          Get-Content release/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: threadix-windows
+          path: release/*
+          if-no-files-found: error
+
+      - name: Draft GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --draft --title "$GITHUB_REF_NAME" --generate-notes

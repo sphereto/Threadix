@@ -1,0 +1,31 @@
+# Builds the portable zip from an already-built release exe.
+# Usage: pwsh scripts/package-portable.ps1 -Version 0.1.0
+param([Parameter(Mandatory)][string]$Version)
+$ErrorActionPreference = "Stop"
+
+$exe = "target/release/threadix.exe"
+if (-not (Test-Path $exe)) { throw "Build first: $exe not found" }
+
+$name = "Threadix-$Version-portable-win-x64"
+$stage = "dist-portable/$name"
+Remove-Item dist-portable -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Path $stage | Out-Null
+
+Copy-Item $exe "$stage/Threadix.exe"
+Copy-Item LICENSE $stage
+@"
+Threadix (portable)
+
+Run Threadix.exe. Your data is kept in the ThreadixData folder next to it, so you can
+move or copy this whole folder (for example to a flash drive).
+
+Needs Windows 10 or 11 with the Microsoft Edge WebView2 Runtime (already present on
+up-to-date systems; if Threadix will not start, install it from
+https://developer.microsoft.com/microsoft-edge/webview2/).
+
+Only run one copy at a time per folder. Keep the drive connected while Threadix is open.
+"@ | Set-Content "$stage/README.txt" -Encoding utf8
+
+New-Item -ItemType Directory -Path release -Force | Out-Null
+Compress-Archive -Path $stage -DestinationPath "release/$name.zip" -Force
+Write-Host "Created release/$name.zip"

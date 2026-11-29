@@ -1,0 +1,72 @@
+import { useEffect, useState } from "preact/hooks";
+import type { Layout, Nav } from "../../lib/api";
+
+interface Props {
+  url: string;
+  adding: boolean;
+  hasActive: boolean;
+  layout: Layout;
+  error: string;
+  toast: { text: string; onClick?: () => void } | null;
+  onNav: (n: Nav) => void;
+  onSubmit: (value: string) => void;
+  onCancelAdd: () => void;
+  onLayout: (l: Layout) => void;
+  onLock: () => void;
+  onQuit: () => void;
+}
+
+const LAYOUTS: { id: Layout; label: string; title: string }[] = [
+  { id: "single", label: "1", title: "One session" },
+  { id: "split2", label: "2", title: "Two side by side" },
+  { id: "split3", label: "3", title: "Three side by side" },
+];
+
+export function Toolbar(p: Props) {
+  const [value, setValue] = useState(p.url);
+  useEffect(() => setValue(p.adding ? "https://" : p.url), [p.url, p.adding]);
+
+  return (
+    <header class="toolbar">
+      <button class="ghost" aria-label="Back" title="Back" disabled={!p.hasActive} onClick={() => p.onNav("back")}>←</button>
+      <button class="ghost" aria-label="Forward" title="Forward" disabled={!p.hasActive} onClick={() => p.onNav("forward")}>→</button>
+      <button class="ghost" aria-label="Reload" title="Reload" disabled={!p.hasActive} onClick={() => p.onNav("reload")}>⟳</button>
+      <form
+        class="address"
+        onSubmit={(e) => {
+          e.preventDefault();
+          p.onSubmit(value);
+        }}
+      >
+        <input
+          style="width:100%"
+          aria-label={p.adding ? "Address of the new session" : "Address"}
+          spellcheck={false}
+          autofocus={p.adding}
+          value={value}
+          disabled={!p.hasActive && !p.adding}
+          onInput={(e) => setValue(e.currentTarget.value)}
+          onKeyDown={(e) => e.key === "Escape" && p.adding && p.onCancelAdd()}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      </form>
+      <div class="error" role="alert">{p.error}</div>
+      {p.toast && (
+        <button class="ghost toast" onClick={p.toast.onClick} title={p.toast.text}>
+          {p.toast.text}
+        </button>
+      )}
+      <span class="sep" />
+      <div class="seg" role="group" aria-label="Layout">
+        {LAYOUTS.map((l) => (
+          <button key={l.id} class={p.layout === l.id ? "on" : ""} aria-pressed={p.layout === l.id} title={l.title} onClick={() => p.onLayout(l.id)}>
+            {l.label}
+          </button>
+        ))}
+      </div>
+      <span class="sep" />
+      <button onClick={p.onLock} title="Lock (keeps Threadix open)">Lock</button>
+      <button class="ghost" onClick={p.onQuit} title="Lock and quit">Quit</button>
+    </header>
+  );
+}

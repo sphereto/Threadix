@@ -1,0 +1,43 @@
+# Architecture
+
+```
+crates/storage    paths, atomic writes, settings, ids          (no crypto, no UI)
+crates/security   secret rules, Argon2id, key wrap, lockout, vault   (no UI)
+src-tauri         Tauri shell: commands -> services -> host     (Windows)
+src               Preact UI: features/, lib/api.ts, pure layout.ts
+```
+
+Dependencies point one way: `src-tauri -> security -> storage`. The two crates know nothing about
+Tauri, so everything that matters for correctness is unit-tested without a window.
+
+## Shell (src-tauri/src)
+
+| module | job |
+|---|---|
+| `commands/` | the only functions the UI can call. Validate, delegate, return. |
+| `workspace` | services: apply frames, save logins, lock, shutdown, background upkeep |
+| `host` | owns the session webviews. **The seam for WebView2-specific work** (shared-process profiles, suspend/resume): replace its internals without touching commands or UI |
+| `state` | keys, vault data and settings behind short-lived locks |
+| `shell` | startup, single-instance guard, main window |
+| `error` | one `ApiError` shape for the UI |
+
+## Data flow
+
+1. The UI measures its content area and sends frames (`set_frames`). Rust holds **no layout math**.
+2. `host` creates each session webview on first show (lazy), restores its cookies, then navigates.
+3. Every 30 s, and on lock or exit, cookies are read back into the vault (a session that reads
+   empty keeps its old entry).
+4. Lock closes all sessions, deletes the on-computer webview data, and drops the key.
+
+## Editions
+
+One binary, two layouts, chosen at startup (`storage::paths`):
+- **Portable**: `ThreadixData/` beside the exe.
+- **Installed**: `uninstall.exe` beside the exe -> `%APPDATA%\Threadix`.
+- `THREADIX_DATA_DIR` overrides both.
+
+## Decisions still open (spikes on Windows)
+
+1. Can sessions share one WebView2 process using separate profiles?
+2. Can hidden sessions be suspended and resumed with their page intact? (Today: optional unload.)
+3. Can menus/dialogs float above session webviews? (Today: the UI avoids overlays entirely.)

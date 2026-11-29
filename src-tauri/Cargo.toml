@@ -1,0 +1,38 @@
+[package]
+name = "threadix"
+description = "Portable, locked, multi-session AI workspace (Windows)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
+name = "threadix_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+threadix-storage = { path = "../crates/storage" }
+threadix-security = { path = "../crates/security" }
+# "unstable" enables window.add_child (several webviews in one window).
+tauri = { version = "2", features = ["unstable"] }
+tauri-plugin-dialog = "2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["time", "sync"] }
+webbrowser = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Embeds the built UI into the binary. Release builds must enable this (the Tauri CLI does).
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints]
+workspace = true

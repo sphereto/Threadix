@@ -1,0 +1,5 @@
+# Windows-only project, but keep the repo's own line endings stable for formatters and CI.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.ico binary
+*.png binary
