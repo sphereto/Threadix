@@ -13,6 +13,12 @@ Principle: only solid core features. Everything else is added later, one at a ti
 - Single instance per drive, drive-removed warning, window size and position remembered
 - Core shortcuts: new tab, close tab, next/previous tab, reload, lock
 
+## Status
+Built, awaiting Windows testing: lock screen, vault, sessions, layouts, downloads, popups, window state,
+single instance, error panel + watchdog, in-page shortcuts, settings (change secret, idle unload,
+diagnostics), save-failed banner, file logging.
+Still open: the three WebView2 spikes (see ARCHITECTURE.md), code signing.
+
 ## Not in v1 (revisit later)
 Smart layout, tab colour/pin/duplicate, command palette, Lite mode, animated visuals, idle auto-lock,
 macOS and Linux, code signing, in-app updates.

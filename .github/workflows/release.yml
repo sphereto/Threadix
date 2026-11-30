@@ -1,63 +1,84 @@
 name: Release
 
-# Push a tag like v0.1.0 to build the installer and the portable zip and publish a draft release.
+# The release button: Actions > Release > Run workflow, enter the version, done.
+# Pushing a tag like v0.1.0 does the same thing.
+#
+# Flow: verify the version -> run CI -> build -> create the GitHub release with
+# the installer, the portable zip and SHA256SUMS.txt.
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 0.1.0 (must match Cargo.toml and package.json)"
+        required: true
+        type: string
+      draft:
+        description: "Create as a draft so you can review it before publishing"
+        type: boolean
+        default: true
+      prerelease:
+        description: "Mark as a pre-release"
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Check version
-        shell: bash
+      - name: Resolve and check the version
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then node scripts/check-versions.mjs "${GITHUB_REF_NAME}"; else node scripts/check-versions.mjs; fi
-      - run: cargo test --workspace
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then RAW="${GITHUB_REF_NAME}"; else RAW="${INPUT_VERSION}"; fi
+          VERSION="${RAW#v}"
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "::error::'$RAW' is not a version like 1.2.3"; exit 1
+          fi
+          node scripts/check-versions.mjs "v$VERSION"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::Release v$VERSION already exists"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      # One build produces both: the installer bundles the same exe the portable zip contains.
-      - name: Build exe and installer
-        run: npm run tauri -- build --bundles nsis
+  ci:
+    needs: verify
+    uses: ./.github/workflows/ci.yml
 
-      - name: Package portable zip
-        shell: pwsh
-        run: |
-          $v = (node -p "require('./package.json').version")
-          ./scripts/package-portable.ps1 -Version $v
+  build:
+    needs: [verify, ci]
+    uses: ./.github/workflows/build.yml
 
-      - name: Collect installer and checksums
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path release -Force | Out-Null
-          Copy-Item "target/release/bundle/nsis/*.exe" release/
-          Get-ChildItem release -File | ForEach-Object {
-            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-            "$h  $($_.Name)"
-          } | Set-Content release/SHA256SUMS.txt -Encoding ascii
-          Get-Content release/SHA256SUMS.txt
-
-      - uses: actions/upload-artifact@v4
+  publish:
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
           name: threadix-windows
-          path: release/*
-          if-no-files-found: error
-
-      - name: Draft GitHub release
-        if: github.ref_type == 'tag'
+          path: release
+      - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
+          VERSION: ${{ needs.verify.outputs.version }}
+          DRAFT: ${{ github.event_name == 'push' || inputs.draft }}
+          PRERELEASE: ${{ inputs.prerelease || contains(needs.verify.outputs.version, '-') }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/* --draft --title "$GITHUB_REF_NAME" --generate-notes
+          FLAGS=""
+          [ "$DRAFT" = "true" ] && FLAGS="$FLAGS --draft"
+          [ "$PRERELEASE" = "true" ] && FLAGS="$FLAGS --prerelease"
+          gh release create "v$VERSION" release/* \
+            --title "Threadix v$VERSION" --generate-notes --target "$GITHUB_SHA" $FLAGS

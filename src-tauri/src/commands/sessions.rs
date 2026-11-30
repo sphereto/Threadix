@@ -6,7 +6,7 @@ use crate::{
     workspace,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::State;
 use threadix_storage::settings::{self, Layout, Session};
 
 #[derive(Serialize)]
@@ -116,7 +116,21 @@ pub async fn set_frames(state: State<'_, AppState>, frames: Vec<FrameFor>) -> Ap
 }
 
 #[tauri::command]
-pub fn open_downloads(app: AppHandle) -> ApiResult<()> {
-    let dir = app.path().download_dir().map_err(ApiError::internal)?;
-    webbrowser::open(&dir.to_string_lossy()).map_err(ApiError::internal)
+pub fn session_retry(state: State<'_, AppState>, id: String) -> ApiResult<()> {
+    require_unlocked(&state)?;
+    let url = state
+        .settings()
+        .sessions
+        .into_iter()
+        .find(|s| s.id == id)
+        .map(|s| s.url)
+        .ok_or_else(ApiError::not_found)?;
+    state.host.navigate(&id, &url).map_err(ApiError::internal)
+}
+
+#[tauri::command]
+pub fn focus_session(state: State<'_, AppState>, id: String) -> ApiResult<()> {
+    require_unlocked(&state)?;
+    state.host.focus(&id);
+    Ok(())
 }

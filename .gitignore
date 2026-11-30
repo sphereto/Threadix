@@ -1,6 +1,7 @@
 /target
 node_modules
 /dist
+/dist-preview
 /dist-portable
 /release
 /src-tauri/gen

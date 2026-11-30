@@ -5,7 +5,8 @@
 //! - `host`          owns the session webviews (the seam for WebView2-specific work)
 //! - `state`         shared state: keys, vault, settings
 //! - `shell`         app startup and the main window
-//! - small leaf modules: `cookies`, `downloads`, `popup`, `single`, `window_state`, `host_dir`, `error`
+//! - small leaf modules: `cookies`, `downloads`, `popup`, `single`, `window_state`, `host_dir`, `error`,
+//!   `logging`, `watchdog` (stuck pages), `shortcuts` (keys that work inside pages)
 
 mod commands;
 mod cookies;
@@ -13,10 +14,13 @@ mod downloads;
 mod error;
 mod host;
 mod host_dir;
+mod logging;
 mod popup;
 mod shell;
+mod shortcuts;
 mod single;
 mod state;
+mod watchdog;
 mod window_state;
 mod workspace;
 
@@ -38,7 +42,12 @@ pub fn run() {
             commands::sessions::session_nav,
             commands::sessions::set_layout,
             commands::sessions::set_frames,
-            commands::sessions::open_downloads,
+            commands::sessions::session_retry,
+            commands::sessions::focus_session,
+            commands::app::get_settings,
+            commands::app::set_idle_unload,
+            commands::app::get_diagnostics,
+            commands::app::open_path,
         ])
         .setup(shell::setup)
         .run(tauri::generate_context!())

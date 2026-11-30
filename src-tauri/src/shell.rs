@@ -1,6 +1,8 @@
 //! App startup and the main window.
 
-use crate::{host::SessionHost, host_dir, single, state::AppState, window_state, workspace};
+use crate::{
+    host::SessionHost, host_dir, logging, single, state::AppState, window_state, workspace,
+};
 use tauri::{
     webview::WebviewBuilder, window::WindowBuilder, App, AppHandle, LogicalPosition, LogicalSize,
     Manager, WebviewUrl, WindowEvent,
@@ -17,6 +19,13 @@ type SetupResult = Result<(), Box<dyn std::error::Error>>;
 pub fn setup(app: &mut App) -> SetupResult {
     let paths = DataPaths::resolve()?;
     paths.ensure()?;
+    logging::init(&paths.logs());
+    log::info!(
+        "Threadix {} starting ({:?} edition, WebView {})",
+        env!("CARGO_PKG_VERSION"),
+        paths.edition(),
+        tauri::webview_version().unwrap_or_else(|_| "unknown".into())
+    );
 
     // One copy per data folder: two would overwrite each other's vault.
     match single::acquire(&paths.lock_file()) {

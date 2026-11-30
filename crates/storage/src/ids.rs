@@ -10,9 +10,23 @@ pub fn new_session_id() -> Result<String> {
     ))
 }
 
+/// 32 hex characters of randomness, for values a page must not be able to guess.
+pub fn new_token() -> Result<String> {
+    let mut b = [0u8; 16];
+    getrandom::getrandom(&mut b).map_err(|_| Error::Random)?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tokens_are_long_and_unique() {
+        let (a, b) = (new_token().unwrap(), new_token().unwrap());
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, b);
+    }
 
     #[test]
     fn ids_are_well_formed_and_unique() {

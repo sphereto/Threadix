@@ -24,7 +24,7 @@ export function LockScreen({ status, notice, onDone }: Props) {
   async function submit(e: Event) {
     e.preventDefault();
     if (busy || wait > 0) return;
-    if (setup && secret !== again) return setError("The two entries don't match.");
+    if (setup && secret !== again) return setError("The two entries don’t match.");
     setBusy(true);
     setError("");
     try {

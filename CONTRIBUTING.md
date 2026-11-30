@@ -32,6 +32,13 @@ New logic should land in a crate or a pure function first, with a test. See `doc
 4. Commit using clear messages (e.g. `fix: handle empty input`).
 5. Open a pull request and fill in the template.
 
+## Releasing
+
+Maintainers: bump the version in `Cargo.toml` (`[workspace.package]`) and `package.json`, merge to
+`main`, then go to **Actions > Release > Run workflow** and enter that version. CI runs first, then the
+installer and portable zip are built and attached to a draft GitHub release. To try a build without
+releasing, run **Actions > Build** and download the `threadix-windows` artifact.
+
 ## Reporting bugs and requesting features
 
 Use the issue templates. Include steps to reproduce, what you expected, and what happened.

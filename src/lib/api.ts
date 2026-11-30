@@ -30,6 +30,17 @@ export interface Frame {
   w: number;
   h: number;
 }
+export interface Diagnostics {
+  version: string;
+  edition: "portable" | "installed";
+  data_dir: string;
+  webview: string;
+}
+export type PathTarget = "data" | "logs" | "downloads";
+export type ShortcutEvent =
+  | { action: "new_tab" | "focus_address" | "next_tab" | "prev_tab" | "lock" }
+  | { action: "select_tab"; index: number };
+
 export interface Outcome {
   warning: string | null;
 }
@@ -71,7 +82,13 @@ export const api = {
   sessionNav: (id: string, action: Nav) => call<void>("session_nav", { id, action }),
   setLayout: (layout: Layout) => call<void>("set_layout", { layout }),
   setFrames: (frames: Frame[]) => call<void>("set_frames", { frames }),
-  openDownloads: () => call<void>("open_downloads"),
+  sessionRetry: (id: string) => call<void>("session_retry", { id }),
+  focusSession: (id: string) => call<void>("focus_session", { id }),
+  getSettings: () => call<{ idle_unload_minutes: number }>("get_settings"),
+  setIdleUnload: (minutes: number) => call<void>("set_idle_unload", { minutes }),
+  changeSecret: (oldSecret: string, newSecret: string) => call<void>("change_secret", { old: oldSecret, new: newSecret }),
+  getDiagnostics: () => call<Diagnostics>("get_diagnostics"),
+  openPath: (target: PathTarget) => call<void>("open_path", { target }),
 };
 
 export interface PageEvent {
@@ -86,3 +103,9 @@ export interface DownloadEvent {
 export const onPage = (fn: (e: PageEvent) => void): Promise<UnlistenFn> => listen<PageEvent>("session-page", (e) => fn(e.payload));
 export const onDownload = (fn: (e: DownloadEvent) => void): Promise<UnlistenFn> =>
   listen<DownloadEvent>("download", (e) => fn(e.payload));
+export const onSessionError = (fn: (e: { id: string; reason: string }) => void): Promise<UnlistenFn> =>
+  listen<{ id: string; reason: string }>("session-error", (e) => fn(e.payload));
+export const onShortcut = (fn: (e: ShortcutEvent) => void): Promise<UnlistenFn> =>
+  listen<ShortcutEvent>("shortcut", (e) => fn(e.payload));
+export const onVaultStatus = (fn: (ok: boolean) => void): Promise<UnlistenFn> =>
+  listen<{ ok: boolean }>("vault-status", (e) => fn(e.payload.ok));

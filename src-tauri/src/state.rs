@@ -123,6 +123,10 @@ impl AppState {
             ),
             Err(e) => return Err(e),
         };
+        if warning.is_some() {
+            log::warn!("vault could not be read; starting empty");
+        }
+        log::info!("unlocked");
         *lock(&self.vault_data) = data;
         *lock(&self.key) = Some(key);
         Ok(warning)

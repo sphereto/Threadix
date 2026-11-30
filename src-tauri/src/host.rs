@@ -2,7 +2,11 @@
 //! WebView2-specific improvements (shared-process profiles, suspend/resume) can replace the
 //! internals later without touching commands or the UI.
 
-use crate::{cookies, downloads, popup};
+use crate::{
+    cookies, downloads, popup,
+    shortcuts::{self, Shortcut},
+    watchdog::{Watchdog, LOAD_TIMEOUT},
+};
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -11,11 +15,11 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    webview::{DownloadEvent, PageLoadEvent, WebviewBuilder},
+    webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder},
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl,
 };
 use threadix_security::vault::StoredCookie;
-use threadix_storage::settings::Session;
+use threadix_storage::{ids, settings::Session};
 
 /// A rectangle in the UI webview's coordinates (logical pixels), which equal window coordinates.
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -55,6 +59,12 @@ struct PageEvent {
 }
 
 #[derive(serde::Serialize, Clone)]
+struct ErrorEvent {
+    id: String,
+    reason: &'static str,
+}
+
+#[derive(serde::Serialize, Clone)]
 struct DownloadNote {
     name: String,
     ok: bool,
@@ -65,10 +75,44 @@ struct Live {
     since: Instant,
 }
 
+/// Tell the UI, and for the shortcuts that edit the address bar, move keyboard focus to it.
+fn deliver(app: &AppHandle, s: Shortcut) {
+    if s.wants_ui_focus() {
+        if let Some(ui) = app.get_webview("ui") {
+            let _ = ui.set_focus();
+        }
+    }
+    let _ = app.emit_to("ui", "shortcut", &s);
+}
+
+/// Start the stuck-page timer for a navigation.
+fn watch(app: &AppHandle, wd: &Watchdog, id: &str) {
+    let generation = wd.start(id);
+    let (app, wd, id) = (app.clone(), wd.clone(), id.to_string());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(LOAD_TIMEOUT).await;
+        if wd.expire(&id, generation) {
+            log::warn!(
+                "session {id} did not finish loading within {}s",
+                LOAD_TIMEOUT.as_secs()
+            );
+            let _ = app.emit_to(
+                "ui",
+                "session-error",
+                ErrorEvent {
+                    id,
+                    reason: "timeout",
+                },
+            );
+        }
+    });
+}
+
 pub struct SessionHost {
     app: AppHandle,
     data_root: PathBuf,
     live: Mutex<HashMap<String, Live>>,
+    watchdog: Watchdog,
     /// Serialises layout changes so two quick resizes can't both create the same webview.
     gate: tokio::sync::Mutex<()>,
 }
@@ -79,6 +123,7 @@ impl SessionHost {
             app,
             data_root,
             live: Mutex::new(HashMap::new()),
+            watchdog: Watchdog::default(),
             gate: tokio::sync::Mutex::new(()),
         }
     }
@@ -135,24 +180,37 @@ impl SessionHost {
         let window = self.app.get_window("main").ok_or("main window is gone")?;
         let dir = self.data_root.join(&session.id);
         let (app_new, app_page, app_dl) = (self.app.clone(), self.app.clone(), self.app.clone());
+        let wd = self.watchdog.clone();
+        let token = ids::new_token().map_err(|e| e.to_string())?;
 
         let builder = WebviewBuilder::new(
             &session.id,
             WebviewUrl::External("about:blank".parse().expect("valid url")),
         )
         .data_directory(dir)
-        .on_new_window(move |url, features| popup::route(&app_new, url, features))
+        .initialization_script(shortcuts::init_script(&token))
+        .on_new_window(move |url, features| {
+            if url.scheme() == shortcuts::SCHEME {
+                // Our own shortcut channel (see shortcuts.rs): act on it, never open a window.
+                if let Some(s) = shortcuts::parse(&url, &token) {
+                    deliver(&app_new, s);
+                }
+                return NewWindowResponse::Deny;
+            }
+            popup::route(&app_new, url, features)
+        })
         .on_page_load(move |wv, payload| {
+            let id = wv.label().to_string();
+            let url = payload.url().to_string();
             let loading = matches!(payload.event(), PageLoadEvent::Started);
-            let _ = app_page.emit_to(
-                "ui",
-                "session-page",
-                PageEvent {
-                    id: wv.label().to_string(),
-                    url: payload.url().to_string(),
-                    loading,
-                },
-            );
+            if url != "about:blank" {
+                if loading {
+                    watch(&app_page, &wd, &id);
+                } else {
+                    wd.finish(&id);
+                }
+            }
+            let _ = app_page.emit_to("ui", "session-page", PageEvent { id, url, loading });
         })
         .on_download(move |_wv, event| {
             match event {
@@ -228,6 +286,7 @@ impl SessionHost {
     }
 
     pub fn close(&self, id: &str) {
+        self.watchdog.finish(id);
         if let Some(wv) = self.app.get_webview(id) {
             let _ = wv.close();
         }
@@ -256,6 +315,13 @@ impl SessionHost {
         match self.app.get_webview(id) {
             Some(wv) => wv.navigate(url).map_err(|e| e.to_string()),
             None => Ok(()), // not loaded yet: it will open the saved address when first shown
+        }
+    }
+
+    /// Give keyboard focus to a session's page (after switching to it).
+    pub fn focus(&self, id: &str) {
+        if let Some(wv) = self.app.get_webview(id) {
+            let _ = wv.set_focus();
         }
     }
 

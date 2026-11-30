@@ -20,6 +20,9 @@ Tauri, so everything that matters for correctness is unit-tested without a windo
 | `state` | keys, vault data and settings behind short-lived locks |
 | `shell` | startup, single-instance guard, main window |
 | `error` | one `ApiError` shape for the UI |
+| `watchdog` | spots pages that never finish loading (45 s); the UI shows an error panel in that column |
+| `shortcuts` | keys that keep working while a chat page has focus, relayed through a per-session token over `window.open` |
+| `logging` | `logs/threadix.log`, rotated at 1 MB; never records secrets, cookies or full addresses |
 
 ## Data flow
 
@@ -27,7 +30,10 @@ Tauri, so everything that matters for correctness is unit-tested without a windo
 2. `host` creates each session webview on first show (lazy), restores its cookies, then navigates.
 3. Every 30 s, and on lock or exit, cookies are read back into the vault (a session that reads
    empty keeps its old entry).
-4. Lock closes all sessions, deletes the on-computer webview data, and drops the key.
+4. A save that fails (drive pulled?) is retried every 30 s and the UI shows a warning banner.
+5. A session that fails to load is left out of the frames, so its webview is hidden and the UI's own
+   error panel shows through. This is how the UI shows anything over a session without overlays.
+6. Lock closes all sessions, deletes the on-computer webview data, and drops the key.
 
 ## Editions
 

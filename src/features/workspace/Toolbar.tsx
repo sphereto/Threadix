@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Layout, Nav } from "../../lib/api";
 
 interface Props {
@@ -7,6 +7,9 @@ interface Props {
   hasActive: boolean;
   layout: Layout;
   error: string;
+  focusTick: number;
+  settingsOpen: boolean;
+  onSettings: () => void;
   toast: { text: string; onClick?: () => void } | null;
   onNav: (n: Nav) => void;
   onSubmit: (value: string) => void;
@@ -24,7 +27,12 @@ const LAYOUTS: { id: Layout; label: string; title: string }[] = [
 
 export function Toolbar(p: Props) {
   const [value, setValue] = useState(p.url);
+  const input = useRef<HTMLInputElement>(null);
   useEffect(() => setValue(p.adding ? "https://" : p.url), [p.url, p.adding]);
+  // Ctrl+T / Ctrl+L, or opening the "new session" row, put the cursor in the address bar.
+  useEffect(() => {
+    if (p.focusTick > 0 || p.adding) input.current?.focus();
+  }, [p.focusTick, p.adding]);
 
   return (
     <header class="toolbar">
@@ -42,7 +50,7 @@ export function Toolbar(p: Props) {
           style="width:100%"
           aria-label={p.adding ? "Address of the new session" : "Address"}
           spellcheck={false}
-          autofocus={p.adding}
+          ref={input}
           value={value}
           disabled={!p.hasActive && !p.adding}
           onInput={(e) => setValue(e.currentTarget.value)}
@@ -65,7 +73,8 @@ export function Toolbar(p: Props) {
         ))}
       </div>
       <span class="sep" />
-      <button onClick={p.onLock} title="Lock (keeps Threadix open)">Lock</button>
+      <button class={p.settingsOpen ? "on" : ""} aria-pressed={p.settingsOpen} onClick={p.onSettings}>Settings</button>
+      <button onClick={p.onLock} title="Lock (Ctrl+Shift+L)">Lock</button>
       <button class="ghost" onClick={p.onQuit} title="Lock and quit">Quit</button>
     </header>
   );

@@ -1,13 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { api, ApiError, onDownload, onPage, type Layout, type Nav, type Session } from "../../lib/api";
+import {
+  api,
+  ApiError,
+  onDownload,
+  onPage,
+  onSessionError,
+  onShortcut,
+  onVaultStatus,
+  type Frame,
+  type Layout,
+  type Nav,
+  type Session,
+  type ShortcutEvent,
+} from "../../lib/api";
+import { SettingsView } from "./SettingsView";
 import { TabStrip } from "./TabStrip";
 import { Toolbar } from "./Toolbar";
 import { columnsFor, framesFor, visibleSessions, windowStart } from "./layout";
+import { shortcutFor, stepTab } from "./shortcuts";
 
 interface Props {
   notice: string | null;
   onLocked: (warning: string | null) => void;
 }
+
+const toggle = (set: Set<string>, id: string, on: boolean) => {
+  if (set.has(id) === on) return set;
+  const next = new Set(set);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
+};
 
 export function Workspace({ notice, onLocked }: Props) {
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -15,25 +38,96 @@ export function Workspace({ notice, onLocked }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [start, setStart] = useState(0);
   const [urls, setUrls] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState<Set<string>>(new Set());
+  const [errors, setErrors] = useState<Set<string>>(new Set());
+  const [placed, setPlaced] = useState<Frame[]>([]); // frames relative to the content area
+  const [view, setView] = useState<"sessions" | "settings">("sessions");
   const [adding, setAdding] = useState(false);
+  const [focusTick, setFocusTick] = useState(0);
+  const [saveOk, setSaveOk] = useState(true);
   const [error, setError] = useState(notice ?? "");
   const [download, setDownload] = useState<string | null>(null);
   const contentRef = useRef<HTMLElement>(null);
 
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : String(e));
+  const run = (p: Promise<unknown>) => p.catch(fail);
 
-  // initial load + events from Rust
+  const select = (id: string) => {
+    setActiveId(id);
+    setAdding(false);
+    setView("sessions");
+    setTimeout(() => void api.focusSession(id).catch(() => {}), 150); // after the page is shown
+  };
+  const doLock = () => run(api.lock().then((o) => onLocked(o.warning)));
+
+  function runShortcut(s: ShortcutEvent) {
+    switch (s.action) {
+      case "new_tab":
+        setView("sessions");
+        setAdding(true);
+        setFocusTick((t) => t + 1);
+        break;
+      case "focus_address":
+        setView("sessions");
+        setFocusTick((t) => t + 1);
+        break;
+      case "next_tab":
+      case "prev_tab": {
+        const id = stepTab(sessions.map((x) => x.id), activeId, s.action === "next_tab" ? 1 : -1);
+        if (id) select(id);
+        break;
+      }
+      case "select_tab": {
+        const id = sessions[s.index]?.id;
+        if (id) select(id);
+        break;
+      }
+      case "lock":
+        void doLock();
+        break;
+    }
+  }
+  // Event handlers below are registered once, so they call through a ref to see fresh state.
+  const latest = useRef({ runShortcut, errors });
+  latest.current = { runShortcut, errors };
+
   useEffect(() => {
     api.getWorkspace().then((w) => {
       setSessions(w.sessions);
       setLayout(w.layout);
       setActiveId(w.sessions[0]?.id ?? null);
     }, fail);
+
     const subs = [
-      onPage((e) => setUrls((u) => ({ ...u, [e.id]: e.url }))),
+      onPage((e) => {
+        setUrls((u) => ({ ...u, [e.id]: e.url }));
+        setLoading((l) => toggle(l, e.id, e.loading));
+        setErrors((x) => toggle(x, e.id, false)); // any page activity means it is not stuck
+      }),
+      onSessionError((e) => {
+        setErrors((x) => toggle(x, e.id, true));
+        setLoading((l) => toggle(l, e.id, false));
+      }),
       onDownload((e) => setDownload(e.ok ? `Downloaded ${e.name}` : `Download failed: ${e.name}`)),
+      onVaultStatus(setSaveOk),
+      onShortcut((s) => latest.current.runShortcut(s)),
     ];
-    return () => subs.forEach((s) => void s.then((off) => off()));
+    const onKey = (e: KeyboardEvent) => {
+      const s = shortcutFor(e);
+      if (s) {
+        e.preventDefault();
+        latest.current.runShortcut(s);
+      }
+    };
+    // Coming back online retries whatever got stuck.
+    const onOnline = () => latest.current.errors.forEach((id) => void api.sessionRetry(id).catch(() => {}));
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("online", onOnline);
+    return () => {
+      subs.forEach((s) => void s.then((off) => off()));
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("online", onOnline);
+    };
   }, []);
 
   const cols = columnsFor(layout);
@@ -43,7 +137,8 @@ export function Workspace({ notice, onLocked }: Props) {
   const visible = useMemo(() => visibleSessions(sessions, first, cols), [sessions, first, cols]);
   const shownIds = useMemo(() => new Set(visible.map((s) => s.id)), [visible]);
 
-  // keep the native session webviews glued to the content area
+  // Keep the native session webviews glued to the content area. A failed session is left out, so
+  // its webview is hidden and the error panel underneath shows through.
   useEffect(() => {
     const el = contentRef.current;
     if (!el) return;
@@ -52,7 +147,10 @@ export function Workspace({ notice, onLocked }: Props) {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         const r = el.getBoundingClientRect();
-        api.setFrames(framesFor(visible, { x: r.left, y: r.top, w: r.width, h: r.height })).catch(fail);
+        const all = framesFor(visible, { x: r.left, y: r.top, w: r.width, h: r.height });
+        setPlaced(all.map((f) => ({ ...f, x: f.x - r.left, y: f.y - r.top })));
+        const live = view === "sessions" ? all.filter((f) => !errors.has(f.id)) : [];
+        api.setFrames(live).catch(fail);
       });
     };
     const ro = new ResizeObserver(push);
@@ -62,12 +160,11 @@ export function Workspace({ notice, onLocked }: Props) {
       ro.disconnect();
       cancelAnimationFrame(raf);
     };
-  }, [visible]);
+  }, [visible, errors, view]);
 
   const active = sessions.find((s) => s.id === activeId) ?? null;
   const address = active ? (urls[active.id] ?? active.url) : "";
-
-  const run = (p: Promise<unknown>) => p.catch(fail);
+  const titleOf = (id: string) => sessions.find((s) => s.id === id)?.title ?? "This session";
 
   return (
     <div class="app">
@@ -75,10 +172,9 @@ export function Workspace({ notice, onLocked }: Props) {
         sessions={sessions}
         activeId={activeId}
         shownIds={shownIds}
-        onSelect={(id) => {
-          setActiveId(id);
-          setAdding(false);
-        }}
+        loadingIds={loading}
+        errorIds={errors}
+        onSelect={select}
         onRename={(id, title) => {
           setSessions((l) => l.map((s) => (s.id === id ? { ...s, title: title.trim() || s.title } : s)));
           run(api.renameSession(id, title));
@@ -89,7 +185,10 @@ export function Workspace({ notice, onLocked }: Props) {
           if (id === activeId) setActiveId(next[0]?.id ?? null);
           run(api.removeSession(id));
         }}
-        onAdd={() => setAdding(true)}
+        onAdd={() => {
+          setView("sessions");
+          setAdding(true);
+        }}
       />
       <Toolbar
         url={address}
@@ -97,7 +196,10 @@ export function Workspace({ notice, onLocked }: Props) {
         hasActive={!!active}
         layout={layout}
         error={error}
-        toast={download ? { text: download, onClick: () => void api.openDownloads() } : null}
+        focusTick={focusTick}
+        settingsOpen={view === "settings"}
+        onSettings={() => setView((v) => (v === "settings" ? "sessions" : "settings"))}
+        toast={download ? { text: download, onClick: () => void api.openPath("downloads") } : null}
         onNav={(n: Nav) => active && run(api.sessionNav(active.id, n))}
         onSubmit={async (value) => {
           setError("");
@@ -105,8 +207,7 @@ export function Workspace({ notice, onLocked }: Props) {
             if (adding) {
               const s = await api.addSession("", value);
               setSessions((l) => [...l, s]);
-              setActiveId(s.id);
-              setAdding(false);
+              select(s.id);
             } else if (active) {
               await api.navigate(active.id, value);
               setSessions((l) => l.map((s) => (s.id === active.id ? { ...s, url: value } : s)));
@@ -120,11 +221,39 @@ export function Workspace({ notice, onLocked }: Props) {
           setLayout(l);
           run(api.setLayout(l));
         }}
-        onLock={() => run(api.lock().then((o) => onLocked(o.warning)))}
+        onLock={doLock}
         onQuit={() => run(api.lockAndQuit())}
       />
+      {!saveOk && (
+        <div class="banner" role="alert">
+          Can’t save your logins right now. Is the drive still connected? Threadix keeps retrying.
+        </div>
+      )}
       <main class="content" ref={contentRef}>
-        {sessions.length === 0 && <p class="muted">No sessions yet. Press + and enter an address.</p>}
+        {view === "settings" ? (
+          <SettingsView onDone={() => setView("sessions")} />
+        ) : (
+          <>
+            {sessions.length === 0 && <p class="muted">No sessions yet. Press + and enter an address.</p>}
+            {placed
+              .filter((f) => errors.has(f.id))
+              .map((f) => (
+                <div key={f.id} class="err-panel" style={{ left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` }}>
+                  <strong>{titleOf(f.id)} didn’t finish loading</strong>
+                  <span class="muted">Check your connection. It will retry when you’re back online.</span>
+                  <button
+                    class="primary"
+                    onClick={() => {
+                      setErrors((x) => toggle(x, f.id, false));
+                      run(api.sessionRetry(f.id));
+                    }}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ))}
+          </>
+        )}
       </main>
     </div>
   );

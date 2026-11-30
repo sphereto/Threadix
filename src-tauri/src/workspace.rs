@@ -3,7 +3,7 @@
 
 use crate::{error::ApiResult, host::Frame, popup, state::AppState, window_state};
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 const AUTOSAVE_EVERY: Duration = Duration::from_secs(30);
 
@@ -51,6 +51,7 @@ pub fn wipe_leftovers(state: &AppState) {
 /// Save logins, close every session and pop-up, wipe host data and forget the key.
 /// Returns a warning if the logins could not be saved.
 pub async fn lock(app: &AppHandle, state: &AppState) -> Option<String> {
+    log::info!("locking");
     let mut warning = None;
     if collect_cookies(state) && state.save_vault().is_err() {
         warning = Some("Your logins could not be saved. Is the drive still connected?".to_string());
@@ -68,18 +69,42 @@ pub async fn shutdown(app: &AppHandle, state: &AppState) {
     let _ = lock(app, state).await;
 }
 
+#[derive(serde::Serialize, Clone)]
+struct VaultStatus {
+    ok: bool,
+}
+
 /// Autosave logins and unload sessions that have been hidden for too long.
+/// If a save fails (drive pulled out?) it is retried every tick and the UI is told, so a stale
+/// vault never goes unnoticed.
 pub fn spawn_background(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut tick = tokio::time::interval(AUTOSAVE_EVERY);
+        let mut dirty = false;
+        let mut last_ok = true;
         loop {
             tick.tick().await;
             let state = app.state::<AppState>();
             if !state.is_unlocked() {
+                dirty = false;
                 continue;
             }
-            if collect_cookies(&state) {
-                let _ = state.save_vault();
+            dirty |= collect_cookies(&state);
+            if dirty {
+                let ok = match state.save_vault() {
+                    Ok(()) => {
+                        dirty = false;
+                        true
+                    }
+                    Err(e) => {
+                        log::warn!("autosave failed: {e}");
+                        false
+                    }
+                };
+                if ok != last_ok {
+                    last_ok = ok;
+                    let _ = app.emit_to("ui", "vault-status", VaultStatus { ok });
+                }
             }
             let minutes = state.settings().idle_unload_minutes;
             if minutes > 0 {
@@ -87,6 +112,7 @@ pub fn spawn_background(app: AppHandle) {
                     .host
                     .idle(Duration::from_secs(u64::from(minutes) * 60))
                 {
+                    log::info!("unloading idle session {id}");
                     state.host.close(&id);
                 }
             }

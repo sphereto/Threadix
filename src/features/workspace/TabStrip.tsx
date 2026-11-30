@@ -5,13 +5,15 @@ interface Props {
   sessions: Session[];
   activeId: string | null;
   shownIds: Set<string>;
+  loadingIds: Set<string>;
+  errorIds: Set<string>;
   onSelect: (id: string) => void;
   onRename: (id: string, title: string) => void;
   onRemove: (id: string) => void;
   onAdd: () => void;
 }
 
-export function TabStrip({ sessions, activeId, shownIds, onSelect, onRename, onRemove, onAdd }: Props) {
+export function TabStrip({ sessions, activeId, shownIds, loadingIds, errorIds, onSelect, onRename, onRemove, onAdd }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
 
@@ -19,6 +21,11 @@ export function TabStrip({ sessions, activeId, shownIds, onSelect, onRename, onR
     <nav class="tabs" aria-label="Sessions">
       {sessions.map((s) => (
         <div key={s.id} class={`tab${s.id === activeId ? " active" : ""}${shownIds.has(s.id) ? " shown" : ""}`}>
+          {errorIds.has(s.id) ? (
+            <span class="dot error" role="img" aria-label="Failed to load" />
+          ) : loadingIds.has(s.id) ? (
+            <span class="dot loading" role="img" aria-label="Loading" />
+          ) : null}
           {editing === s.id ? (
             <input
               autofocus
