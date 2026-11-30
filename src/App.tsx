@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, type SecurityStatus } from "./lib/api";
+import { api, onAutoLocked, type SecurityStatus } from "./lib/api";
 import { LockScreen } from "./features/lock/LockScreen";
 import { Workspace } from "./features/workspace/Workspace";
 
@@ -9,6 +9,13 @@ export function App() {
 
   const refresh = () => api.securityStatus().then(setStatus);
   useEffect(() => void refresh(), []);
+  useEffect(() => {
+    const sub = onAutoLocked((warning) => {
+      setNotice(warning ?? "Locked because you were away from the computer.");
+      void refresh();
+    });
+    return () => void sub.then((off) => off());
+  }, []);
 
   if (!status) return null;
   if (!status.unlocked) {

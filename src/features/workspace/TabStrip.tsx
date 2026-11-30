@@ -11,16 +11,39 @@ interface Props {
   onRename: (id: string, title: string) => void;
   onRemove: (id: string) => void;
   onAdd: () => void;
+  onMove: (id: string, to: number) => void;
 }
 
-export function TabStrip({ sessions, activeId, shownIds, loadingIds, errorIds, onSelect, onRename, onRemove, onAdd }: Props) {
+export function TabStrip({ sessions, activeId, shownIds, loadingIds, errorIds, onSelect, onRename, onRemove, onAdd, onMove }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
 
   return (
     <nav class="tabs" aria-label="Sessions">
-      {sessions.map((s) => (
-        <div key={s.id} class={`tab${s.id === activeId ? " active" : ""}${shownIds.has(s.id) ? " shown" : ""}`}>
+      {sessions.map((s, index) => (
+        <div
+          key={s.id}
+          draggable={editing !== s.id}
+          onDragStart={() => setDragId(s.id)}
+          onDragEnd={() => {
+            setDragId(null);
+            setOverId(null);
+          }}
+          onDragOver={(e) => {
+            if (dragId && dragId !== s.id) {
+              e.preventDefault();
+              setOverId(s.id);
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (dragId && dragId !== s.id) onMove(dragId, index);
+            setDragId(null);
+            setOverId(null);
+          }}
+          class={`${overId === s.id ? "drop " : ""}tab${s.id === activeId ? " active" : ""}${shownIds.has(s.id) ? " shown" : ""}`}>
           {errorIds.has(s.id) ? (
             <span class="dot error" role="img" aria-label="Failed to load" />
           ) : loadingIds.has(s.id) ? (

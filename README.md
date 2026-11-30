@@ -43,7 +43,7 @@ npm run tauri -- build --bundles nsis
 pwsh scripts/package-portable.ps1 -Version 0.1.0
 ```
 
-See `docs/ARCHITECTURE.md` and `docs/V1-SCOPE.md`.
+See `docs/ARCHITECTURE.md`, `docs/V1-SCOPE.md` and the first-run checklist in `docs/TEST-PLAN.md`.
 
 ## License
 

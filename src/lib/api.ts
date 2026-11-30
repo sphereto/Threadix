@@ -84,11 +84,14 @@ export const api = {
   setFrames: (frames: Frame[]) => call<void>("set_frames", { frames }),
   sessionRetry: (id: string) => call<void>("session_retry", { id }),
   focusSession: (id: string) => call<void>("focus_session", { id }),
-  getSettings: () => call<{ idle_unload_minutes: number; suspend_after_minutes: number }>("get_settings"),
+  getSettings: () => call<{ idle_unload_minutes: number; suspend_after_minutes: number; auto_lock_minutes: number }>("get_settings"),
+  setAutoLock: (minutes: number) => call<void>("set_auto_lock", { minutes }),
+  moveSession: (id: string, to: number) => call<void>("move_session", { id, to }),
   setSuspendAfter: (minutes: number) => call<void>("set_suspend_after", { minutes }),
   setIdleUnload: (minutes: number) => call<void>("set_idle_unload", { minutes }),
   changeSecret: (oldSecret: string, newSecret: string) => call<void>("change_secret", { old: oldSecret, new: newSecret }),
   getDiagnostics: () => call<Diagnostics>("get_diagnostics"),
+  getReport: () => call<string>("get_report"),
   openPath: (target: PathTarget) => call<void>("open_path", { target }),
 };
 
@@ -110,3 +113,5 @@ export const onShortcut = (fn: (e: ShortcutEvent) => void): Promise<UnlistenFn> 
   listen<ShortcutEvent>("shortcut", (e) => fn(e.payload));
 export const onVaultStatus = (fn: (ok: boolean) => void): Promise<UnlistenFn> =>
   listen<{ ok: boolean }>("vault-status", (e) => fn(e.payload.ok));
+export const onAutoLocked = (fn: (warning: string | null) => void): Promise<UnlistenFn> =>
+  listen<{ warning: string | null }>("auto-locked", (e) => fn(e.payload.warning));

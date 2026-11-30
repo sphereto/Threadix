@@ -20,6 +20,7 @@ Tauri, so everything that matters for correctness is unit-tested without a windo
 | `state` | keys, vault data and settings behind short-lived locks |
 | `shell` | startup, single-instance guard, main window |
 | `error` | one `ApiError` shape for the UI |
+| `idle` | time since the last key press or mouse move anywhere (Win32 `GetLastInputInfo`), for auto-lock. Off-Windows it reports nothing, so auto-lock never fires |
 | `platform` | the only WebView2-specific (and only `unsafe`) code: low-memory target when hidden, suspend after a delay, resume on show. No-op off Windows. **Compiled only by CI on Windows.** |
 | `watchdog` | spots pages that never finish loading (45 s); the UI shows an error panel in that column |
 | `shortcuts` | keys that keep working while a chat page has focus, relayed through a per-session token over `window.open` |

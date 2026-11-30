@@ -80,7 +80,8 @@ fn create_window(app: &App, state: &AppState) -> SetupResult {
 
     // Our own UI: the only webview allowed to call into Rust (see capabilities/default.json).
     window.add_child(
-        WebviewBuilder::new("ui", WebviewUrl::App("index.html".into())),
+        // The UI uses HTML5 drag and drop (reordering tabs), which needs the native handler off.
+        WebviewBuilder::new("ui", WebviewUrl::App("index.html".into())).disable_drag_drop_handler(),
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(w, h),
     )?;

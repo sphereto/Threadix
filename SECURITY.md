@@ -21,6 +21,8 @@ Threadix keeps your logins encrypted at rest (XChaCha20-Poly1305). The key is pr
 - A **6-digit PIN** has only a million possibilities. Someone who copies the whole drive can try
   them offline, and the app's lockout does not slow that down. Use a **passphrase of 12 or more
   characters** if that matters to you.
+- Threadix locks itself after 30 minutes without keyboard or mouse use by default (Settings). Locking
+  closes every session and wipes their working data from the computer.
 - While unlocked, session data is on the computer's disk. Threadix deletes it on lock and exit,
   but a crash or power loss can leave it behind until the next launch.
 - Pages you open run in Microsoft Edge WebView2. Threadix does not sandbox them beyond what

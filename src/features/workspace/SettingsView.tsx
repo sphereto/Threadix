@@ -9,6 +9,14 @@ const SUSPEND_CHOICES = [
   { minutes: 60, label: "After 1 hour" },
 ];
 
+const LOCK_CHOICES = [
+  { minutes: 0, label: "Never" },
+  { minutes: 5, label: "After 5 minutes" },
+  { minutes: 15, label: "After 15 minutes" },
+  { minutes: 30, label: "After 30 minutes" },
+  { minutes: 60, label: "After 1 hour" },
+];
+
 const IDLE_CHOICES = [
   { minutes: 0, label: "Never" },
   { minutes: 10, label: "After 10 minutes" },
@@ -19,18 +27,21 @@ const IDLE_CHOICES = [
 export function SettingsView({ onDone }: { onDone: () => void }) {
   const [idle, setIdle] = useState(0);
   const [suspend, setSuspend] = useState(10);
+  const [autoLock, setAutoLock] = useState(30);
   const [diag, setDiag] = useState<Diagnostics | null>(null);
   const [oldSecret, setOldSecret] = useState("");
   const [newSecret, setNewSecret] = useState("");
   const [again, setAgain] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
     api.getSettings().then(
       (s) => {
         setIdle(s.idle_unload_minutes);
         setSuspend(s.suspend_after_minutes);
+        setAutoLock(s.auto_lock_minutes);
       },
       () => {},
     );
@@ -70,6 +81,24 @@ export function SettingsView({ onDone }: { onDone: () => void }) {
           <button type="submit" disabled={busy || !oldSecret || !newSecret}>{busy ? "Working…" : "Change"}</button>
           {msg && <div class={msg.ok ? "muted" : "error"} role="alert">{msg.text}</div>}
         </form>
+      </section>
+
+      <section>
+        <h2>Auto-lock</h2>
+        <p class="muted">Lock when you haven’t touched the keyboard or mouse for a while. Sessions close and their working data is wiped from this computer.</p>
+        <select
+          aria-label="Lock when idle"
+          value={autoLock}
+          onChange={(e) => {
+            const m = Number(e.currentTarget.value);
+            setAutoLock(m);
+            void api.setAutoLock(m);
+          }}
+        >
+          {LOCK_CHOICES.map((c) => (
+            <option key={c.minutes} value={c.minutes}>{c.label}</option>
+          ))}
+        </select>
       </section>
 
       <section>
@@ -118,7 +147,20 @@ export function SettingsView({ onDone }: { onDone: () => void }) {
         <div class="row">
           <button onClick={() => void api.openPath("data")}>Open data folder</button>
           <button onClick={() => void api.openPath("logs")}>Open logs</button>
+          <button
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(await api.getReport());
+                setCopied("Copied. Paste it into your bug report.");
+              } catch {
+                setCopied("Couldn’t copy. Use Open logs instead.");
+              }
+            }}
+          >
+            Copy diagnostics
+          </button>
         </div>
+        {copied && <p class="muted" role="status">{copied}</p>}
         <p class="muted">Threadix by Sphereto · MIT licence</p>
       </section>
     </div>

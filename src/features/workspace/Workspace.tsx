@@ -17,6 +17,7 @@ import { SettingsView } from "./SettingsView";
 import { TabStrip } from "./TabStrip";
 import { Toolbar } from "./Toolbar";
 import { columnsFor, framesFor, visibleSessions, windowStart } from "./layout";
+import { moveItem } from "./order";
 import { shortcutFor, stepTab } from "./shortcuts";
 
 interface Props {
@@ -188,6 +189,10 @@ export function Workspace({ notice, onLocked }: Props) {
         onAdd={() => {
           setView("sessions");
           setAdding(true);
+        }}
+        onMove={(id, to) => {
+          setSessions((l) => moveItem(l, l.findIndex((s) => s.id === id), to));
+          run(api.moveSession(id, to));
         }}
       />
       <Toolbar

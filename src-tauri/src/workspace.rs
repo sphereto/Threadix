@@ -70,6 +70,11 @@ pub async fn shutdown(app: &AppHandle, state: &AppState) {
 }
 
 #[derive(serde::Serialize, Clone)]
+struct AutoLocked {
+    warning: Option<String>,
+}
+
+#[derive(serde::Serialize, Clone)]
 struct VaultStatus {
     ok: bool,
 }
@@ -89,6 +94,18 @@ pub fn spawn_background(app: AppHandle) {
                 dirty = false;
                 continue;
             }
+            let settings = state.settings();
+            let idle = crate::idle::since_last_input();
+            if idle.is_some_and(|d| crate::idle::is_idle(d, settings.auto_lock_minutes)) {
+                log::info!(
+                    "locking after {} minutes without input",
+                    settings.auto_lock_minutes
+                );
+                let warning = lock(&app, &state).await;
+                dirty = false;
+                let _ = app.emit_to("ui", "auto-locked", AutoLocked { warning });
+                continue;
+            }
             dirty |= collect_cookies(&state);
             if dirty {
                 let ok = match state.save_vault() {
@@ -106,7 +123,6 @@ pub fn spawn_background(app: AppHandle) {
                     let _ = app.emit_to("ui", "vault-status", VaultStatus { ok });
                 }
             }
-            let settings = state.settings();
             if settings.suspend_after_minutes > 0 {
                 let after = Duration::from_secs(u64::from(settings.suspend_after_minutes) * 60);
                 for id in state.host.suspend_idle(after) {

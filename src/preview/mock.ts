@@ -22,6 +22,7 @@ let lockedUntil = 0;
 let layout: Layout = "split2";
 let idleUnload = 0;
 let suspendAfter = 10;
+let autoLock = 30;
 let sessions: Session[] = [
   { id: "s-demo-claude", title: "Claude", url: "https://claude.ai" },
   { id: "s-demo-chatgpt", title: "ChatGPT", url: "https://chatgpt.com" },
@@ -89,6 +90,13 @@ simulate.onclick = () => {
   if (id) emit("session-error", { id, reason: "timeout" });
 };
 pill.append(simulate);
+const idleLock = Object.assign(document.createElement("button"), { textContent: "Simulate idle lock" });
+idleLock.onclick = () => {
+  unlocked = false;
+  clearPanels();
+  emit("auto-locked", { warning: null });
+};
+pill.append(idleLock);
 for (const [label, hash] of [["First-run screen", "#setup"], ["Lock screen", ""]] as const) {
   const b = Object.assign(document.createElement("button"), { textContent: label });
   b.onclick = () => {
@@ -199,7 +207,20 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       return ok();
     case "get_settings":
       needUnlocked();
-      return ok({ idle_unload_minutes: idleUnload, suspend_after_minutes: suspendAfter });
+      return ok({ idle_unload_minutes: idleUnload, suspend_after_minutes: suspendAfter, auto_lock_minutes: autoLock });
+    case "set_auto_lock":
+      autoLock = Number(args.minutes);
+      return ok();
+    case "move_session": {
+      const from = sessions.findIndex((s) => s.id === args.id);
+      if (from >= 0) {
+        const next = [...sessions];
+        const [item] = next.splice(from, 1);
+        next.splice(Math.min(Number(args.to), next.length), 0, item!);
+        sessions = next;
+      }
+      return ok();
+    }
     case "set_suspend_after":
       suspendAfter = Number(args.minutes);
       return ok();
@@ -213,6 +234,8 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       secret = n;
       return ok();
     }
+    case "get_report":
+      return ok("Threadix 0.1.0 (portable)\nWebView: preview\n\n--- recent log ---\n(sample data)\n");
     case "get_diagnostics":
       return ok({ version: "0.1.0", edition: "portable", data_dir: "E:\\Threadix\\ThreadixData", webview: "preview" });
   }

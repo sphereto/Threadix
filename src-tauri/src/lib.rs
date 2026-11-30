@@ -14,9 +14,11 @@ mod downloads;
 mod error;
 mod host;
 mod host_dir;
+mod idle;
 mod logging;
 mod platform;
 mod popup;
+mod report;
 mod shell;
 mod shortcuts;
 mod single;
@@ -43,12 +45,15 @@ pub fn run() {
             commands::sessions::session_nav,
             commands::sessions::set_layout,
             commands::sessions::set_frames,
+            commands::sessions::move_session,
             commands::sessions::session_retry,
             commands::sessions::focus_session,
             commands::app::get_settings,
             commands::app::set_idle_unload,
             commands::app::set_suspend_after,
+            commands::app::set_auto_lock,
             commands::app::get_diagnostics,
+            commands::app::get_report,
             commands::app::open_path,
         ])
         .setup(shell::setup)

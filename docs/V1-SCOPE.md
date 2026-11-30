@@ -16,7 +16,8 @@ Principle: only solid core features. Everything else is added later, one at a ti
 ## Status
 Built, awaiting Windows testing: lock screen, vault, sessions, layouts, downloads, popups, window state,
 single instance, error panel + watchdog, in-page shortcuts, settings (change secret, idle unload,
-diagnostics), save-failed banner, file logging.
+diagnostics, auto-lock, pause hidden sessions), save-failed banner, file logging, drag to reorder tabs,
+file drops into chat pages.
 Still open: the three WebView2 spikes (see ARCHITECTURE.md), code signing.
 
 ## Not in v1 (revisit later)

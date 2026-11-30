@@ -45,6 +45,8 @@ pub struct Settings {
     /// Hidden sessions are paused (WebView2 suspend, resumes when shown) after this many minutes.
     /// A page that is still streaming an answer pauses too. 0 = never.
     pub suspend_after_minutes: u32,
+    /// Lock after this many minutes without keyboard or mouse use anywhere on the computer. 0 = never.
+    pub auto_lock_minutes: u32,
     pub window: Option<WindowState>,
 }
 
@@ -60,6 +62,7 @@ impl Default for Settings {
             layout: Layout::Single,
             idle_unload_minutes: 0,
             suspend_after_minutes: 10,
+            auto_lock_minutes: 30,
             window: None,
         }
     }
@@ -79,6 +82,20 @@ pub fn validate_url(url: &str) -> Result<String> {
         return Err(Error::InvalidInput("That doesn't look like a web address"));
     }
     Ok(u.to_string())
+}
+
+/// Moves session `id` so it ends up at position `to` (clamped). Returns false if nothing moved.
+pub fn move_session(list: &mut Vec<Session>, id: &str, to: usize) -> bool {
+    let Some(from) = list.iter().position(|s| s.id == id) else {
+        return false;
+    };
+    let to = to.min(list.len() - 1);
+    if from == to {
+        return false;
+    }
+    let s = list.remove(from);
+    list.insert(to, s);
+    true
 }
 
 pub fn new_session(title: &str, url: &str) -> Result<Session> {
@@ -125,6 +142,7 @@ impl Settings {
         self.sessions.truncate(MAX_SESSIONS);
         self.idle_unload_minutes = self.idle_unload_minutes.min(24 * 60);
         self.suspend_after_minutes = self.suspend_after_minutes.min(24 * 60);
+        self.auto_lock_minutes = self.auto_lock_minutes.min(24 * 60);
     }
 }
 
@@ -228,6 +246,44 @@ mod tests {
             (s.get().layout, s.get().suspend_after_minutes),
             (Layout::Split2, 10)
         );
+    }
+
+    fn named(ids: &[&str]) -> Vec<Session> {
+        ids.iter()
+            .map(|i| Session {
+                id: (*i).into(),
+                title: (*i).into(),
+                url: "https://x.com".into(),
+            })
+            .collect()
+    }
+    fn order(l: &[Session]) -> String {
+        l.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join("")
+    }
+
+    #[test]
+    fn moving_sessions() {
+        let mut l = named(&["a", "b", "c", "d"]);
+        assert!(move_session(&mut l, "a", 2));
+        assert_eq!(order(&l), "bcad");
+        assert!(move_session(&mut l, "d", 0));
+        assert_eq!(order(&l), "dbca");
+        assert!(move_session(&mut l, "b", 99)); // clamped to the end
+        assert_eq!(order(&l), "dcab");
+        assert!(!move_session(&mut l, "b", 3)); // already there
+        assert!(!move_session(&mut l, "zzz", 0));
+        assert!(!move_session(&mut Vec::new(), "a", 0));
+    }
+
+    #[test]
+    fn auto_lock_defaults_to_30_and_clamps() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = SettingsStore::load(d.path().join("s.json")).unwrap();
+        assert_eq!(s.get().auto_lock_minutes, 30);
+        s.update(|x| x.auto_lock_minutes = 5).unwrap();
+        assert_eq!(s.get().auto_lock_minutes, 5);
+        s.update(|x| x.auto_lock_minutes = u32::MAX).unwrap();
+        assert_eq!(s.get().auto_lock_minutes, 24 * 60);
     }
 
     #[test]

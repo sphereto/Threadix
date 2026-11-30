@@ -203,6 +203,8 @@ impl SessionHost {
             WebviewUrl::External("about:blank".parse().expect("valid url")),
         )
         .data_directory(dir)
+        // Without this WebView2 swallows file drops, so dragging a file into a chat would do nothing.
+        .disable_drag_drop_handler()
         .initialization_script(shortcuts::init_script(&token))
         .on_new_window(move |url, features| {
             if url.scheme() == shortcuts::SCHEME {

@@ -116,6 +116,15 @@ pub async fn set_frames(state: State<'_, AppState>, frames: Vec<FrameFor>) -> Ap
 }
 
 #[tauri::command]
+pub fn move_session(state: State<'_, AppState>, id: String, to: usize) -> ApiResult<()> {
+    require_unlocked(&state)?;
+    state.update_settings(|s| {
+        settings::move_session(&mut s.sessions, &id, to);
+    })?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn session_retry(state: State<'_, AppState>, id: String) -> ApiResult<()> {
     require_unlocked(&state)?;
     let url = state
