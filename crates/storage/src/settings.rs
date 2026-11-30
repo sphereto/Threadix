@@ -42,6 +42,9 @@ pub struct Settings {
     /// Hidden sessions are unloaded after this many minutes (the page reloads when shown again, so
     /// an answer still being written is lost). 0 = never. Replaced by real suspend once proven.
     pub idle_unload_minutes: u32,
+    /// Hidden sessions are paused (WebView2 suspend, resumes when shown) after this many minutes.
+    /// A page that is still streaming an answer pauses too. 0 = never.
+    pub suspend_after_minutes: u32,
     pub window: Option<WindowState>,
 }
 
@@ -56,6 +59,7 @@ impl Default for Settings {
             }],
             layout: Layout::Single,
             idle_unload_minutes: 0,
+            suspend_after_minutes: 10,
             window: None,
         }
     }
@@ -120,6 +124,7 @@ impl Settings {
         });
         self.sessions.truncate(MAX_SESSIONS);
         self.idle_unload_minutes = self.idle_unload_minutes.min(24 * 60);
+        self.suspend_after_minutes = self.suspend_after_minutes.min(24 * 60);
     }
 }
 
@@ -202,6 +207,27 @@ mod tests {
         let s = SettingsStore::load(&p).unwrap();
         assert!(s.set_aside.as_ref().unwrap().exists());
         assert_eq!(s.get(), &Settings::default());
+    }
+
+    #[test]
+    fn suspend_setting_defaults_and_clamps() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = SettingsStore::load(d.path().join("s.json")).unwrap();
+        assert_eq!(s.get().suspend_after_minutes, 10);
+        s.update(|x| x.suspend_after_minutes = 999_999).unwrap();
+        assert_eq!(s.get().suspend_after_minutes, 24 * 60);
+    }
+
+    #[test]
+    fn old_settings_files_without_the_field_still_load() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.json");
+        fs::write(&p, r#"{"version":1,"layout":"split2"}"#).unwrap();
+        let s = SettingsStore::load(&p).unwrap();
+        assert_eq!(
+            (s.get().layout, s.get().suspend_after_minutes),
+            (Layout::Split2, 10)
+        );
     }
 
     #[test]

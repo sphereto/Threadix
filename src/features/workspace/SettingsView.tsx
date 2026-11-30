@@ -1,6 +1,14 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, ApiError, type Diagnostics } from "../../lib/api";
 
+const SUSPEND_CHOICES = [
+  { minutes: 0, label: "Never" },
+  { minutes: 5, label: "After 5 minutes" },
+  { minutes: 10, label: "After 10 minutes" },
+  { minutes: 30, label: "After 30 minutes" },
+  { minutes: 60, label: "After 1 hour" },
+];
+
 const IDLE_CHOICES = [
   { minutes: 0, label: "Never" },
   { minutes: 10, label: "After 10 minutes" },
@@ -10,6 +18,7 @@ const IDLE_CHOICES = [
 
 export function SettingsView({ onDone }: { onDone: () => void }) {
   const [idle, setIdle] = useState(0);
+  const [suspend, setSuspend] = useState(10);
   const [diag, setDiag] = useState<Diagnostics | null>(null);
   const [oldSecret, setOldSecret] = useState("");
   const [newSecret, setNewSecret] = useState("");
@@ -18,7 +27,13 @@ export function SettingsView({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.getSettings().then((s) => setIdle(s.idle_unload_minutes), () => {});
+    api.getSettings().then(
+      (s) => {
+        setIdle(s.idle_unload_minutes);
+        setSuspend(s.suspend_after_minutes);
+      },
+      () => {},
+    );
     api.getDiagnostics().then(setDiag, () => {});
   }, []);
 
@@ -59,9 +74,25 @@ export function SettingsView({ onDone }: { onDone: () => void }) {
 
       <section>
         <h2>Free memory</h2>
-        <p class="muted">Unload sessions that stay hidden. They reload when you open them again, so an answer still being written is lost.</p>
+        <p class="muted">Hidden sessions always use less memory. You can also pause them after a while: they wake instantly when you open them, but an answer still being written stops while paused.</p>
+        <label class="muted" for="suspend">Pause hidden sessions</label>
         <select
-          aria-label="Unload hidden sessions"
+          id="suspend"
+          value={suspend}
+          onChange={(e) => {
+            const m = Number(e.currentTarget.value);
+            setSuspend(m);
+            void api.setSuspendAfter(m);
+          }}
+        >
+          {SUSPEND_CHOICES.map((c) => (
+            <option key={c.minutes} value={c.minutes}>{c.label}</option>
+          ))}
+        </select>
+        <p class="muted">Unloading frees the most memory, but the page reloads when you open it again, so unsaved text is lost.</p>
+        <label class="muted" for="unload">Unload hidden sessions</label>
+        <select
+          id="unload"
           value={idle}
           onChange={(e) => {
             const m = Number(e.currentTarget.value);

@@ -15,6 +15,7 @@ mod error;
 mod host;
 mod host_dir;
 mod logging;
+mod platform;
 mod popup;
 mod shell;
 mod shortcuts;
@@ -46,6 +47,7 @@ pub fn run() {
             commands::sessions::focus_session,
             commands::app::get_settings,
             commands::app::set_idle_unload,
+            commands::app::set_suspend_after,
             commands::app::get_diagnostics,
             commands::app::open_path,
         ])

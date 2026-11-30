@@ -3,7 +3,9 @@
 //! internals later without touching commands or the UI.
 
 use crate::{
-    cookies, downloads, popup,
+    cookies, downloads,
+    platform::{self, Mode},
+    popup,
     shortcuts::{self, Shortcut},
     watchdog::{Watchdog, LOAD_TIMEOUT},
 };
@@ -73,6 +75,19 @@ struct DownloadNote {
 struct Live {
     visible: bool,
     since: Instant,
+    mode: Mode,
+}
+
+/// Hidden sessions in `mode` that have been that way for at least `older_than`.
+fn select_idle<'a>(
+    entries: impl Iterator<Item = (&'a String, &'a Live)>,
+    older_than: Duration,
+    mode: Mode,
+) -> Vec<String> {
+    entries
+        .filter(|(_, l)| !l.visible && l.mode == mode && l.since.elapsed() >= older_than)
+        .map(|(k, _)| k.clone())
+        .collect()
 }
 
 /// Tell the UI, and for the shortcuts that edit the address bar, move keyboard focus to it.
@@ -249,6 +264,7 @@ impl SessionHost {
             Live {
                 visible: false,
                 since: Instant::now(),
+                mode: Mode::Active,
             },
         );
         Ok(())
@@ -262,24 +278,33 @@ impl SessionHost {
         let _ = wv.set_size(LogicalSize::new(f.w, f.h));
         let _ = wv.show();
         if let Some(l) = self.live().get_mut(id) {
-            if !l.visible {
+            if !l.visible || l.mode != Mode::Active {
+                // Showing wakes a paused page and lifts the memory limit.
+                platform::apply(&wv, Mode::Active);
                 *l = Live {
                     visible: true,
                     since: Instant::now(),
+                    mode: Mode::Active,
                 };
             }
         }
     }
 
     fn hide(&self, id: &str) {
-        if let Some(wv) = self.app.get_webview(id) {
+        let wv = self.app.get_webview(id);
+        if let Some(wv) = &wv {
             let _ = wv.hide();
         }
         if let Some(l) = self.live().get_mut(id) {
             if l.visible {
+                // Not suspended yet (a chat may still be answering), but told to use less memory.
+                if let Some(wv) = &wv {
+                    platform::apply(wv, Mode::Low);
+                }
                 *l = Live {
                     visible: false,
                     since: Instant::now(),
+                    mode: Mode::Low,
                 };
             }
         }
@@ -301,9 +326,33 @@ impl SessionHost {
 
     /// Sessions hidden for longer than `older_than`.
     pub fn idle(&self, older_than: Duration) -> Vec<String> {
+        let live = self.live();
+        let hidden = live
+            .iter()
+            .filter(|(_, l)| !l.visible && l.since.elapsed() >= older_than);
+        hidden.map(|(k, _)| k.clone()).collect()
+    }
+
+    /// Pause sessions that have been hidden for `older_than`. They resume when shown again.
+    pub fn suspend_idle(&self, older_than: Duration) -> Vec<String> {
+        let ids = select_idle(self.live().iter(), older_than, Mode::Low);
+        for id in &ids {
+            if let Some(wv) = self.app.get_webview(id) {
+                platform::apply(&wv, Mode::Suspended);
+            }
+            if let Some(l) = self.live().get_mut(id) {
+                l.mode = Mode::Suspended;
+            }
+        }
+        ids
+    }
+
+    /// Sessions whose cookies can be read. A paused page may never answer, so it is skipped (its
+    /// cookies were saved before it was paused, and a paused page cannot change them).
+    pub fn readable_ids(&self) -> Vec<String> {
         self.live()
             .iter()
-            .filter(|(_, l)| !l.visible && l.since.elapsed() >= older_than)
+            .filter(|(_, l)| l.mode != Mode::Suspended)
             .map(|(k, _)| k.clone())
             .collect()
     }
@@ -350,6 +399,35 @@ mod tests {
 
     fn f(x: f64, y: f64, w: f64, h: f64) -> Frame {
         Frame { x, y, w, h }
+    }
+
+    fn live(visible: bool, ago: u64, mode: Mode) -> Live {
+        Live {
+            visible,
+            since: Instant::now()
+                .checked_sub(Duration::from_secs(ago))
+                .unwrap(),
+            mode,
+        }
+    }
+
+    #[test]
+    fn only_long_hidden_low_power_sessions_are_suspended() {
+        let (a, b, c, d) = (
+            "a".to_string(),
+            "b".to_string(),
+            "c".to_string(),
+            "d".to_string(),
+        );
+        let (la, lb, lc, ld) = (
+            live(false, 700, Mode::Low),
+            live(false, 60, Mode::Low),
+            live(true, 900, Mode::Active),
+            live(false, 900, Mode::Suspended),
+        );
+        let entries = [(&a, &la), (&b, &lb), (&c, &lc), (&d, &ld)];
+        let ready = select_idle(entries.iter().copied(), Duration::from_secs(600), Mode::Low);
+        assert_eq!(ready, vec!["a".to_string()]); // b too recent, c is on screen, d already paused
     }
 
     #[test]

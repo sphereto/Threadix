@@ -21,6 +21,7 @@ let failed = 0;
 let lockedUntil = 0;
 let layout: Layout = "split2";
 let idleUnload = 0;
+let suspendAfter = 10;
 let sessions: Session[] = [
   { id: "s-demo-claude", title: "Claude", url: "https://claude.ai" },
   { id: "s-demo-chatgpt", title: "ChatGPT", url: "https://chatgpt.com" },
@@ -198,7 +199,10 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       return ok();
     case "get_settings":
       needUnlocked();
-      return ok({ idle_unload_minutes: idleUnload });
+      return ok({ idle_unload_minutes: idleUnload, suspend_after_minutes: suspendAfter });
+    case "set_suspend_after":
+      suspendAfter = Number(args.minutes);
+      return ok();
     case "set_idle_unload":
       idleUnload = Number(args.minutes);
       return ok();

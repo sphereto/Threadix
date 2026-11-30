@@ -23,7 +23,7 @@ pub async fn apply_frames(state: &AppState, frames: Vec<(String, Frame)>) -> Api
 /// A session that reads back empty keeps its previous entry, so a glitch can't wipe a login.
 pub fn collect_cookies(state: &AppState) -> bool {
     let mut changed = false;
-    for id in state.host.live_ids() {
+    for id in state.host.readable_ids() {
         match state.host.read_cookies(&id) {
             Ok(read) if !read.is_empty() => changed |= state.set_session_cookies(&id, read),
             _ => {}
@@ -106,7 +106,14 @@ pub fn spawn_background(app: AppHandle) {
                     let _ = app.emit_to("ui", "vault-status", VaultStatus { ok });
                 }
             }
-            let minutes = state.settings().idle_unload_minutes;
+            let settings = state.settings();
+            if settings.suspend_after_minutes > 0 {
+                let after = Duration::from_secs(u64::from(settings.suspend_after_minutes) * 60);
+                for id in state.host.suspend_idle(after) {
+                    log::info!("suspended idle session {id}");
+                }
+            }
+            let minutes = settings.idle_unload_minutes;
             if minutes > 0 {
                 for id in state
                     .host

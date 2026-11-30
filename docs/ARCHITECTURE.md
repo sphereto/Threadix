@@ -20,6 +20,7 @@ Tauri, so everything that matters for correctness is unit-tested without a windo
 | `state` | keys, vault data and settings behind short-lived locks |
 | `shell` | startup, single-instance guard, main window |
 | `error` | one `ApiError` shape for the UI |
+| `platform` | the only WebView2-specific (and only `unsafe`) code: low-memory target when hidden, suspend after a delay, resume on show. No-op off Windows. **Compiled only by CI on Windows.** |
 | `watchdog` | spots pages that never finish loading (45 s); the UI shows an error panel in that column |
 | `shortcuts` | keys that keep working while a chat page has focus, relayed through a per-session token over `window.open` |
 | `logging` | `logs/threadix.log`, rotated at 1 MB; never records secrets, cookies or full addresses |
@@ -45,5 +46,5 @@ One binary, two layouts, chosen at startup (`storage::paths`):
 ## Decisions still open (spikes on Windows)
 
 1. Can sessions share one WebView2 process using separate profiles?
-2. Can hidden sessions be suspended and resumed with their page intact? (Today: optional unload.)
+2. ~~Suspend/resume~~ implemented in `platform.rs` (untested on hardware): hidden sessions get a low memory target at once and are suspended after 10 min by default. Confirm they resume with the page intact and measure the saving.
 3. Can menus/dialogs float above session webviews? (Today: the UI avoids overlays entirely.)

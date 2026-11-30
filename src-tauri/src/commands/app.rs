@@ -12,13 +12,16 @@ use threadix_storage::paths::Edition;
 #[derive(Serialize)]
 pub struct SettingsView {
     pub idle_unload_minutes: u32,
+    pub suspend_after_minutes: u32,
 }
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> ApiResult<SettingsView> {
     require_unlocked(&state)?;
+    let s = state.settings();
     Ok(SettingsView {
-        idle_unload_minutes: state.settings().idle_unload_minutes,
+        idle_unload_minutes: s.idle_unload_minutes,
+        suspend_after_minutes: s.suspend_after_minutes,
     })
 }
 
@@ -26,6 +29,13 @@ pub fn get_settings(state: State<'_, AppState>) -> ApiResult<SettingsView> {
 pub fn set_idle_unload(state: State<'_, AppState>, minutes: u32) -> ApiResult<()> {
     require_unlocked(&state)?;
     state.update_settings(|s| s.idle_unload_minutes = minutes)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_suspend_after(state: State<'_, AppState>, minutes: u32) -> ApiResult<()> {
+    require_unlocked(&state)?;
+    state.update_settings(|s| s.suspend_after_minutes = minutes)?;
     Ok(())
 }
 
