@@ -32,6 +32,13 @@ New logic should land in a crate or a pure function first, with a test. See `doc
 4. Commit using clear messages (e.g. `fix: handle empty input`).
 5. Open a pull request and fill in the template.
 
+## Updating Tauri
+
+The `tauri` crate and the `@tauri-apps/api` / `@tauri-apps/cli` npm packages must share the same
+major.minor version, or `tauri build` refuses to run. To move to a new minor, update both together
+(`cargo update -p tauri`, bump `package.json`, `npm install`) and run
+`node scripts/check-tauri-versions.mjs`. CI runs that check on every pull request.
+
 ## Releasing
 
 Maintainers: bump the version in `Cargo.toml` (`[workspace.package]`) and `package.json`, merge to

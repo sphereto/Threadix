@@ -4,10 +4,24 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Tauri's crate and npm packages must move together (see scripts/check-tauri-versions.mjs),
+      # so minor and major bumps are done by hand. Patch updates are fine on their own.
+      - dependency-name: "tauri"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "tauri-build"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "tauri-plugin-*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Tauri's crate and npm packages must move together (see scripts/check-tauri-versions.mjs),
+      # so minor and major bumps are done by hand. Patch updates are fine on their own.
+      - dependency-name: "@tauri-apps/*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -23,6 +23,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/check-versions.mjs
+      - run: node scripts/check-tauri-versions.mjs
 
       # One compile produces both: the installer bundles the same exe the portable zip contains.
       - name: Build exe and installer

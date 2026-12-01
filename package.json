@@ -12,12 +12,12 @@
     "preview:build": "node scripts/build-preview.mjs"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2",
+    "@tauri-apps/api": "~2.12.0",
     "preact": "^10"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2",
-    "@tauri-apps/cli": "^2",
+    "@tauri-apps/cli": "~2.12.0",
     "typescript": "^5",
     "vite": "^6",
     "vitest": "^3"
