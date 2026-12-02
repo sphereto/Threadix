@@ -3,6 +3,7 @@ import {
   api,
   ApiError,
   onDownload,
+  onFlags,
   onPage,
   onSessionError,
   onShortcut,
@@ -13,6 +14,7 @@ import {
   type Session,
   type ShortcutEvent,
 } from "../../lib/api";
+import { HistoryView } from "./HistoryView";
 import { SettingsView } from "./SettingsView";
 import { TabStrip } from "./TabStrip";
 import { Toolbar } from "./Toolbar";
@@ -40,9 +42,11 @@ export function Workspace({ notice, onLocked }: Props) {
   const [start, setStart] = useState(0);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState<Set<string>>(new Set());
+  const [flags, setFlags] = useState<Record<string, { can_back: boolean; can_forward: boolean }>>({});
   const [errors, setErrors] = useState<Set<string>>(new Set());
   const [placed, setPlaced] = useState<Frame[]>([]); // frames relative to the content area
-  const [view, setView] = useState<"sessions" | "settings">("sessions");
+  const [view, setView] = useState<"sessions" | "settings" | "history">("sessions");
+  const [newIsolated, setNewIsolated] = useState(false);
   const [adding, setAdding] = useState(false);
   const [focusTick, setFocusTick] = useState(0);
   const [saveOk, setSaveOk] = useState(true);
@@ -86,6 +90,9 @@ export function Workspace({ notice, onLocked }: Props) {
       case "lock":
         void doLock();
         break;
+      case "history":
+        setView((v) => (v === "history" ? "sessions" : "history"));
+        break;
     }
   }
   // Event handlers below are registered once, so they call through a ref to see fresh state.
@@ -111,6 +118,7 @@ export function Workspace({ notice, onLocked }: Props) {
       }),
       onDownload((e) => setDownload(e.ok ? `Downloaded ${e.name}` : `Download failed: ${e.name}`)),
       onVaultStatus(setSaveOk),
+      onFlags((f) => setFlags((x) => ({ ...x, [f.id]: { can_back: f.can_back, can_forward: f.can_forward } }))),
       onShortcut((s) => latest.current.runShortcut(s)),
     ];
     const onKey = (e: KeyboardEvent) => {
@@ -199,23 +207,29 @@ export function Workspace({ notice, onLocked }: Props) {
         url={address}
         adding={adding}
         hasActive={!!active}
+        canBack={active ? (flags[active.id]?.can_back ?? true) : false}
+        canForward={active ? (flags[active.id]?.can_forward ?? true) : false}
         layout={layout}
         error={error}
         focusTick={focusTick}
         settingsOpen={view === "settings"}
         onSettings={() => setView((v) => (v === "settings" ? "sessions" : "settings"))}
+        historyOpen={view === "history"}
+        onHistory={() => setView((v) => (v === "history" ? "sessions" : "history"))}
+        isolated={newIsolated}
+        onIsolated={setNewIsolated}
         toast={download ? { text: download, onClick: () => void api.openPath("downloads") } : null}
         onNav={(n: Nav) => active && run(api.sessionNav(active.id, n))}
         onSubmit={async (value) => {
           setError("");
           try {
             if (adding) {
-              const s = await api.addSession("", value);
+              const s = await api.addSession("", value, newIsolated);
               setSessions((l) => [...l, s]);
               select(s.id);
             } else if (active) {
-              await api.navigate(active.id, value);
-              setSessions((l) => l.map((s) => (s.id === active.id ? { ...s, url: value } : s)));
+              const r = await api.navigate(active.id, value);
+              setSessions((l) => l.map((s) => (s.id === active.id ? { ...s, url: r.url } : s)));
             }
           } catch (e) {
             fail(e);
@@ -237,6 +251,26 @@ export function Workspace({ notice, onLocked }: Props) {
       <main class="content" ref={contentRef}>
         {view === "settings" ? (
           <SettingsView onDone={() => setView("sessions")} />
+        ) : view === "history" ? (
+          <HistoryView
+            onDone={() => setView("sessions")}
+            onOpen={async (url) => {
+              setError("");
+              try {
+                if (active) {
+                  const r = await api.navigate(active.id, url);
+                  setSessions((l) => l.map((x) => (x.id === active.id ? { ...x, url: r.url } : x)));
+                  select(active.id);
+                } else {
+                  const s = await api.addSession("", url, false);
+                  setSessions((l) => [...l, s]);
+                  select(s.id);
+                }
+              } catch (e) {
+                fail(e);
+              }
+            }}
+          />
         ) : (
           <>
             {sessions.length === 0 && <p class="muted">No sessions yet. Press + and enter an address.</p>}

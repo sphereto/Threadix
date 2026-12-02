@@ -23,15 +23,38 @@ let layout: Layout = "split2";
 let idleUnload = 0;
 let suspendAfter = 10;
 let autoLock = 30;
+let recordHistory = true;
+let searchEngine = "duckduckgo";
+let history = [
+  { url: "https://claude.ai/chat/4f2", title: "Planning the release", last_visit: 1_764_000_000, visits: 4 },
+  { url: "https://docs.rs/serde", title: "serde - Rust", last_visit: 1_763_900_000, visits: 2 },
+  { url: "https://chatgpt.com", title: "ChatGPT", last_visit: 1_763_800_000, visits: 9 },
+];
 let sessions: Session[] = [
-  { id: "s-demo-claude", title: "Claude", url: "https://claude.ai" },
-  { id: "s-demo-chatgpt", title: "ChatGPT", url: "https://chatgpt.com" },
-  { id: "s-demo-gemini", title: "Gemini", url: "https://gemini.google.com" },
+  { id: "s-demo-claude", title: "Claude", url: "https://claude.ai", isolation: "shared" },
+  { id: "s-demo-chatgpt", title: "ChatGPT", url: "https://chatgpt.com", isolation: "shared" },
+  { id: "s-demo-gemini", title: "Gemini (work account)", url: "https://gemini.google.com", isolation: "isolated" },
 ];
 
 const fail = (code: string, message: string, extra: Record<string, unknown> = {}) => {
   throw { code, message, ...extra };
 };
+const ENGINES: Record<string, string> = {
+  duckduckgo: "https://duckduckgo.com/?q=",
+  google: "https://www.google.com/search?q=",
+  bing: "https://www.bing.com/search?q=",
+  brave: "https://search.brave.com/search?q=",
+};
+// Simplified version of the real rules in crates/storage/src/address.rs.
+function resolveInput(raw: string): { kind: "navigate" | "search"; url: string } {
+  const t = raw.trim();
+  if (!t) fail("invalid_input", "Type an address or something to search for");
+  if (/^https?:\/\/[^\s/]\S*$/i.test(t)) return { kind: "navigate", url: t.replace(/^https?:\/\//i, (m) => m.toLowerCase()) };
+  if (/^(javascript|file|data|about|chrome|mailto):/i.test(t) && !/\s/.test(t)) fail("invalid_input", "Only web addresses (http and https) can be opened");
+  if (/^(localhost|\d+\.\d+\.\d+\.\d+)(:\d+)?([/?#]\S*)?$/i.test(t)) return { kind: "navigate", url: `http://${t}` };
+  if (!/\s/.test(t) && /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}([:/?#]\S*)?$/i.test(t)) return { kind: "navigate", url: `https://${t}` };
+  return { kind: "search", url: ENGINES[searchEngine] + encodeURIComponent(t).replace(/%20/g, "+") };
+}
 const kindOf = (s: string) => (/^\d{6}$/.test(s) ? "pin" : "passphrase");
 const delay = (n: number) => (n < 5 ? 0 : Math.min(30 * 2 ** (n - 5), 3600));
 const retry = () => Math.max(0, Math.ceil((lockedUntil - Date.now()) / 1000));
@@ -148,10 +171,14 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       return ok({ sessions, layout, portable: true });
     case "add_session": {
       needUnlocked();
-      const url = String(args.url).trim();
-      if (!/^https?:\/\/[^\s/]\S*$/i.test(url)) fail("invalid_input", "Address must start with https:// or http://");
+      const url = resolveInput(String(args.input)).url;
       if (sessions.length >= 12) fail("invalid_input", "You can have at most 12 sessions");
-      const s = { id: `s-${Math.random().toString(16).slice(2, 14)}`, title: String(args.title).trim() || new URL(url).host, url };
+      const s = {
+        id: `s-${Math.random().toString(16).slice(2, 14)}`,
+        title: String(args.title).trim() || new URL(url).host,
+        url,
+        isolation: args.isolated ? ("isolated" as const) : ("shared" as const),
+      };
       sessions = [...sessions, s];
       return ok(s);
     }
@@ -164,14 +191,18 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       sessions = sessions.map((s) => (s.id === args.id ? { ...s, title: String(args.title).trim() || s.title } : s));
       return ok();
     case "navigate": {
-      const url = String(args.url).trim();
-      if (!/^https?:\/\/[^\s/]\S*$/i.test(url)) fail("invalid_input", "Address must start with https:// or http://");
-      sessions = sessions.map((s) => (s.id === args.id ? { ...s, url } : s));
-      emit("session-page", { id: args.id, url, loading: false });
+      const resolved = resolveInput(String(args.input));
+      sessions = sessions.map((s) => (s.id === args.id ? { ...s, url: resolved.url } : s));
+      emit("session-page", { id: args.id, url: resolved.url, loading: false });
       const s = sessions.find((x) => x.id === args.id);
       if (s) panelFor(s);
-      return ok();
+      return ok(resolved);
     }
+    case "resolve_address":
+      return ok(resolveInput(String(args.input)));
+    case "set_search_engine":
+      searchEngine = String(args.engine);
+      return ok();
     case "session_nav": {
       const s = sessions.find((x) => x.id === args.id);
       if (args.action === "reload" && s) {
@@ -207,7 +238,20 @@ export async function invoke<T>(cmd: string, args: Record<string, any> = {}): Pr
       return ok();
     case "get_settings":
       needUnlocked();
-      return ok({ idle_unload_minutes: idleUnload, suspend_after_minutes: suspendAfter, auto_lock_minutes: autoLock });
+      return ok({ idle_unload_minutes: idleUnload, suspend_after_minutes: suspendAfter, auto_lock_minutes: autoLock, record_history: recordHistory, search_engine: searchEngine });
+    case "search_history": {
+      const words = String(args.query).toLowerCase().split(/\s+/).filter(Boolean);
+      return ok(history.filter((e) => words.every((w) => `${e.url} ${e.title}`.toLowerCase().includes(w))));
+    }
+    case "remove_history_entry":
+      history = history.filter((e) => e.url !== args.url);
+      return ok();
+    case "clear_history":
+      history = [];
+      return ok();
+    case "set_record_history":
+      recordHistory = Boolean(args.on);
+      return ok();
     case "set_auto_lock":
       autoLock = Number(args.minutes);
       return ok();

@@ -7,7 +7,10 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use threadix_storage::settings::{self, Layout, Session};
+use threadix_storage::{
+    address::{self, Resolved},
+    settings::{self, Isolation, Layout, Session, SHARED_KEY},
+};
 
 #[derive(Serialize)]
 pub struct WorkspaceView {
@@ -35,9 +38,23 @@ pub fn get_workspace(state: State<'_, AppState>) -> ApiResult<WorkspaceView> {
 }
 
 #[tauri::command]
-pub fn add_session(state: State<'_, AppState>, title: String, url: String) -> ApiResult<Session> {
+pub fn add_session(
+    state: State<'_, AppState>,
+    title: String,
+    input: String,
+    isolated: bool,
+) -> ApiResult<Session> {
     require_unlocked(&state)?;
-    let session = settings::new_session(&title, &url)?;
+    let resolved = address::resolve(&input, state.settings().search_engine)?;
+    let session = settings::new_session(
+        &title,
+        &resolved.url,
+        if isolated {
+            Isolation::Isolated
+        } else {
+            Isolation::Shared
+        },
+    )?;
     let added = session.clone();
     state.update_settings(|s| s.sessions.push(session))?;
     // The list is capped, so check it really went in.
@@ -54,13 +71,29 @@ pub fn add_session(state: State<'_, AppState>, title: String, url: String) -> Ap
 #[tauri::command]
 pub fn remove_session(state: State<'_, AppState>, id: String) -> ApiResult<()> {
     require_unlocked(&state)?;
-    if !state.settings().sessions.iter().any(|s| s.id == id) {
+    let Some(session) = state.settings().sessions.into_iter().find(|s| s.id == id) else {
         return Err(ApiError::not_found());
-    }
+    };
     state.host.close(&id);
-    state.drop_session_cookies(&id);
-    let _ = std::fs::remove_dir_all(state.host_dir.join(&id));
     state.update_settings(|s| s.sessions.retain(|x| x.id != id))?;
+    match session.isolation {
+        Isolation::Isolated => {
+            state.drop_session_cookies(&id);
+            let _ = std::fs::remove_dir_all(state.host_dir.join(&id));
+        }
+        Isolation::Shared => {
+            // The shared profile belongs to every shared tab; forget it only with the last one.
+            let any_left = state
+                .settings()
+                .sessions
+                .iter()
+                .any(|s| s.isolation == Isolation::Shared);
+            if !any_left {
+                state.drop_session_cookies(SHARED_KEY);
+                let _ = std::fs::remove_dir_all(state.host_dir.join("shared"));
+            }
+        }
+    }
     let _ = state.save_vault();
     Ok(())
 }
@@ -77,18 +110,29 @@ pub fn rename_session(state: State<'_, AppState>, id: String, title: String) -> 
 }
 
 #[tauri::command]
-pub fn navigate(state: State<'_, AppState>, id: String, url: String) -> ApiResult<()> {
+pub fn navigate(state: State<'_, AppState>, id: String, input: String) -> ApiResult<Resolved> {
     require_unlocked(&state)?;
-    let url = settings::validate_url(&url)?;
+    let resolved = address::resolve(&input, state.settings().search_engine)?;
     if !state.settings().sessions.iter().any(|s| s.id == id) {
         return Err(ApiError::not_found());
     }
     state.update_settings(|s| {
         if let Some(x) = s.sessions.iter_mut().find(|x| x.id == id) {
-            x.url = url.clone();
+            x.url = resolved.url.clone();
         }
     })?;
-    state.host.navigate(&id, &url).map_err(ApiError::internal)
+    state
+        .host
+        .navigate(&id, &resolved.url)
+        .map_err(ApiError::internal)?;
+    Ok(resolved)
+}
+
+/// What the address bar would do with `input`, without doing it (for "Search for ..." hints).
+#[tauri::command]
+pub fn resolve_address(state: State<'_, AppState>, input: String) -> ApiResult<Resolved> {
+    require_unlocked(&state)?;
+    Ok(address::resolve(&input, state.settings().search_engine)?)
 }
 
 #[tauri::command]

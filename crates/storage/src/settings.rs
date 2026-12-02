@@ -1,17 +1,45 @@
 //! `settings.json`: non-secret preferences that travel with the drive.
 //! A damaged file never stops the app: it is set aside and defaults are used.
 
-use crate::{fsutil::atomic_write, ids, Error, Result};
+use crate::{address::SearchEngine, fsutil::atomic_write, ids, Error, Result};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 
 pub const MAX_SESSIONS: usize = 12;
+
+/// How a session relates to the others.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Isolation {
+    /// Its own logins, cache and storage; nothing is shared with any other tab. This is also what
+    /// sessions saved before this option existed were, so it is the default when the field is missing.
+    #[default]
+    Isolated,
+    /// One browser profile for every shared tab: logins, cookies, cache and history, like tabs in Chrome.
+    Shared,
+}
+
+/// Vault key for the one cookie jar all shared sessions use. It starts with `@`, which a session id
+/// can never contain, so it cannot clash with one.
+pub const SHARED_KEY: &str = "@shared";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Session {
     pub id: String,
     pub title: String,
     pub url: String,
+    #[serde(default)]
+    pub isolation: Isolation,
+}
+
+impl Session {
+    /// Where this session's cookies live in the vault.
+    pub fn cookie_key(&self) -> &str {
+        match self.isolation {
+            Isolation::Shared => SHARED_KEY,
+            Isolation::Isolated => &self.id,
+        }
+    }
 }
 
 /// How many sessions sit side by side.
@@ -47,6 +75,10 @@ pub struct Settings {
     pub suspend_after_minutes: u32,
     /// Lock after this many minutes without keyboard or mouse use anywhere on the computer. 0 = never.
     pub auto_lock_minutes: u32,
+    /// Remember pages visited in shared sessions (encrypted, searchable, clearable).
+    pub record_history: bool,
+    /// Used when the address bar gets text that is not a web address.
+    pub search_engine: SearchEngine,
     pub window: Option<WindowState>,
 }
 
@@ -58,11 +90,14 @@ impl Default for Settings {
                 id: "claude".into(),
                 title: "Claude".into(),
                 url: "https://claude.ai".into(),
+                isolation: Isolation::Shared,
             }],
             layout: Layout::Single,
             idle_unload_minutes: 0,
             suspend_after_minutes: 10,
             auto_lock_minutes: 30,
+            record_history: true,
+            search_engine: SearchEngine::DuckDuckGo,
             window: None,
         }
     }
@@ -71,17 +106,21 @@ impl Default for Settings {
 /// Accepts only plain http(s) addresses. The app layer parses them again before loading.
 pub fn validate_url(url: &str) -> Result<String> {
     let u = url.trim();
-    let rest = u
-        .strip_prefix("https://")
-        .or_else(|| u.strip_prefix("http://"))
-        .ok_or(Error::InvalidInput(
-            "Address must start with https:// or http://",
-        ))?;
+    // The scheme is case-insensitive and is stored lowercase, like browsers do.
+    let (scheme, rest) = match (u.get(..8), u.get(..7)) {
+        (Some(p), _) if p.eq_ignore_ascii_case("https://") => ("https://", &u[8..]),
+        (_, Some(p)) if p.eq_ignore_ascii_case("http://") => ("http://", &u[7..]),
+        _ => {
+            return Err(Error::InvalidInput(
+                "Address must start with https:// or http://",
+            ))
+        }
+    };
     let bad = u.len() > 2048 || u.chars().any(|c| c.is_whitespace() || c.is_control());
     if bad || rest.is_empty() || rest.starts_with('/') {
-        return Err(Error::InvalidInput("That doesn't look like a web address"));
+        return Err(Error::InvalidInput("That doesn’t look like a web address"));
     }
-    Ok(u.to_string())
+    Ok(format!("{scheme}{rest}"))
 }
 
 /// Moves session `id` so it ends up at position `to` (clamped). Returns false if nothing moved.
@@ -98,12 +137,13 @@ pub fn move_session(list: &mut Vec<Session>, id: &str, to: usize) -> bool {
     true
 }
 
-pub fn new_session(title: &str, url: &str) -> Result<Session> {
+pub fn new_session(title: &str, url: &str, isolation: Isolation) -> Result<Session> {
     let url = validate_url(url)?;
     Ok(Session {
         id: ids::new_session_id()?,
         title: clean_title(title, &url),
         url,
+        isolation,
     })
 }
 
@@ -254,6 +294,7 @@ mod tests {
                 id: (*i).into(),
                 title: (*i).into(),
                 url: "https://x.com".into(),
+                isolation: Isolation::default(),
             })
             .collect()
     }
@@ -287,9 +328,46 @@ mod tests {
     }
 
     #[test]
+    fn sessions_saved_before_isolation_existed_stay_isolated() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.json");
+        fs::write(
+            &p,
+            r#"{"sessions":[{"id":"old","title":"Old","url":"https://a.com"}]}"#,
+        )
+        .unwrap();
+        let s = SettingsStore::load(&p).unwrap();
+        assert_eq!(s.get().sessions[0].isolation, Isolation::Isolated);
+    }
+
+    #[test]
+    fn cookie_keys_separate_shared_from_isolated() {
+        let shared = new_session("a", "https://a.com", Isolation::Shared).unwrap();
+        let iso = new_session("b", "https://b.com", Isolation::Isolated).unwrap();
+        assert_eq!(shared.cookie_key(), SHARED_KEY);
+        assert_eq!(iso.cookie_key(), iso.id);
+        assert!(!iso.id.contains('@'), "ids can never equal the shared key");
+    }
+
+    #[test]
+    fn history_recording_is_on_by_default() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(
+            SettingsStore::load(d.path().join("s.json"))
+                .unwrap()
+                .get()
+                .record_history
+        );
+    }
+
+    #[test]
     fn url_rules() {
         assert!(validate_url("https://claude.ai/new").is_ok());
         assert!(validate_url(" http://localhost:3000 ").is_ok());
+        assert_eq!(
+            validate_url("HTTPS://Claude.ai/x").unwrap(),
+            "https://Claude.ai/x"
+        );
         for bad in [
             "claude.ai",
             "javascript:alert(1)",
@@ -312,16 +390,19 @@ mod tests {
                     id: format!("a{}", i % 15),
                     title: "".into(),
                     url: "https://x.com".into(),
+                    isolation: Isolation::default(),
                 })
                 .chain([Session {
                     id: "BAD ID".into(),
                     title: "t".into(),
                     url: "https://x.com".into(),
+                    isolation: Isolation::default(),
                 }])
                 .chain([Session {
                     id: "ok".into(),
                     title: "t".into(),
                     url: "ftp://x".into(),
+                    isolation: Isolation::default(),
                 }])
                 .collect();
         })
@@ -334,10 +415,10 @@ mod tests {
 
     #[test]
     fn new_sessions_get_unique_ids() {
-        let a = new_session("A", "https://a.com").unwrap();
-        let b = new_session("", "https://b.com/x").unwrap();
+        let a = new_session("A", "https://a.com", Isolation::Shared).unwrap();
+        let b = new_session("", "https://b.com/x", Isolation::Isolated).unwrap();
         assert_ne!(a.id, b.id);
         assert_eq!(b.title, "b.com");
-        assert!(new_session("x", "nope").is_err());
+        assert!(new_session("x", "nope", Isolation::Shared).is_err());
     }
 }

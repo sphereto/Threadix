@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, ApiError, type Diagnostics } from "../../lib/api";
+import { api, ApiError, type Diagnostics, type SearchEngine } from "../../lib/api";
 
 const SUSPEND_CHOICES = [
   { minutes: 0, label: "Never" },
@@ -28,6 +28,8 @@ export function SettingsView({ onDone }: { onDone: () => void }) {
   const [idle, setIdle] = useState(0);
   const [suspend, setSuspend] = useState(10);
   const [autoLock, setAutoLock] = useState(30);
+  const [record, setRecord] = useState(true);
+  const [engine, setEngine] = useState<SearchEngine>("duckduckgo");
   const [diag, setDiag] = useState<Diagnostics | null>(null);
   const [oldSecret, setOldSecret] = useState("");
   const [newSecret, setNewSecret] = useState("");
@@ -42,6 +44,8 @@ export function SettingsView({ onDone }: { onDone: () => void }) {
         setIdle(s.idle_unload_minutes);
         setSuspend(s.suspend_after_minutes);
         setAutoLock(s.auto_lock_minutes);
+        setRecord(s.record_history);
+        setEngine(s.search_engine);
       },
       () => {},
     );
@@ -81,6 +85,45 @@ export function SettingsView({ onDone }: { onDone: () => void }) {
           <button type="submit" disabled={busy || !oldSecret || !newSecret}>{busy ? "Working…" : "Change"}</button>
           {msg && <div class={msg.ok ? "muted" : "error"} role="alert">{msg.text}</div>}
         </form>
+      </section>
+
+      <section>
+        <h2>Search</h2>
+        <p class="muted">Text typed in the address bar that isn’t a web address is searched with this engine.</p>
+        <select
+          aria-label="Search engine"
+          value={engine}
+          onChange={(e) => {
+            const v = e.currentTarget.value as SearchEngine;
+            setEngine(v);
+            void api.setSearchEngine(v);
+          }}
+        >
+          <option value="duckduckgo">DuckDuckGo</option>
+          <option value="google">Google</option>
+          <option value="bing">Bing</option>
+          <option value="brave">Brave Search</option>
+        </select>
+      </section>
+
+      <section>
+        <h2>Shared and isolated tabs</h2>
+        <p class="muted">
+          Shared tabs behave like tabs in one browser: they share logins, cookies, cache and history, and
+          use less memory together. An isolated tab has its own logins and storage and shares nothing, which suits a
+          second account on the same site. Choose when you add a tab with +.
+        </p>
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={record}
+            onChange={(e) => {
+              setRecord(e.currentTarget.checked);
+              void api.setRecordHistory(e.currentTarget.checked);
+            }}
+          />
+          Remember pages opened in shared tabs (encrypted)
+        </label>
       </section>
 
       <section>

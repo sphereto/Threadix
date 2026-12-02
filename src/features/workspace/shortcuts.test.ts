@@ -13,6 +13,7 @@ const key = (k: string, mods: Partial<{ ctrlKey: boolean; shiftKey: boolean; alt
 describe("shortcutFor", () => {
   it("maps the supported shortcuts", () => {
     expect(shortcutFor(key("t"))).toEqual({ action: "new_tab" });
+    expect(shortcutFor(key("h"))).toEqual({ action: "history" });
     expect(shortcutFor(key("l"))).toEqual({ action: "focus_address" });
     expect(shortcutFor(key("L", { shiftKey: true }))).toEqual({ action: "lock" });
     expect(shortcutFor(key("Tab"))).toEqual({ action: "next_tab" });
@@ -23,6 +24,7 @@ describe("shortcutFor", () => {
     expect(shortcutFor(key("t", { shiftKey: true }))).toBeNull(); // reopen closed tab
     expect(shortcutFor(key("0"))).toBeNull();
     expect(shortcutFor(key("w"))).toBeNull(); // closing is never a shortcut
+    expect(shortcutFor(key("H", { shiftKey: true }))).toBeNull();
     expect(shortcutFor(key("t", { altKey: true }))).toBeNull();
     expect(shortcutFor(key("t", { ctrlKey: false }))).toBeNull();
     expect(shortcutFor(key("F5"))).toBeNull();

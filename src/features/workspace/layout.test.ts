@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Session } from "../../lib/api";
 import { columnsFor, framesFor, visibleSessions, windowStart } from "./layout";
 
-const s = (n: number): Session[] => Array.from({ length: n }, (_, i) => ({ id: `s-${i}`, title: `T${i}`, url: "https://x.com" }));
+const s = (n: number): Session[] => Array.from({ length: n }, (_, i) => ({ id: `s-${i}`, title: `T${i}`, url: "https://x.com", isolation: "shared" as const }));
 
 describe("windowStart", () => {
   it("keeps the active session on screen with minimal movement", () => {

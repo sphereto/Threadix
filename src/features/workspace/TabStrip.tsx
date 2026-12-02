@@ -44,6 +44,9 @@ export function TabStrip({ sessions, activeId, shownIds, loadingIds, errorIds, o
             setOverId(null);
           }}
           class={`${overId === s.id ? "drop " : ""}tab${s.id === activeId ? " active" : ""}${shownIds.has(s.id) ? " shown" : ""}`}>
+          {s.isolation === "isolated" && (
+            <span class="iso" title="Isolated: its own logins and storage, nothing shared">iso</span>
+          )}
           {errorIds.has(s.id) ? (
             <span class="dot error" role="img" aria-label="Failed to load" />
           ) : loadingIds.has(s.id) ? (

@@ -20,11 +20,17 @@ Tauri, so everything that matters for correctness is unit-tested without a windo
 | `state` | keys, vault data and settings behind short-lived locks |
 | `shell` | startup, single-instance guard, main window |
 | `error` | one `ApiError` shape for the UI |
+| `address` (in `storage`) | what the address bar does with typed text: open a web address or search, with refusal of `javascript:`/`file:` etc. |
 | `idle` | time since the last key press or mouse move anywhere (Win32 `GetLastInputInfo`), for auto-lock. Off-Windows it reports nothing, so auto-lock never fires |
 | `platform` | the only WebView2-specific (and only `unsafe`) code: low-memory target when hidden, suspend after a delay, resume on show. No-op off Windows. **Compiled only by CI on Windows.** |
 | `watchdog` | spots pages that never finish loading (45 s); the UI shows an error panel in that column |
 | `shortcuts` | keys that keep working while a chat page has focus, relayed through a per-session token over `window.open` |
 | `logging` | `logs/threadix.log`, rotated at 1 MB; never records secrets, cookies or full addresses |
+
+## UI contract
+
+The interface talks to the backend only through the commands and events in `docs/UI-CONTRACT.md`.
+`scripts/check-contract.mjs` runs in CI and fails if Rust, `src/lib/api.ts` and that document disagree.
 
 ## Data flow
 
@@ -36,6 +42,25 @@ Tauri, so everything that matters for correctness is unit-tested without a windo
 5. A session that fails to load is left out of the frames, so its webview is hidden and the UI's own
    error panel shows through. This is how the UI shows anything over a session without overlays.
 6. Lock closes all sessions, deletes the on-computer webview data, and drops the key.
+
+## Shared and isolated sessions
+
+Each session is **shared** or **isolated** (`storage::settings::Isolation`), chosen when it is added.
+
+| | Shared (browser-like) | Isolated |
+|---|---|---|
+| WebView2 data folder | one folder, `shared/`, for all shared tabs | its own, `<session id>/` |
+| Logins, cache, local storage | shared by every shared tab | its own |
+| Browser process | shared (one process tree) | one per session |
+| Cookies in the vault | one jar, key `@shared` | one jar per session id |
+| History | recorded (encrypted `history.bin`) | never recorded |
+
+Rules that follow from this (see `host.rs`): the first shared tab restores the shared cookies and later
+ones do not (so newer cookies are never overwritten); autosave reads the shared jar from one live shared
+tab; removing a shared tab forgets the shared jar and folder only when it was the last one. Sessions
+saved before this option existed load as isolated. Only cookies survive a lock: cache, local storage and
+history-in-the-webview are wiped with the host data, which is the point. Our own history file is the only
+browsing record kept, and it is encrypted.
 
 ## Editions
 

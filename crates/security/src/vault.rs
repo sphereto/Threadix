@@ -1,10 +1,9 @@
 //! `vault.bin`: every session's cookies, encrypted with the vault key.
 //! Writes are atomic and the last good copy is kept in `vault.bak`.
 
-use crate::{crypto, keystore::VaultKey, Error, Result};
+use crate::{keystore::VaultKey, sealed::SealedFile, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, path::PathBuf};
-use threadix_storage::fsutil::atomic_write;
+use std::{collections::BTreeMap, path::PathBuf};
 
 const AAD: &[u8] = b"threadix/vault/v2";
 
@@ -35,64 +34,34 @@ impl std::fmt::Debug for StoredCookie {
 #[serde(default)]
 pub struct VaultData {
     pub version: u32,
-    /// Session id -> cookies.
+    /// Cookie jar key -> cookies. The key is a session id (isolated sessions) or `@shared`.
     pub cookies: BTreeMap<String, Vec<StoredCookie>>,
 }
 
-pub struct Vault {
-    main: PathBuf,
-    backup: PathBuf,
-}
+pub struct Vault(SealedFile);
 
 impl Vault {
     pub fn new(main: impl Into<PathBuf>, backup: impl Into<PathBuf>) -> Self {
-        Self {
-            main: main.into(),
-            backup: backup.into(),
-        }
-    }
-
-    fn read_one(path: &PathBuf, key: &VaultKey) -> Result<Option<VaultData>> {
-        let blob = match fs::read(path) {
-            Ok(b) => b,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
-        };
-        let plain =
-            crypto::open(key.as_bytes(), AAD, &blob).map_err(|_| Error::Corrupt("vault"))?;
-        Ok(Some(
-            serde_json::from_slice(&plain).map_err(|_| Error::Corrupt("vault"))?,
-        ))
+        Self(SealedFile::new(main, backup, AAD, "vault"))
     }
 
     /// No vault yet is fine (empty). The backup is read only if the main file is damaged.
     pub fn load(&self, key: &VaultKey) -> Result<VaultData> {
-        match Self::read_one(&self.main, key) {
-            Ok(Some(d)) => Ok(d),
-            Ok(None) => Ok(VaultData::default()),
-            Err(Error::Corrupt(_)) => {
-                Ok(Self::read_one(&self.backup, key)?.ok_or(Error::Corrupt("vault"))?)
-            }
-            Err(e) => Err(e),
-        }
+        self.0.load(key)
     }
 
     pub fn save(&self, key: &VaultKey, data: &VaultData) -> Result<()> {
-        // Only a main file that still opens becomes the backup; never overwrite a good backup with junk.
-        if matches!(Self::read_one(&self.main, key), Ok(Some(_))) {
-            let _ = fs::copy(&self.main, &self.backup);
-        }
         let mut data = data.clone();
         data.version = 2;
-        let blob = crypto::seal(key.as_bytes(), AAD, &serde_json::to_vec(&data)?)?;
-        Ok(atomic_write(&self.main, &blob)?)
+        self.0.save(key, &data)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{keystore::Keystore, secret::KdfParams};
+    use crate::{keystore::Keystore, secret::KdfParams, Error};
+    use std::fs;
 
     fn key(dir: &std::path::Path) -> VaultKey {
         let fast = KdfParams {

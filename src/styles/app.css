@@ -68,3 +68,13 @@ input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-of
 
 .tab.drop { box-shadow: inset 3px 0 0 var(--accent); }
 .tab[draggable="true"] { cursor: grab; }
+
+.tab .iso { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+.history { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.history li { display: flex; align-items: center; gap: 8px; }
+.history .entry { display: grid; text-align: left; flex: 1; min-width: 0; gap: 0; padding: 4px 8px; }
+.history .entry .t, .history .entry .u { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history .entry .u { font-size: 12px; }
+.history .when { font-size: 12px; white-space: nowrap; }
+.history .empty { padding: 12px; }
+.check { display: flex; gap: 8px; align-items: center; margin-top: 8px; }

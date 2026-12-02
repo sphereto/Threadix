@@ -23,9 +23,9 @@ pub async fn apply_frames(state: &AppState, frames: Vec<(String, Frame)>) -> Api
 /// A session that reads back empty keeps its previous entry, so a glitch can't wipe a login.
 pub fn collect_cookies(state: &AppState) -> bool {
     let mut changed = false;
-    for id in state.host.readable_ids() {
+    for (id, key) in state.host.cookie_sources() {
         match state.host.read_cookies(&id) {
-            Ok(read) if !read.is_empty() => changed |= state.set_session_cookies(&id, read),
+            Ok(read) if !read.is_empty() => changed |= state.set_session_cookies(&key, read),
             _ => {}
         }
     }
@@ -55,6 +55,9 @@ pub async fn lock(app: &AppHandle, state: &AppState) -> Option<String> {
     let mut warning = None;
     if collect_cookies(state) && state.save_vault().is_err() {
         warning = Some("Your logins could not be saved. Is the drive still connected?".to_string());
+    }
+    if let Err(e) = state.save_history() {
+        log::warn!("history not saved: {e}");
     }
     popup::close_all(app);
     state.host.close_all();
@@ -107,6 +110,9 @@ pub fn spawn_background(app: AppHandle) {
                 continue;
             }
             dirty |= collect_cookies(&state);
+            if state.history_dirty() {
+                let _ = state.save_history();
+            }
             if dirty {
                 let ok = match state.save_vault() {
                     Ok(()) => {

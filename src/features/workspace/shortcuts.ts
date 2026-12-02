@@ -16,6 +16,7 @@ export function shortcutFor(e: KeyLike): ShortcutEvent | null {
   if (k === "Tab") return { action: e.shiftKey ? "prev_tab" : "next_tab" };
   if (k === "l" || k === "L") return { action: e.shiftKey ? "lock" : "focus_address" };
   if (e.shiftKey) return null;
+  if (k === "h" || k === "H") return { action: "history" };
   if (k === "t" || k === "T") return { action: "new_tab" };
   if (k >= "1" && k <= "9" && k.length === 1) return { action: "select_tab", index: Number(k) - 1 };
   return null;

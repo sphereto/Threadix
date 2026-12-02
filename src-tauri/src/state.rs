@@ -11,6 +11,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use threadix_security::{
+    history::{Entry, History, HistoryFile},
     keystore::{Keystore, VaultKey},
     secret::SecretKind,
     vault::{StoredCookie, Vault, VaultData},
@@ -50,6 +51,9 @@ pub struct Inner {
     key: Mutex<Option<VaultKey>>,
     vault: Vault,
     vault_data: Mutex<VaultData>,
+    history: Mutex<History>,
+    history_file: HistoryFile,
+    history_dirty: AtomicBool,
     settings: Mutex<SettingsStore>,
     shutting_down: AtomicBool,
 }
@@ -72,6 +76,7 @@ impl AppState {
         keystore: Keystore,
         settings: SettingsStore,
     ) -> Self {
+        let history_file = HistoryFile::new(paths.history(), paths.history_backup());
         let vault = Vault::new(paths.vault(), paths.vault_backup());
         Self(Arc::new(Inner {
             paths,
@@ -81,6 +86,9 @@ impl AppState {
             key: Mutex::new(None),
             vault,
             vault_data: Mutex::new(VaultData::default()),
+            history: Mutex::new(History::default()),
+            history_file,
+            history_dirty: AtomicBool::new(false),
             settings: Mutex::new(settings),
             shutting_down: AtomicBool::new(false),
         }))
@@ -106,6 +114,7 @@ impl AppState {
     pub fn setup(&self, secret: &str) -> Result<Option<String>, SecError> {
         let key = lock(&self.keystore).setup(secret)?;
         *lock(&self.vault_data) = VaultData::default();
+        *lock(&self.history) = History::default();
         *lock(&self.key) = Some(key);
         Ok(None)
     }
@@ -126,7 +135,12 @@ impl AppState {
         if warning.is_some() {
             log::warn!("vault could not be read; starting empty");
         }
+        let history = self.history_file.load(&key).unwrap_or_else(|_| {
+            log::warn!("history could not be read; starting empty");
+            History::default()
+        });
         log::info!("unlocked");
+        *lock(&self.history) = history;
         *lock(&self.vault_data) = data;
         *lock(&self.key) = Some(key);
         Ok(warning)
@@ -139,6 +153,8 @@ impl AppState {
     pub fn forget_key(&self) {
         *lock(&self.key) = None;
         *lock(&self.vault_data) = VaultData::default();
+        *lock(&self.history) = History::default();
+        self.history_dirty.store(false, Ordering::SeqCst);
     }
 
     // ---- vault
@@ -167,6 +183,57 @@ impl AppState {
         };
         let data = lock(&self.vault_data).clone();
         self.vault.save(key, &data)
+    }
+
+    // ---- history (shared sessions only; see threadix_security::history)
+    pub fn record_visit(&self, url: &str) {
+        if self.is_unlocked()
+            && self.settings().record_history
+            && lock(&self.history).record(url, "", now_unix())
+        {
+            self.history_dirty.store(true, Ordering::SeqCst);
+        }
+    }
+
+    pub fn set_history_title(&self, url: &str, title: &str) {
+        if self.is_unlocked() && lock(&self.history).set_title(url, title) {
+            self.history_dirty.store(true, Ordering::SeqCst);
+        }
+    }
+
+    pub fn search_history(&self, query: &str, limit: usize) -> Vec<Entry> {
+        lock(&self.history).search(query, limit)
+    }
+
+    pub fn remove_history(&self, url: &str) {
+        if lock(&self.history).remove(url) {
+            self.history_dirty.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Forgets everything, including the encrypted file on the drive.
+    pub fn clear_history(&self) {
+        lock(&self.history).clear();
+        self.history_file.delete();
+        self.history_dirty.store(false, Ordering::SeqCst);
+    }
+
+    pub fn history_dirty(&self) -> bool {
+        self.history_dirty.load(Ordering::SeqCst)
+    }
+
+    pub fn save_history(&self) -> Result<(), SecError> {
+        if !self.history_dirty() {
+            return Ok(());
+        }
+        let key = lock(&self.key);
+        let Some(key) = key.as_ref() else {
+            return Ok(());
+        };
+        let data = lock(&self.history).clone();
+        self.history_file.save(key, &data)?;
+        self.history_dirty.store(false, Ordering::SeqCst);
+        Ok(())
     }
 
     // ---- settings

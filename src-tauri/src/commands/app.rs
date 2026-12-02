@@ -7,13 +7,15 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
-use threadix_storage::paths::Edition;
+use threadix_storage::{address::SearchEngine, paths::Edition};
 
 #[derive(Serialize)]
 pub struct SettingsView {
     pub idle_unload_minutes: u32,
     pub suspend_after_minutes: u32,
     pub auto_lock_minutes: u32,
+    pub record_history: bool,
+    pub search_engine: SearchEngine,
 }
 
 #[tauri::command]
@@ -24,6 +26,8 @@ pub fn get_settings(state: State<'_, AppState>) -> ApiResult<SettingsView> {
         idle_unload_minutes: s.idle_unload_minutes,
         suspend_after_minutes: s.suspend_after_minutes,
         auto_lock_minutes: s.auto_lock_minutes,
+        record_history: s.record_history,
+        search_engine: s.search_engine,
     })
 }
 
@@ -38,6 +42,20 @@ pub fn set_idle_unload(state: State<'_, AppState>, minutes: u32) -> ApiResult<()
 pub fn set_auto_lock(state: State<'_, AppState>, minutes: u32) -> ApiResult<()> {
     require_unlocked(&state)?;
     state.update_settings(|s| s.auto_lock_minutes = minutes)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_search_engine(state: State<'_, AppState>, engine: SearchEngine) -> ApiResult<()> {
+    require_unlocked(&state)?;
+    state.update_settings(|s| s.search_engine = engine)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_record_history(state: State<'_, AppState>, on: bool) -> ApiResult<()> {
+    require_unlocked(&state)?;
+    state.update_settings(|s| s.record_history = on)?;
     Ok(())
 }
 

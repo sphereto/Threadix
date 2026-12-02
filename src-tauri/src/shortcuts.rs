@@ -19,6 +19,7 @@ pub enum Shortcut {
     NextTab,
     PrevTab,
     Lock,
+    History,
     /// Zero-based.
     SelectTab {
         index: u8,
@@ -43,6 +44,7 @@ pub fn parse(url: &Url, token: &str) -> Option<Shortcut> {
         ("next_tab", None, None) => Some(Shortcut::NextTab),
         ("prev_tab", None, None) => Some(Shortcut::PrevTab),
         ("lock", None, None) => Some(Shortcut::Lock),
+        ("history", None, None) => Some(Shortcut::History),
         ("select", Some(n), None) => {
             let n: u8 = n.parse().ok()?;
             (1..=9)
@@ -64,6 +66,7 @@ pub fn init_script(token: &str) -> String {
     const k = e.key; let p = null;
     if (k === "Tab") p = e.shiftKey ? "prev_tab" : "next_tab";
     else if (k === "l" || k === "L") p = e.shiftKey ? "lock" : "focus_address";
+    else if (!e.shiftKey && (k === "h" || k === "H")) p = "history";
     else if (!e.shiftKey && (k === "t" || k === "T")) p = "new_tab";
     else if (!e.shiftKey && k >= "1" && k <= "9") p = "select/" + k;
     if (p) {{ e.preventDefault(); e.stopImmediatePropagation(); send(p); }}
@@ -84,6 +87,7 @@ mod tests {
     fn parses_known_actions() {
         assert_eq!(p("threadix-cmd://abc123/new_tab"), Some(Shortcut::NewTab));
         assert_eq!(p("threadix-cmd://abc123/lock"), Some(Shortcut::Lock));
+        assert_eq!(p("threadix-cmd://abc123/history"), Some(Shortcut::History));
         assert_eq!(
             p("threadix-cmd://abc123/select/3"),
             Some(Shortcut::SelectTab { index: 2 })

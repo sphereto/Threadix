@@ -30,6 +30,7 @@ jobs:
       - run: npm ci
       - run: node scripts/check-versions.mjs
       - run: node scripts/check-tauri-versions.mjs
+      - run: node scripts/check-contract.mjs
       - name: UI typecheck and tests
         run: |
           npm run typecheck

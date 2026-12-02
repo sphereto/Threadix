@@ -85,6 +85,12 @@ impl DataPaths {
     pub fn vault_backup(&self) -> PathBuf {
         self.root.join("vault.bak")
     }
+    pub fn history(&self) -> PathBuf {
+        self.root.join("history.bin")
+    }
+    pub fn history_backup(&self) -> PathBuf {
+        self.root.join("history.bak")
+    }
     pub fn lock_file(&self) -> PathBuf {
         self.root.join(".threadix.lock")
     }

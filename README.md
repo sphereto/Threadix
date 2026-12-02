@@ -21,8 +21,9 @@ fetches it if missing).
 ## Usage
 
 1. Start Threadix. On first run, choose a 6-digit PIN or a passphrase (12+ characters is stronger).
-2. Press **+**, type an address such as `https://claude.ai`, and press Enter. Each session keeps its own
-   login, kept encrypted on disk.
+2. Press **+**, choose **Shared** (like tabs in one browser: shared logins, cache and history) or **Isolated**
+   (its own logins and storage, for a second account), type an address such as `https://claude.ai`, and press
+   Enter. Logins are kept encrypted on disk.
 3. Use the **1 / 2 / 3** buttons to show sessions side by side. **Lock** closes sessions and wipes
    their working data from the computer; **Quit** does the same and exits.
 

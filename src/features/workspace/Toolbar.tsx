@@ -5,11 +5,17 @@ interface Props {
   url: string;
   adding: boolean;
   hasActive: boolean;
+  canBack: boolean;
+  canForward: boolean;
   layout: Layout;
   error: string;
   focusTick: number;
   settingsOpen: boolean;
   onSettings: () => void;
+  historyOpen: boolean;
+  onHistory: () => void;
+  isolated: boolean;
+  onIsolated: (isolated: boolean) => void;
   toast: { text: string; onClick?: () => void } | null;
   onNav: (n: Nav) => void;
   onSubmit: (value: string) => void;
@@ -36,8 +42,8 @@ export function Toolbar(p: Props) {
 
   return (
     <header class="toolbar">
-      <button class="ghost" aria-label="Back" title="Back" disabled={!p.hasActive} onClick={() => p.onNav("back")}>←</button>
-      <button class="ghost" aria-label="Forward" title="Forward" disabled={!p.hasActive} onClick={() => p.onNav("forward")}>→</button>
+      <button class="ghost" aria-label="Back" title="Back" disabled={!p.canBack} onClick={() => p.onNav("back")}>←</button>
+      <button class="ghost" aria-label="Forward" title="Forward" disabled={!p.canForward} onClick={() => p.onNav("forward")}>→</button>
       <button class="ghost" aria-label="Reload" title="Reload" disabled={!p.hasActive} onClick={() => p.onNav("reload")}>⟳</button>
       <form
         class="address"
@@ -50,6 +56,7 @@ export function Toolbar(p: Props) {
           style="width:100%"
           aria-label={p.adding ? "Address of the new session" : "Address"}
           spellcheck={false}
+          placeholder="Search or enter address"
           ref={input}
           value={value}
           disabled={!p.hasActive && !p.adding}
@@ -58,6 +65,28 @@ export function Toolbar(p: Props) {
           onFocus={(e) => e.currentTarget.select()}
         />
       </form>
+      {p.adding && (
+        <div class="seg" role="group" aria-label="Session type">
+          <button
+            type="button"
+            class={!p.isolated ? "on" : ""}
+            aria-pressed={!p.isolated}
+            title="Shared: like tabs in one browser. Logins, cache and history are shared with other shared tabs."
+            onClick={() => p.onIsolated(false)}
+          >
+            Shared
+          </button>
+          <button
+            type="button"
+            class={p.isolated ? "on" : ""}
+            aria-pressed={p.isolated}
+            title="Isolated: its own logins and storage. Use it for a second account on the same site."
+            onClick={() => p.onIsolated(true)}
+          >
+            Isolated
+          </button>
+        </div>
+      )}
       <div class="error" role="alert">{p.error}</div>
       {p.toast && (
         <button class="ghost toast" onClick={p.toast.onClick} title={p.toast.text}>
@@ -73,6 +102,7 @@ export function Toolbar(p: Props) {
         ))}
       </div>
       <span class="sep" />
+      <button class={p.historyOpen ? "on" : ""} aria-pressed={p.historyOpen} title="History (Ctrl+H)" onClick={p.onHistory}>History</button>
       <button class={p.settingsOpen ? "on" : ""} aria-pressed={p.settingsOpen} onClick={p.onSettings}>Settings</button>
       <button onClick={p.onLock} title="Lock (Ctrl+Shift+L)">Lock</button>
       <button class="ghost" onClick={p.onQuit} title="Lock and quit">Quit</button>

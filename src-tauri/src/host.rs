@@ -2,6 +2,7 @@
 //! WebView2-specific improvements (shared-process profiles, suspend/resume) can replace the
 //! internals later without touching commands or the UI.
 
+use crate::state::AppState;
 use crate::{
     cookies, downloads,
     platform::{self, Mode},
@@ -21,7 +22,10 @@ use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl,
 };
 use threadix_security::vault::StoredCookie;
-use threadix_storage::{ids, settings::Session};
+use threadix_storage::{
+    ids,
+    settings::{Isolation, Session, SHARED_KEY},
+};
 
 /// A rectangle in the UI webview's coordinates (logical pixels), which equal window coordinates.
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -67,6 +71,19 @@ struct ErrorEvent {
 }
 
 #[derive(serde::Serialize, Clone)]
+struct TitleEvent {
+    id: String,
+    title: String,
+}
+
+#[derive(serde::Serialize, Clone)]
+struct FlagsEvent {
+    id: String,
+    #[serde(flatten)]
+    flags: platform::PageFlags,
+}
+
+#[derive(serde::Serialize, Clone)]
 struct DownloadNote {
     name: String,
     ok: bool,
@@ -76,6 +93,28 @@ struct Live {
     visible: bool,
     since: Instant,
     mode: Mode,
+    /// Uses the one browser profile shared with other shared tabs.
+    shared: bool,
+}
+
+/// Which webview to ask for each cookie jar: every isolated session for its own jar, and just one
+/// live shared session for the single shared jar (they all return the same cookies).
+fn pick_sources<'a>(
+    entries: impl Iterator<Item = (&'a String, &'a Live)>,
+) -> Vec<(String, String)> {
+    let mut items: Vec<_> = entries.filter(|(_, l)| l.mode != Mode::Suspended).collect();
+    items.sort_by(|a, b| a.0.cmp(b.0));
+    let mut out = Vec::new();
+    let mut have_shared = false;
+    for (id, l) in items {
+        if !l.shared {
+            out.push((id.clone(), id.clone()));
+        } else if !have_shared {
+            have_shared = true;
+            out.push((id.clone(), SHARED_KEY.to_string()));
+        }
+    }
+    out
 }
 
 /// Hidden sessions in `mode` that have been that way for at least `older_than`.
@@ -128,6 +167,9 @@ pub struct SessionHost {
     data_root: PathBuf,
     live: Mutex<HashMap<String, Live>>,
     watchdog: Watchdog,
+    /// Last finished page per session, so a title change can be matched to its address without
+    /// asking the webview (which must not be done from its own callback).
+    last_url: std::sync::Arc<Mutex<HashMap<String, String>>>,
     /// Serialises layout changes so two quick resizes can't both create the same webview.
     gate: tokio::sync::Mutex<()>,
 }
@@ -139,6 +181,7 @@ impl SessionHost {
             data_root,
             live: Mutex::new(HashMap::new()),
             watchdog: Watchdog::default(),
+            last_url: Default::default(),
             gate: tokio::sync::Mutex::new(()),
         }
     }
@@ -166,11 +209,19 @@ impl SessionHost {
             };
             wanted.insert(id.as_str());
             if !self.live().contains_key(id) {
-                self.create(
-                    session,
-                    *frame,
-                    cookies.get(id).map(Vec::as_slice).unwrap_or(&[]),
-                )?;
+                // The first shared tab restores the shared logins. Later ones already see them,
+                // and restoring again could overwrite newer cookies with older saved ones.
+                let skip = session.isolation == Isolation::Shared
+                    && self.live().values().any(|l| l.shared);
+                let saved = if skip {
+                    &[][..]
+                } else {
+                    cookies
+                        .get(session.cookie_key())
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[])
+                };
+                self.create(session, *frame, saved)?;
             }
             self.place(id, *frame);
         }
@@ -193,7 +244,15 @@ impl SessionHost {
             .parse()
             .map_err(|_| "That address is not valid".to_string())?;
         let window = self.app.get_window("main").ok_or("main window is gone")?;
-        let dir = self.data_root.join(&session.id);
+        let shared = session.isolation == Isolation::Shared;
+        // Same folder means the same WebView2 browser profile (and process); a folder per session isolates.
+        let dir = if shared {
+            self.data_root.join("shared")
+        } else {
+            self.data_root.join(&session.id)
+        };
+        let (app_title, app_hist) = (self.app.clone(), self.app.clone());
+        let (urls_page, urls_title) = (self.last_url.clone(), self.last_url.clone());
         let (app_new, app_page, app_dl) = (self.app.clone(), self.app.clone(), self.app.clone());
         let wd = self.watchdog.clone();
         let token = ids::new_token().map_err(|e| e.to_string())?;
@@ -227,7 +286,37 @@ impl SessionHost {
                     wd.finish(&id);
                 }
             }
+            if shared && !loading && url != "about:blank" {
+                urls_page
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(id.clone(), url.clone());
+                if let Some(st) = app_hist.try_state::<AppState>() {
+                    st.record_visit(&url);
+                }
+            }
             let _ = app_page.emit_to("ui", "session-page", PageEvent { id, url, loading });
+        })
+        .on_document_title_changed(move |wv, title| {
+            let id = wv.label().to_string();
+            let _ = app_title.emit_to(
+                "ui",
+                "session-title",
+                TitleEvent {
+                    id: id.clone(),
+                    title: title.clone(),
+                },
+            );
+            if shared {
+                let url = urls_title
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&id)
+                    .cloned();
+                if let (Some(url), Some(st)) = (url, app_title.try_state::<AppState>()) {
+                    st.set_history_title(&url, &title);
+                }
+            }
         })
         .on_download(move |_wv, event| {
             match event {
@@ -256,6 +345,17 @@ impl SessionHost {
                 LogicalSize::new(frame.w, frame.h),
             )
             .map_err(|e| e.to_string())?;
+        let (app_flags, flag_id) = (self.app.clone(), session.id.clone());
+        platform::observe(&wv, move |flags| {
+            let _ = app_flags.emit_to(
+                "ui",
+                "session-flags",
+                FlagsEvent {
+                    id: flag_id.clone(),
+                    flags,
+                },
+            );
+        });
         // Logins go in before the real page loads, so it sees them on its first request.
         for c in saved {
             let _ = wv.set_cookie(cookies::from_stored(c));
@@ -267,6 +367,7 @@ impl SessionHost {
                 visible: false,
                 since: Instant::now(),
                 mode: Mode::Active,
+                shared,
             },
         );
         Ok(())
@@ -287,6 +388,7 @@ impl SessionHost {
                     visible: true,
                     since: Instant::now(),
                     mode: Mode::Active,
+                    shared: l.shared,
                 };
             }
         }
@@ -307,6 +409,7 @@ impl SessionHost {
                     visible: false,
                     since: Instant::now(),
                     mode: Mode::Low,
+                    shared: l.shared,
                 };
             }
         }
@@ -314,6 +417,10 @@ impl SessionHost {
 
     pub fn close(&self, id: &str) {
         self.watchdog.finish(id);
+        self.last_url
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id);
         if let Some(wv) = self.app.get_webview(id) {
             let _ = wv.close();
         }
@@ -349,14 +456,10 @@ impl SessionHost {
         ids
     }
 
-    /// Sessions whose cookies can be read. A paused page may never answer, so it is skipped (its
-    /// cookies were saved before it was paused, and a paused page cannot change them).
-    pub fn readable_ids(&self) -> Vec<String> {
-        self.live()
-            .iter()
-            .filter(|(_, l)| l.mode != Mode::Suspended)
-            .map(|(k, _)| k.clone())
-            .collect()
+    /// (webview id, vault key) pairs to read cookies from. A paused page may never answer, so it is
+    /// skipped (its cookies were saved before it was paused, and a paused page cannot change them).
+    pub fn cookie_sources(&self) -> Vec<(String, String)> {
+        pick_sources(self.live().iter())
     }
 
     pub fn navigate(&self, id: &str, url: &str) -> Result<(), String> {
@@ -410,6 +513,7 @@ mod tests {
                 .checked_sub(Duration::from_secs(ago))
                 .unwrap(),
             mode,
+            shared: false,
         }
     }
 
@@ -430,6 +534,30 @@ mod tests {
         let entries = [(&a, &la), (&b, &lb), (&c, &lc), (&d, &ld)];
         let ready = select_idle(entries.iter().copied(), Duration::from_secs(600), Mode::Low);
         assert_eq!(ready, vec!["a".to_string()]); // b too recent, c is on screen, d already paused
+    }
+
+    #[test]
+    fn one_shared_jar_and_one_jar_per_isolated_session() {
+        let mk = |shared, mode| Live {
+            shared,
+            ..live(false, 0, mode)
+        };
+        let names = ["a", "b", "c", "d", "e"].map(String::from);
+        let lives = [
+            mk(true, Mode::Low),
+            mk(true, Mode::Active),
+            mk(false, Mode::Active),
+            mk(false, Mode::Suspended),
+            mk(true, Mode::Suspended),
+        ];
+        let got = pick_sources(names.iter().zip(lives.iter()));
+        assert_eq!(
+            got,
+            vec![
+                ("a".to_string(), SHARED_KEY.to_string()),
+                ("c".to_string(), "c".to_string())
+            ]
+        );
     }
 
     #[test]

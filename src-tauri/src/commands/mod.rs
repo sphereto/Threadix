@@ -1,6 +1,7 @@
 //! The only functions the UI can call. Each one checks, delegates to a service, and returns.
 
 pub mod app;
+pub mod history;
 pub mod security;
 pub mod sessions;
 

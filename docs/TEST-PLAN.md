@@ -19,6 +19,21 @@ and paste it into the report.
 - [ ] Quit, start again, unlock: still signed in.
 - [ ] A "Continue with Google" sign-in opens a small window and finishes.
 
+## 2b. Shared and isolated tabs
+- [ ] **+** shows **Shared** and **Isolated**. Add two **Shared** tabs on the same site: signing in on one signs in the other (reload it).
+- [ ] Add an **Isolated** tab on that site: it is *not* signed in, and a different account can be used there.
+- [ ] Lock and unlock: shared logins and the isolated login both survive.
+- [ ] Close one shared tab: the other stays signed in. Close the last shared tab, add a new shared tab: signed out.
+- [ ] Memory: with 3 shared tabs open there should be fewer `msedgewebview2.exe` processes than with 3 isolated tabs.
+- [ ] **History** (Ctrl+H): pages from shared tabs appear with titles; isolated tabs add nothing. Search works; clicking opens it in the active tab; delete one and Clear all work.
+- [ ] Settings > turn off "Remember pages": new visits are not recorded.
+
+## 2c. Address bar and page info
+- [ ] Type `claude.ai` (opens https), `localhost:3000` (http), and plain words (a search with your chosen engine).
+- [ ] `javascript:alert(1)` is refused with a message, not run.
+- [ ] Back and forward buttons are greyed out until there is somewhere to go back or forward to.
+- [ ] Settings > Search: switching the engine changes where plain words search.
+
 ## 3. Everyday use
 - [ ] Download a file: it lands in Downloads, a status appears in the toolbar, clicking it opens the folder.
 - [ ] Drag a file into a chat page: it attaches.

@@ -2,8 +2,10 @@
 
 pub mod crypto;
 pub mod error;
+pub mod history;
 pub mod keystore;
 pub mod lockout;
+pub mod sealed;
 pub mod secret;
 pub mod vault;
 

@@ -13,10 +13,23 @@ export interface SecurityStatus {
   failed_attempts: number;
   retry_after_secs: number | null;
 }
+export type Isolation = "shared" | "isolated";
+export type SearchEngine = "duckduckgo" | "google" | "bing" | "brave";
+export interface Resolved {
+  kind: "navigate" | "search";
+  url: string;
+}
 export interface Session {
   id: string;
   title: string;
   url: string;
+  isolation: Isolation;
+}
+export interface HistoryEntry {
+  url: string;
+  title: string;
+  last_visit: number;
+  visits: number;
 }
 export interface WorkspaceView {
   sessions: Session[];
@@ -38,7 +51,7 @@ export interface Diagnostics {
 }
 export type PathTarget = "data" | "logs" | "downloads";
 export type ShortcutEvent =
-  | { action: "new_tab" | "focus_address" | "next_tab" | "prev_tab" | "lock" }
+  | { action: "new_tab" | "focus_address" | "next_tab" | "prev_tab" | "lock" | "history" }
   | { action: "select_tab"; index: number };
 
 export interface Outcome {
@@ -75,16 +88,22 @@ export const api = {
   lock: () => call<Outcome>("lock"),
   lockAndQuit: () => call<void>("lock_and_quit"),
   getWorkspace: () => call<WorkspaceView>("get_workspace"),
-  addSession: (title: string, url: string) => call<Session>("add_session", { title, url }),
+  addSession: (title: string, input: string, isolated: boolean) => call<Session>("add_session", { title, input, isolated }),
+  resolveAddress: (input: string) => call<Resolved>("resolve_address", { input }),
+  setSearchEngine: (engine: SearchEngine) => call<void>("set_search_engine", { engine }),
+  searchHistory: (query: string, limit: number) => call<HistoryEntry[]>("search_history", { query, limit }),
+  removeHistory: (url: string) => call<void>("remove_history_entry", { url }),
+  clearHistory: () => call<void>("clear_history"),
+  setRecordHistory: (on: boolean) => call<void>("set_record_history", { on }),
   removeSession: (id: string) => call<void>("remove_session", { id }),
   renameSession: (id: string, title: string) => call<void>("rename_session", { id, title }),
-  navigate: (id: string, url: string) => call<void>("navigate", { id, url }),
+  navigate: (id: string, input: string) => call<Resolved>("navigate", { id, input }),
   sessionNav: (id: string, action: Nav) => call<void>("session_nav", { id, action }),
   setLayout: (layout: Layout) => call<void>("set_layout", { layout }),
   setFrames: (frames: Frame[]) => call<void>("set_frames", { frames }),
   sessionRetry: (id: string) => call<void>("session_retry", { id }),
   focusSession: (id: string) => call<void>("focus_session", { id }),
-  getSettings: () => call<{ idle_unload_minutes: number; suspend_after_minutes: number; auto_lock_minutes: number }>("get_settings"),
+  getSettings: () => call<{ idle_unload_minutes: number; suspend_after_minutes: number; auto_lock_minutes: number; record_history: boolean; search_engine: SearchEngine }>("get_settings"),
   setAutoLock: (minutes: number) => call<void>("set_auto_lock", { minutes }),
   moveSession: (id: string, to: number) => call<void>("move_session", { id, to }),
   setSuspendAfter: (minutes: number) => call<void>("set_suspend_after", { minutes }),
@@ -115,3 +134,13 @@ export const onVaultStatus = (fn: (ok: boolean) => void): Promise<UnlistenFn> =>
   listen<{ ok: boolean }>("vault-status", (e) => fn(e.payload.ok));
 export const onAutoLocked = (fn: (warning: string | null) => void): Promise<UnlistenFn> =>
   listen<{ warning: string | null }>("auto-locked", (e) => fn(e.payload.warning));
+export interface PageFlags {
+  id: string;
+  can_back: boolean;
+  can_forward: boolean;
+  playing_audio: boolean;
+}
+export const onTitle = (fn: (e: { id: string; title: string }) => void): Promise<UnlistenFn> =>
+  listen<{ id: string; title: string }>("session-title", (e) => fn(e.payload));
+export const onFlags = (fn: (e: PageFlags) => void): Promise<UnlistenFn> =>
+  listen<PageFlags>("session-flags", (e) => fn(e.payload));

@@ -21,6 +21,10 @@ Threadix keeps your logins encrypted at rest (XChaCha20-Poly1305). The key is pr
 - A **6-digit PIN** has only a million possibilities. Someone who copies the whole drive can try
   them offline, and the app's lockout does not slow that down. Use a **passphrase of 12 or more
   characters** if that matters to you.
+- Shared tabs keep a browsing history, stored encrypted in `history.bin` with the same key as your logins.
+  Isolated tabs record nothing. You can turn recording off or clear it in Settings and History.
+- Shared tabs share one browser profile, so a site in one shared tab can see what another shared tab did
+  on that same site. Use an isolated tab when you need a hard boundary.
 - Threadix locks itself after 30 minutes without keyboard or mouse use by default (Settings). Locking
   closes every session and wipes their working data from the computer.
 - While unlocked, session data is on the computer's disk. Threadix deletes it on lock and exit,
