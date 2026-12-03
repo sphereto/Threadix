@@ -73,3 +73,79 @@ impl SealedFile {
         let _ = fs::remove_file(&self.backup);
     }
 }
+
+/// A `SealedFile` for one specific kind of data, so callers deal in values, not bytes.
+pub struct TypedFile<T> {
+    file: SealedFile,
+    _kind: std::marker::PhantomData<fn() -> T>,
+}
+
+impl<T: Serialize + DeserializeOwned + Default> TypedFile<T> {
+    pub fn new(
+        main: impl Into<PathBuf>,
+        backup: impl Into<PathBuf>,
+        aad: &'static [u8],
+        what: &'static str,
+    ) -> Self {
+        Self {
+            file: SealedFile::new(main, backup, aad, what),
+            _kind: std::marker::PhantomData,
+        }
+    }
+    pub fn load(&self, key: &VaultKey) -> Result<T> {
+        self.file.load(key)
+    }
+    pub fn save(&self, key: &VaultKey, data: &T) -> Result<()> {
+        self.file.save(key, data)
+    }
+    pub fn delete(&self) {
+        self.file.delete();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{keystore::Keystore, secret::KdfParams};
+    use serde::Deserialize;
+
+    #[derive(Serialize, Deserialize, Default, PartialEq, Debug)]
+    struct Thing {
+        n: u32,
+    }
+
+    fn key(dir: &std::path::Path) -> VaultKey {
+        let fast = KdfParams {
+            m_cost_kib: 64,
+            t_cost: 1,
+            p_cost: 1,
+        };
+        Keystore::open_with_kdf(dir.join("c.json"), fast)
+            .unwrap()
+            .setup("123456")
+            .unwrap()
+    }
+
+    #[test]
+    fn typed_files_round_trip_and_keep_purposes_apart() {
+        let d = tempfile::tempdir().unwrap();
+        let k = key(d.path());
+        let a = TypedFile::<Thing>::new(
+            d.path().join("a.bin"),
+            d.path().join("a.bak"),
+            b"purpose/a",
+            "thing",
+        );
+        assert_eq!(a.load(&k).unwrap(), Thing::default());
+        a.save(&k, &Thing { n: 7 }).unwrap();
+        assert_eq!(a.load(&k).unwrap().n, 7);
+        // the same bytes opened as a different purpose must not decrypt
+        let b = TypedFile::<Thing>::new(
+            d.path().join("a.bin"),
+            d.path().join("none.bak"),
+            b"purpose/b",
+            "other",
+        );
+        assert!(matches!(b.load(&k), Err(Error::Corrupt("other"))));
+    }
+}

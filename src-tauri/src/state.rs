@@ -1,6 +1,6 @@
 //! Shared state. Locks are short and never held across an `.await`.
 
-use crate::host::SessionHost;
+use crate::{host::SessionHost, persisted::Persisted};
 use std::{
     ops::Deref,
     path::PathBuf,
@@ -11,15 +11,18 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use threadix_security::{
-    history::{Entry, History, HistoryFile},
+    history::{self, Entry, History},
     keystore::{Keystore, VaultKey},
+    sealed::TypedFile,
     secret::SecretKind,
     vault::{StoredCookie, Vault, VaultData},
     Error as SecError,
 };
 use threadix_storage::{
+    kv::Kv,
     paths::DataPaths,
     settings::{Settings, SettingsStore},
+    workspace::{ViewSpec, Workspace},
 };
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -51,9 +54,11 @@ pub struct Inner {
     key: Mutex<Option<VaultKey>>,
     vault: Vault,
     vault_data: Mutex<VaultData>,
-    history: Mutex<History>,
-    history_file: HistoryFile,
-    history_dirty: AtomicBool,
+    history: Persisted<History>,
+    /// Tabs, isolated sessions, open panes and their widths (encrypted).
+    workspace: Persisted<Workspace>,
+    /// The interface's own state: recents, shortcuts, bookmarks, preferences (encrypted).
+    ui_state: Persisted<Kv>,
     settings: Mutex<SettingsStore>,
     shutting_down: AtomicBool,
 }
@@ -76,7 +81,28 @@ impl AppState {
         keystore: Keystore,
         settings: SettingsStore,
     ) -> Self {
-        let history_file = HistoryFile::new(paths.history(), paths.history_backup());
+        let history = Persisted::new(
+            history::typed_file(paths.history(), paths.history_backup()),
+            "history",
+        );
+        let workspace = Persisted::new(
+            TypedFile::new(
+                paths.workspace(),
+                paths.workspace_backup(),
+                b"threadix/workspace/v1",
+                "workspace",
+            ),
+            "workspace",
+        );
+        let ui_state = Persisted::new(
+            TypedFile::new(
+                paths.ui_state(),
+                paths.ui_state_backup(),
+                b"threadix/state/v1",
+                "state",
+            ),
+            "state",
+        );
         let vault = Vault::new(paths.vault(), paths.vault_backup());
         Self(Arc::new(Inner {
             paths,
@@ -86,9 +112,9 @@ impl AppState {
             key: Mutex::new(None),
             vault,
             vault_data: Mutex::new(VaultData::default()),
-            history: Mutex::new(History::default()),
-            history_file,
-            history_dirty: AtomicBool::new(false),
+            history,
+            workspace,
+            ui_state,
             settings: Mutex::new(settings),
             shutting_down: AtomicBool::new(false),
         }))
@@ -114,7 +140,7 @@ impl AppState {
     pub fn setup(&self, secret: &str) -> Result<Option<String>, SecError> {
         let key = lock(&self.keystore).setup(secret)?;
         *lock(&self.vault_data) = VaultData::default();
-        *lock(&self.history) = History::default();
+        self.forget_persisted();
         *lock(&self.key) = Some(key);
         Ok(None)
     }
@@ -135,12 +161,10 @@ impl AppState {
         if warning.is_some() {
             log::warn!("vault could not be read; starting empty");
         }
-        let history = self.history_file.load(&key).unwrap_or_else(|_| {
-            log::warn!("history could not be read; starting empty");
-            History::default()
-        });
+        self.history.load(&key);
+        self.workspace.load(&key);
+        self.ui_state.load(&key);
         log::info!("unlocked");
-        *lock(&self.history) = history;
         *lock(&self.vault_data) = data;
         *lock(&self.key) = Some(key);
         Ok(warning)
@@ -153,8 +177,13 @@ impl AppState {
     pub fn forget_key(&self) {
         *lock(&self.key) = None;
         *lock(&self.vault_data) = VaultData::default();
-        *lock(&self.history) = History::default();
-        self.history_dirty.store(false, Ordering::SeqCst);
+        self.forget_persisted();
+    }
+
+    fn forget_persisted(&self) {
+        self.history.forget();
+        self.workspace.forget();
+        self.ui_state.forget();
     }
 
     // ---- vault
@@ -185,55 +214,81 @@ impl AppState {
         self.vault.save(key, &data)
     }
 
-    // ---- history (shared sessions only; see threadix_security::history)
+    // ---- history (shared tabs only; see threadix_security::history)
     pub fn record_visit(&self, url: &str) {
-        if self.is_unlocked()
-            && self.settings().record_history
-            && lock(&self.history).record(url, "", now_unix())
-        {
-            self.history_dirty.store(true, Ordering::SeqCst);
+        if self.is_unlocked() && self.settings().record_history {
+            self.history.edit(|h| h.record(url, "", now_unix()));
         }
     }
 
     pub fn set_history_title(&self, url: &str, title: &str) {
-        if self.is_unlocked() && lock(&self.history).set_title(url, title) {
-            self.history_dirty.store(true, Ordering::SeqCst);
+        if self.is_unlocked() {
+            self.history.edit(|h| h.set_title(url, title));
         }
     }
 
     pub fn search_history(&self, query: &str, limit: usize) -> Vec<Entry> {
-        lock(&self.history).search(query, limit)
+        self.history.read(|h| h.search(query, limit))
     }
 
     pub fn remove_history(&self, url: &str) {
-        if lock(&self.history).remove(url) {
-            self.history_dirty.store(true, Ordering::SeqCst);
-        }
+        self.history.edit(|h| h.remove(url));
     }
 
     /// Forgets everything, including the encrypted file on the drive.
     pub fn clear_history(&self) {
-        lock(&self.history).clear();
-        self.history_file.delete();
-        self.history_dirty.store(false, Ordering::SeqCst);
+        self.history.wipe();
     }
 
-    pub fn history_dirty(&self) -> bool {
-        self.history_dirty.load(Ordering::SeqCst)
+    // ---- workspace and interface state (encrypted, saved when changed)
+    pub fn workspace<R>(&self, f: impl FnOnce(&Workspace) -> R) -> R {
+        self.workspace.read(f)
     }
 
-    pub fn save_history(&self) -> Result<(), SecError> {
-        if !self.history_dirty() {
-            return Ok(());
-        }
+    pub fn edit_workspace<R>(&self, f: impl FnOnce(&mut Workspace) -> R) -> R {
+        self.workspace.edit(f)
+    }
+
+    pub fn ui_state<R>(&self, f: impl FnOnce(&Kv) -> R) -> R {
+        self.ui_state.read(f)
+    }
+
+    pub fn edit_ui_state<R>(&self, f: impl FnOnce(&mut Kv) -> R) -> R {
+        self.ui_state.edit(f)
+    }
+
+    /// What to show for `id`: a shared tab, an isolated session, or (until the old interface is
+    /// retired) a session from the legacy list in the settings.
+    pub fn view_spec(&self, id: &str) -> Option<ViewSpec> {
+        self.workspace.read(|w| w.view(id)).or_else(|| {
+            self.settings()
+                .sessions
+                .into_iter()
+                .find(|s| s.id == id)
+                .map(|s| ViewSpec {
+                    id: s.id,
+                    url: s.url,
+                    isolation: s.isolation,
+                })
+        })
+    }
+
+    pub fn persisted_dirty(&self) -> bool {
+        self.history.dirty() || self.workspace.dirty() || self.ui_state.dirty()
+    }
+
+    /// Saves whatever changed. Failing to save one does not stop the others.
+    pub fn save_persisted(&self) -> Result<(), SecError> {
         let key = lock(&self.key);
         let Some(key) = key.as_ref() else {
             return Ok(());
         };
-        let data = lock(&self.history).clone();
-        self.history_file.save(key, &data)?;
-        self.history_dirty.store(false, Ordering::SeqCst);
-        Ok(())
+        let results = [
+            self.history.save(key),
+            self.workspace.save(key),
+            self.ui_state.save(key),
+        ];
+        results.into_iter().collect()
     }
 
     // ---- settings

@@ -91,6 +91,18 @@ impl DataPaths {
     pub fn history_backup(&self) -> PathBuf {
         self.root.join("history.bak")
     }
+    pub fn workspace(&self) -> PathBuf {
+        self.root.join("workspace.bin")
+    }
+    pub fn workspace_backup(&self) -> PathBuf {
+        self.root.join("workspace.bak")
+    }
+    pub fn ui_state(&self) -> PathBuf {
+        self.root.join("state.bin")
+    }
+    pub fn ui_state_backup(&self) -> PathBuf {
+        self.root.join("state.bak")
+    }
     pub fn lock_file(&self) -> PathBuf {
         self.root.join(".threadix.lock")
     }

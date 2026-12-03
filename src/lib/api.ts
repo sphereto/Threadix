@@ -25,6 +25,33 @@ export interface Session {
   url: string;
   isolation: Isolation;
 }
+export interface IsolatedSession {
+  id: string;
+  name: string;
+  url: string;
+  color: string | null;
+}
+export interface Tab {
+  id: string;
+  url: string;
+  title: string;
+}
+export interface Workspace {
+  version: number;
+  isolated: IsolatedSession[];
+  tabs: Tab[];
+  active_tab: string | null;
+  /** Isolated session ids toggled open, left to right after the tab's page. */
+  panes: string[];
+  /** Relative widths keyed by "tab" or an isolated session id. */
+  weights: Record<string, number>;
+}
+export interface IsolatedEdit {
+  name?: string;
+  url?: string;
+  /** "#rrggbb"; an empty string clears it. */
+  color?: string;
+}
 export interface HistoryEntry {
   url: string;
   title: string;
@@ -89,6 +116,20 @@ export const api = {
   lockAndQuit: () => call<void>("lock_and_quit"),
   getWorkspace: () => call<WorkspaceView>("get_workspace"),
   addSession: (title: string, input: string, isolated: boolean) => call<Session>("add_session", { title, input, isolated }),
+  workspaceGet: () => call<Workspace>("workspace_get"),
+  tabOpen: (input: string, activate: boolean) => call<{ tab: Tab; workspace: Workspace }>("tab_open", { input, activate }),
+  tabClose: (id: string) => call<Workspace>("tab_close", { id }),
+  tabActivate: (id: string) => call<Workspace>("tab_activate", { id }),
+  tabMove: (id: string, to: number) => call<Workspace>("tab_move", { id, to }),
+  isolatedAdd: (name: string, input: string, color?: string) => call<Workspace>("isolated_add", { name, input, color: color ?? null }),
+  isolatedEdit: (id: string, edit: IsolatedEdit) => call<Workspace>("isolated_edit", { id, edit }),
+  isolatedRemove: (id: string) => call<Workspace>("isolated_remove", { id }),
+  isolatedMove: (id: string, to: number) => call<Workspace>("isolated_move", { id, to }),
+  paneToggle: (id: string) => call<Workspace>("pane_toggle", { id }),
+  paneWeightsSet: (weights: Record<string, number>) => call<void>("pane_weights_set", { weights }),
+  stateGet: (key: string) => call<unknown>("state_get", { key }),
+  stateSet: (key: string, value: unknown) => call<void>("state_set", { key, value }),
+  stateRemove: (key: string) => call<void>("state_remove", { key }),
   resolveAddress: (input: string) => call<Resolved>("resolve_address", { input }),
   setSearchEngine: (engine: SearchEngine) => call<void>("set_search_engine", { engine }),
   searchHistory: (query: string, limit: number) => call<HistoryEntry[]>("search_history", { query, limit }),

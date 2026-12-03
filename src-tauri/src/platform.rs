@@ -140,8 +140,9 @@ mod imp {
 
                 let (cb, c) = (on_change.clone(), core.clone());
                 let history = HistoryChangedEventHandler::create(Box::new(move |_, _| {
-                    // SAFETY: see above; this runs on the main thread while the webview is alive.
-                    cb(unsafe { read_flags(&c) });
+                    // Still inside the `unsafe` block above: this runs on the main thread while the
+                    // webview is alive, which is what `read_flags` requires.
+                    cb(read_flags(&c));
                     Ok(())
                 }));
                 if let Err(e) = core.add_HistoryChanged(&history, &mut token) {
@@ -153,8 +154,8 @@ mod imp {
                     let (cb, c) = (on_change.clone(), core.clone());
                     let audio =
                         IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |_, _| {
-                            // SAFETY: as above.
-                            cb(unsafe { read_flags(&c) });
+                            // As above: the enclosing `unsafe` block covers this call.
+                            cb(read_flags(&c));
                             Ok(())
                         }));
                     if let Err(e) = c8.add_IsDocumentPlayingAudioChanged(&audio, &mut token) {

@@ -5,7 +5,9 @@ pub mod address;
 pub mod error;
 pub mod fsutil;
 pub mod ids;
+pub mod kv;
 pub mod paths;
 pub mod settings;
+pub mod workspace;
 
 pub use error::{Error, Result};

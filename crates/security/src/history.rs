@@ -1,7 +1,7 @@
 //! Pages visited in **shared** sessions, kept encrypted in `history.bin`. Isolated sessions never
 //! record anything. It stays small (newest 5000 pages) and is searchable and clearable.
 
-use crate::{keystore::VaultKey, sealed::SealedFile, Result};
+use crate::sealed::TypedFile;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -121,24 +121,9 @@ impl History {
     }
 }
 
-pub struct HistoryFile(SealedFile);
-
-impl HistoryFile {
-    pub fn new(main: impl Into<PathBuf>, backup: impl Into<PathBuf>) -> Self {
-        Self(SealedFile::new(main, backup, AAD, "history"))
-    }
-    pub fn load(&self, key: &VaultKey) -> Result<History> {
-        self.0.load(key)
-    }
-    pub fn save(&self, key: &VaultKey, h: &History) -> Result<()> {
-        let mut h = h.clone();
-        h.version = 1;
-        self.0.save(key, &h)
-    }
-    /// For "clear history": nothing is left on the drive.
-    pub fn delete(&self) {
-        self.0.delete();
-    }
+/// The encrypted file for history, which the app keeps in memory with `Persisted`.
+pub fn typed_file(main: impl Into<PathBuf>, backup: impl Into<PathBuf>) -> TypedFile<History> {
+    TypedFile::new(main, backup, AAD, "history")
 }
 
 #[cfg(test)]
@@ -265,7 +250,7 @@ mod tests {
             .unwrap()
             .setup("123456")
             .unwrap();
-        let f = HistoryFile::new(d.path().join("history.bin"), d.path().join("history.bak"));
+        let f = typed_file(d.path().join("history.bin"), d.path().join("history.bak"));
         assert_eq!(f.load(&key).unwrap().entries.len(), 0);
         let mut h = History::default();
         h.record("https://a.com", "A", 1);

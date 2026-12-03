@@ -27,6 +27,20 @@ Tauri, so everything that matters for correctness is unit-tested without a windo
 | `shortcuts` | keys that keep working while a chat page has focus, relayed through a per-session token over `window.open` |
 | `logging` | `logs/threadix.log`, rotated at 1 MB; never records secrets, cookies or full addresses |
 
+## Workspace data
+
+Three encrypted files hold everything that describes what you are doing, all saved only when they change
+(`persisted.rs`) and wiped from memory on lock:
+
+| file | holds |
+|---|---|
+| `workspace.bin` | shared tabs, isolated sessions, open panes, pane widths (`storage::workspace`) |
+| `state.bin` | the interface's own key/value state: recents, shortcuts, bookmarks, preferences (`storage::kv`) |
+| `history.bin` | history of shared tabs |
+
+The plain `settings.json` keeps only non-private preferences (auto-lock, memory options, search engine,
+window position).
+
 ## UI contract
 
 The interface talks to the backend only through the commands and events in `docs/UI-CONTRACT.md`.

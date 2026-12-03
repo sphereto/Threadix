@@ -29,7 +29,33 @@ How to call: `invoke("command_name", { arg: value })` with the **exact argument 
 | `lock_and_quit` | none | nothing; the app exits |
 | `change_secret` | `old`, `new` | nothing |
 
-### Sessions (tabs)
+### Workspace: tabs, isolated sessions, panes
+
+The new model (layout A, see `docs/LAYOUT.md`). Every call below that changes things returns the whole
+new `Workspace`, so replace your copy instead of patching it.
+
+| command | args | returns |
+|---|---|---|
+| `workspace_get` | none | `Workspace` |
+| `tab_open` | `input`, `activate` | `{ tab, workspace }`. `input` is raw address-bar text or a `threadix://` page (`newtab`, `settings`, `downloads`, `history`) |
+| `tab_close` | `id` | `Workspace`. Closing the last tab leaves a new tab, never zero |
+| `tab_activate` | `id` | `Workspace` |
+| `tab_move` | `id`, `to` | `Workspace` |
+| `isolated_add` | `name`, `input`, `color?` | `Workspace`. `input` must resolve to a site, not a search |
+| `isolated_edit` | `id`, `edit: { name?, url?, color? }` | `Workspace` |
+| `isolated_remove` | `id` | `Workspace`. Also deletes that session's saved logins and working data |
+| `isolated_move` | `id`, `to` | `Workspace` |
+| `pane_toggle` | `id` (an isolated session) | `Workspace`. Opens it as a pane or closes it; at most 6 panes |
+| `pane_weights_set` | `weights: { [tab or session id]: number }` | nothing. Call after a divider drag (debounce it) |
+| `state_get` | `key` | the stored JSON value or `null` |
+| `state_set` | `key`, `value` | nothing. Encrypted. Keys `a-z 0-9 . _ -` up to 64 chars; values up to 256 KB, 2 MB total |
+| `state_remove` | `key` | nothing |
+
+`state_*` is where the interface keeps its own data (recent sites, shortcuts, bookmarks, preferences).
+**Do not use the webview's localStorage for that**: it is plain text on the computer's disk and is not
+wiped when Threadix locks.
+
+### Legacy sessions (removed when the new interface is merged)
 | command | args | returns |
 |---|---|---|
 | `get_workspace` | none | `{ sessions: Session[], layout, portable }` |
@@ -79,6 +105,13 @@ How to call: `invoke("command_name", { arg: value })` with the **exact argument 
 | `auto-locked` | `{ warning }` | the app locked itself after being idle; show the lock screen |
 
 ## Types
+
+```
+Workspace       { version, isolated: IsolatedSession[], tabs: Tab[], active_tab, panes: string[], weights }
+Tab             { id, url, title }                 // shared profile; url may be a threadix:// page
+IsolatedSession { id, name, url, color: "#rrggbb" | null }  // own profile, shown as a toolbar chip
+```
+
 
 ```
 Session      { id, title, url, isolation: "shared" | "isolated" }

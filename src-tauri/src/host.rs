@@ -24,7 +24,8 @@ use tauri::{
 use threadix_security::vault::StoredCookie;
 use threadix_storage::{
     ids,
-    settings::{Isolation, Session, SHARED_KEY},
+    settings::{Isolation, SHARED_KEY},
+    workspace::ViewSpec,
 };
 
 /// A rectangle in the UI webview's coordinates (logical pixels), which equal window coordinates.
@@ -197,14 +198,14 @@ impl SessionHost {
     /// Show `frames` (creating webviews on first use) and hide every other session.
     pub async fn apply(
         &self,
-        sessions: &[Session],
+        views: &[ViewSpec],
         frames: &[(String, Frame)],
         cookies: &std::collections::BTreeMap<String, Vec<StoredCookie>>,
     ) -> Result<(), String> {
         let _gate = self.gate.lock().await;
         let mut wanted = HashSet::new();
         for (id, frame) in frames {
-            let Some(session) = sessions.iter().find(|s| &s.id == id) else {
+            let Some(session) = views.iter().find(|s| &s.id == id) else {
                 continue;
             };
             wanted.insert(id.as_str());
@@ -235,7 +236,7 @@ impl SessionHost {
 
     fn create(
         &self,
-        session: &Session,
+        session: &ViewSpec,
         frame: Frame,
         saved: &[StoredCookie],
     ) -> Result<(), String> {
@@ -293,6 +294,8 @@ impl SessionHost {
                     .insert(id.clone(), url.clone());
                 if let Some(st) = app_hist.try_state::<AppState>() {
                     st.record_visit(&url);
+                    // Keep the tab's saved address current, so it restores where you left off.
+                    st.edit_workspace(|w| w.update_tab(&id, Some(&url), None));
                 }
             }
             let _ = app_page.emit_to("ui", "session-page", PageEvent { id, url, loading });
@@ -313,8 +316,11 @@ impl SessionHost {
                     .unwrap_or_else(|e| e.into_inner())
                     .get(&id)
                     .cloned();
-                if let (Some(url), Some(st)) = (url, app_title.try_state::<AppState>()) {
-                    st.set_history_title(&url, &title);
+                if let Some(st) = app_title.try_state::<AppState>() {
+                    st.edit_workspace(|w| w.update_tab(&id, None, Some(&title)));
+                    if let Some(url) = url {
+                        st.set_history_title(&url, &title);
+                    }
                 }
             }
         })

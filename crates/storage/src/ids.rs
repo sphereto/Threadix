@@ -10,6 +10,16 @@ pub fn new_session_id() -> Result<String> {
     ))
 }
 
+/// `t-` plus 12 hex characters, for browser tabs.
+pub fn new_tab_id() -> Result<String> {
+    let mut b = [0u8; 6];
+    getrandom::getrandom(&mut b).map_err(|_| Error::Random)?;
+    Ok(format!(
+        "t-{}",
+        b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+    ))
+}
+
 /// 32 hex characters of randomness, for values a page must not be able to guess.
 pub fn new_token() -> Result<String> {
     let mut b = [0u8; 16];

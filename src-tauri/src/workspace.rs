@@ -10,11 +10,15 @@ const AUTOSAVE_EVERY: Duration = Duration::from_secs(30);
 /// Show these sessions in these rectangles (creating webviews on first use).
 pub async fn apply_frames(state: &AppState, frames: Vec<(String, Frame)>) -> ApiResult<()> {
     let frames: Vec<_> = frames.into_iter().filter(|(_, f)| f.valid()).collect();
-    let settings = state.settings();
+    // Ids that name nothing (a tab that was just closed, say) are ignored rather than being an error.
+    let views: Vec<_> = frames
+        .iter()
+        .filter_map(|(id, _)| state.view_spec(id))
+        .collect();
     let cookies = state.cookies_snapshot();
     state
         .host
-        .apply(&settings.sessions, &frames, &cookies)
+        .apply(&views, &frames, &cookies)
         .await
         .map_err(crate::error::ApiError::internal)
 }
@@ -56,8 +60,8 @@ pub async fn lock(app: &AppHandle, state: &AppState) -> Option<String> {
     if collect_cookies(state) && state.save_vault().is_err() {
         warning = Some("Your logins could not be saved. Is the drive still connected?".to_string());
     }
-    if let Err(e) = state.save_history() {
-        log::warn!("history not saved: {e}");
+    if let Err(e) = state.save_persisted() {
+        log::warn!("workspace data not saved: {e}");
     }
     popup::close_all(app);
     state.host.close_all();
@@ -110,8 +114,10 @@ pub fn spawn_background(app: AppHandle) {
                 continue;
             }
             dirty |= collect_cookies(&state);
-            if state.history_dirty() {
-                let _ = state.save_history();
+            if state.persisted_dirty() {
+                if let Err(e) = state.save_persisted() {
+                    log::warn!("autosave of workspace data failed: {e}");
+                }
             }
             if dirty {
                 let ok = match state.save_vault() {

@@ -16,6 +16,7 @@ mod host;
 mod host_dir;
 mod idle;
 mod logging;
+mod persisted;
 mod platform;
 mod popup;
 mod report;
@@ -55,6 +56,20 @@ pub fn run() {
             commands::app::set_auto_lock,
             commands::app::set_record_history,
             commands::app::set_search_engine,
+            commands::workspace::workspace_get,
+            commands::workspace::tab_open,
+            commands::workspace::tab_close,
+            commands::workspace::tab_activate,
+            commands::workspace::tab_move,
+            commands::workspace::isolated_add,
+            commands::workspace::isolated_edit,
+            commands::workspace::isolated_remove,
+            commands::workspace::isolated_move,
+            commands::workspace::pane_toggle,
+            commands::workspace::pane_weights_set,
+            commands::workspace::state_get,
+            commands::workspace::state_set,
+            commands::workspace::state_remove,
             commands::history::search_history,
             commands::history::remove_history_entry,
             commands::history::clear_history,

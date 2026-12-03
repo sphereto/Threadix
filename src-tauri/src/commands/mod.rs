@@ -4,6 +4,7 @@ pub mod app;
 pub mod history;
 pub mod security;
 pub mod sessions;
+pub mod workspace;
 
 use crate::{
     error::{ApiError, ApiResult},
