@@ -26,6 +26,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio = { version = "1", features = ["time", "sync"] }
 webbrowser = "1"
+memory-stats = "1"
 log = { version = "0.4", features = ["std"] }
 
 # Windows only: direct access to WebView2 for suspend / low-memory control (see src/platform.rs).

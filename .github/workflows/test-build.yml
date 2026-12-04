@@ -1,0 +1,60 @@
+name: Test build
+
+# Builds a portable Threadix for hands-on testing on every push to main and every pull request.
+# Download it from the run's "Artifacts" section: unzip, run Threadix.exe, done. Nothing is installed.
+# (Installer + release packaging live in build.yml / release.yml.)
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/check-tauri-versions.mjs
+
+      # --no-bundle: just the exe (the installer is not needed to test).
+      - name: Build
+        run: npm run tauri -- build --no-bundle
+
+      - name: Package portable zip
+        id: pack
+        shell: pwsh
+        run: |
+          $v = (node -p "require('./package.json').version")
+          $sha = "${{ github.sha }}".Substring(0, 7)
+          ./scripts/package-portable.ps1 -Version $v -Suffix "-$sha"
+          $zip = (Get-ChildItem release/*.zip | Select-Object -First 1).Name
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          (Get-FileHash "release/$zip" -Algorithm SHA256).Hash.ToLower() + "  $zip" | Set-Content release/SHA256SUMS.txt -Encoding ascii
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: threadix-portable-${{ github.run_number }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Summary
+        shell: pwsh
+        run: |
+          "### Portable test build ready" >> $env:GITHUB_STEP_SUMMARY
+          "Download **threadix-portable-${{ github.run_number }}** from the Artifacts section below, unzip it and run ``Threadix.exe``." >> $env:GITHUB_STEP_SUMMARY
+          "Commit ``${{ github.sha }}``. Kept for 14 days." >> $env:GITHUB_STEP_SUMMARY

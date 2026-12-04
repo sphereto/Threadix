@@ -73,6 +73,10 @@ fn create_window(app: &App, state: &AppState) -> SetupResult {
         Some(p) => builder.position(p.x, p.y),
         None => builder.center(),
     };
+    if state.settings().custom_titlebar {
+        // The interface draws its own title bar. `shadow` keeps the window outline and rounded corners.
+        builder = builder.decorations(false).shadow(true);
+    }
     let window = builder.build()?;
     if place.is_some_and(|p| p.maximized) {
         let _ = window.maximize();

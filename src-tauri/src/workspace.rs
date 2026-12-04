@@ -63,12 +63,21 @@ pub async fn lock(app: &AppHandle, state: &AppState) -> Option<String> {
     if let Err(e) = state.save_persisted() {
         log::warn!("workspace data not saved: {e}");
     }
+    crate::popout::close(app);
     popup::close_all(app);
     state.host.close_all();
     let st = state.clone();
     let _ = tauri::async_runtime::spawn_blocking(move || wipe_host_data(&st)).await;
     state.forget_key();
     warning
+}
+
+/// Locks, wipes and exits. The first request does the work; a second one is ignored.
+pub async fn quit(app: &AppHandle, state: &AppState) {
+    if state.begin_shutdown() {
+        shutdown(app, state).await;
+        app.exit(0);
+    }
 }
 
 pub async fn shutdown(app: &AppHandle, state: &AppState) {

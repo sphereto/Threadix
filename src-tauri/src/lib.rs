@@ -18,6 +18,7 @@ mod idle;
 mod logging;
 mod persisted;
 mod platform;
+mod popout;
 mod popup;
 mod report;
 mod shell;
@@ -70,6 +71,20 @@ pub fn run() {
             commands::workspace::state_get,
             commands::workspace::state_set,
             commands::workspace::state_remove,
+            commands::downloads::downloads_list,
+            commands::downloads::downloads_clear,
+            commands::downloads::downloads_remove,
+            commands::downloads::downloads_reveal,
+            commands::downloads::downloads_open,
+            commands::downloads::downloads_open_folder,
+            commands::system::popout_open,
+            commands::system::popout_close,
+            commands::system::window_minimize,
+            commands::system::window_toggle_maximize,
+            commands::system::window_close,
+            commands::system::get_stats,
+            commands::system::focus_tick,
+            commands::system::focus_get,
             commands::history::search_history,
             commands::history::remove_history_entry,
             commands::history::clear_history,

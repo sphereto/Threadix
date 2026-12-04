@@ -10,6 +10,16 @@ pub fn new_session_id() -> Result<String> {
     ))
 }
 
+/// `<prefix>-` plus 12 hex characters, e.g. `dl-3fa91c0b77d2`.
+pub fn new_id(prefix: &str) -> Result<String> {
+    let mut b = [0u8; 6];
+    getrandom::getrandom(&mut b).map_err(|_| Error::Random)?;
+    Ok(format!(
+        "{prefix}-{}",
+        b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+    ))
+}
+
 /// `t-` plus 12 hex characters, for browser tabs.
 pub fn new_tab_id() -> Result<String> {
     let mut b = [0u8; 6];

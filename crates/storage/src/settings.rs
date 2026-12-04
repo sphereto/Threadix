@@ -79,6 +79,8 @@ pub struct Settings {
     pub record_history: bool,
     /// Used when the address bar gets text that is not a web address.
     pub search_engine: SearchEngine,
+    /// Draw our own title bar instead of the Windows one (the new interface does).
+    pub custom_titlebar: bool,
     pub window: Option<WindowState>,
 }
 
@@ -98,6 +100,7 @@ impl Default for Settings {
             auto_lock_minutes: 30,
             record_history: true,
             search_engine: SearchEngine::DuckDuckGo,
+            custom_titlebar: false,
             window: None,
         }
     }

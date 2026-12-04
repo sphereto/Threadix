@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder},
+    webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder},
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl,
 };
 use threadix_security::vault::StoredCookie;
@@ -82,12 +82,6 @@ struct FlagsEvent {
     id: String,
     #[serde(flatten)]
     flags: platform::PageFlags,
-}
-
-#[derive(serde::Serialize, Clone)]
-struct DownloadNote {
-    name: String,
-    ok: bool,
 }
 
 struct Live {
@@ -245,6 +239,8 @@ impl SessionHost {
             .parse()
             .map_err(|_| "That address is not valid".to_string())?;
         let window = self.app.get_window("main").ok_or("main window is gone")?;
+        // Popouts are on top of everything; a new page webview would otherwise cover one.
+        crate::popout::close(&self.app);
         let shared = session.isolation == Isolation::Shared;
         // Same folder means the same WebView2 browser profile (and process); a folder per session isolates.
         let dir = if shared {
@@ -324,25 +320,7 @@ impl SessionHost {
                 }
             }
         })
-        .on_download(move |_wv, event| {
-            match event {
-                DownloadEvent::Requested { destination, .. } => {
-                    if let Ok(dir) = app_dl.path().download_dir() {
-                        *destination = downloads::destination(&dir, destination);
-                    }
-                }
-                DownloadEvent::Finished { path, success, .. } => {
-                    let name = path
-                        .as_ref()
-                        .and_then(|p| p.file_name())
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "file".into());
-                    let _ = app_dl.emit_to("ui", "download", DownloadNote { name, ok: success });
-                }
-                _ => {}
-            }
-            true
-        });
+        .on_download(move |_wv, event| downloads::handle(&app_dl, event));
 
         let wv = window
             .add_child(

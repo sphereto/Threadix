@@ -18,6 +18,12 @@ Releases will provide two builds:
 Both need the Microsoft Edge WebView2 Runtime (included with up-to-date Windows 10/11; the installer
 fetches it if missing).
 
+## Try the latest build
+
+Every push to `main` and every pull request builds a portable app: open the run in the **Actions** tab (the
+*Test build* workflow), download the **threadix-portable-N** artifact, unzip it and run `Threadix.exe`.
+Artifacts are kept for 14 days. Installer and release packaging are in the *Build* and *Release* workflows.
+
 ## Usage
 
 1. Start Threadix. On first run, choose a 6-digit PIN or a passphrase (12+ characters is stronger).

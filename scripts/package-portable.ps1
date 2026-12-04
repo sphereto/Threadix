@@ -1,12 +1,16 @@
 # Builds the portable zip from an already-built release exe.
-# Usage: pwsh scripts/package-portable.ps1 -Version 0.1.0
-param([Parameter(Mandatory)][string]$Version)
+# Usage: pwsh scripts/package-portable.ps1 -Version 0.1.0 [-Suffix -abc1234]
+param(
+  [Parameter(Mandatory)][string]$Version,
+  # Appended to the name, e.g. "-abc1234" for test builds.
+  [string]$Suffix = ""
+)
 $ErrorActionPreference = "Stop"
 
 $exe = "target/release/threadix.exe"
 if (-not (Test-Path $exe)) { throw "Build first: $exe not found" }
 
-$name = "Threadix-$Version-portable-win-x64"
+$name = "Threadix-$Version$Suffix-portable-win-x64"
 $stage = "dist-portable/$name"
 Remove-Item dist-portable -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $stage | Out-Null

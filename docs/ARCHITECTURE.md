@@ -23,6 +23,8 @@ Tauri, so everything that matters for correctness is unit-tested without a windo
 | `address` (in `storage`) | what the address bar does with typed text: open a web address or search, with refusal of `javascript:`/`file:` etc. |
 | `idle` | time since the last key press or mouse move anywhere (Win32 `GetLastInputInfo`), for auto-lock. Off-Windows it reports nothing, so auto-lock never fires |
 | `platform` | the only WebView2-specific (and only `unsafe`) code: low-memory target when hidden, suspend after a delay, resume on show. No-op off Windows. **Compiled only by CI on Windows.** |
+| `popout` | menu / downloads / settings as small webviews on top of the pages (the only way to draw above native views); one at a time, closed when a page view opens |
+| `downloads` | chooses where and under what name a download is saved, records it, and opens or reveals it by id only (programs are never launched) |
 | `watchdog` | spots pages that never finish loading (45 s); the UI shows an error panel in that column |
 | `shortcuts` | keys that keep working while a chat page has focus, relayed through a per-session token over `window.open` |
 | `logging` | `logs/threadix.log`, rotated at 1 MB; never records secrets, cookies or full addresses |
@@ -37,6 +39,8 @@ Three encrypted files hold everything that describes what you are doing, all sav
 | `workspace.bin` | shared tabs, isolated sessions, open panes, pane widths (`storage::workspace`) |
 | `state.bin` | the interface's own key/value state: recents, shortcuts, bookmarks, preferences (`storage::kv`) |
 | `history.bin` | history of shared tabs |
+| `downloads.bin` | the downloads list (names and addresses; the files themselves are not ours to touch) |
+| `focus.bin` | minutes of use per day |
 
 The plain `settings.json` keeps only non-private preferences (auto-lock, memory options, search engine,
 window position).

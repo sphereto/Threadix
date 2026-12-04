@@ -2,7 +2,9 @@
 //! No encryption here (see `threadix-security`) and no UI types.
 
 pub mod address;
+pub mod downloads;
 pub mod error;
+pub mod focus;
 pub mod fsutil;
 pub mod ids;
 pub mod kv;

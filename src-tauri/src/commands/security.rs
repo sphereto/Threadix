@@ -62,9 +62,6 @@ pub async fn lock(app: AppHandle, state: State<'_, AppState>) -> ApiResult<Outco
 
 #[tauri::command]
 pub async fn lock_and_quit(app: AppHandle, state: State<'_, AppState>) -> ApiResult<()> {
-    if state.begin_shutdown() {
-        workspace::shutdown(&app, &state).await;
-        app.exit(0);
-    }
+    workspace::quit(&app, &state).await;
     Ok(())
 }

@@ -6,7 +6,8 @@ these events, nothing else. `scripts/check-contract.mjs` (run in CI) fails if th
 and the Rust commands disagree, so update all three together.
 
 How to call: `invoke("command_name", { arg: value })` with the **exact argument names below**
-(`src/lib/api.ts` wraps this). A failed call rejects with an `ApiError` (see Errors).
+(`src/lib/api.ts` wraps this). Multi-word arguments are **camelCase from JavaScript** (Tauri converts them): the
+Rust argument `chrome_height` is `chromeHeight` in the call. A failed call rejects with an `ApiError` (see Errors).
 
 ## Two rules every UI must follow
 
@@ -55,6 +56,46 @@ new `Workspace`, so replace your copy instead of patching it.
 **Do not use the webview's localStorage for that**: it is plain text on the computer's disk and is not
 wiped when Threadix locks.
 
+### Popouts and window
+
+A popout is a small webview that loads the interface at `#/popout/<kind>` and hangs below the toolbar. It is
+the only thing that can draw above the native page views. It runs the same interface, so it may call every
+command here. Only one is open at a time, and opening a page view closes it.
+
+| command | args | returns |
+|---|---|---|
+| `popout_open` | `kind: "menu"\|"downloads"\|"settings"`, `chromeHeight?` (title bar + toolbar height, default 96) | nothing. Toggles: opens it, or closes it if already open |
+| `popout_close` | `kind` | nothing. The popout calls this itself when it loses focus |
+| `window_minimize` | none | nothing |
+| `window_toggle_maximize` | none | nothing |
+| `window_close` | none | nothing. Locks, wipes and exits, exactly like `lock_and_quit` |
+
+The window uses Windows' own title bar until the setting `custom_titlebar` is on (the new interface turns it
+on). With it on, mark your title bar with `data-tauri-drag-region`.
+
+### Downloads
+
+Files are always named by download `id`. The interface never passes a path, so it cannot ask the backend to open or
+reveal an arbitrary file. Programs and scripts (`.exe`, `.msi`, `.bat`, `.ps1`, `.js`, `.lnk`, `.iso`, ...) are never
+launched by `downloads_open`; it refuses with `invalid_input` and the interface should offer `downloads_reveal`.
+
+| command | args | returns |
+|---|---|---|
+| `downloads_list` | none | `DownloadItem[]`, newest first |
+| `downloads_clear` | none | nothing. Forgets finished and failed entries; files are untouched |
+| `downloads_remove` | `id` | nothing |
+| `downloads_reveal` | `id` | nothing. Shows the file in Explorer |
+| `downloads_open` | `id` | nothing. Opens with the usual program (not for programs) |
+| `downloads_open_folder` | none | nothing |
+
+### Stats and focus time
+
+| command | args | returns |
+|---|---|---|
+| `get_stats` | none | `{ trackersBlocked, uptimeSecs, memoryMb, version, downloadDir }` |
+| `focus_tick` | `day` (`YYYY-MM-DD`, the user's own date) | `{ [day]: minutes }`. Call once a minute while the window has focus |
+| `focus_get` | none | `{ [day]: minutes }` for the last 60 days |
+
 ### Legacy sessions (removed when the new interface is merged)
 | command | args | returns |
 |---|---|---|
@@ -102,6 +143,7 @@ wiped when Threadix locks.
 | `shortcut` | `{ action }` (+ `index` for `select_tab`) | a shortcut pressed **inside a page**: `new_tab`, `focus_address`, `next_tab`, `prev_tab`, `lock`, `history`, `select_tab` |
 | `download` | `{ name, ok }` | a download finished or failed |
 | `vault-status` | `{ ok }` | saving logins failed (`false`) or recovered (`true`) |
+| `downloads-changed` | `DownloadItem[]` | the downloads list changed (also sent to the downloads popout) |
 | `auto-locked` | `{ warning }` | the app locked itself after being idle; show the lock screen |
 
 ## Types
@@ -116,9 +158,13 @@ IsolatedSession { id, name, url, color: "#rrggbb" | null }  // own profile, show
 ```
 Session      { id, title, url, isolation: "shared" | "isolated" }
 Resolved     { kind: "navigate" | "search", url }     // url is the final address to load
+DownloadItem  { id, url, fileName, host, path, state: "downloading" | "done" | "failed", size, startedAt /* ms */ }
 HistoryEntry { url, title, last_visit /* unix s */, visits }
 Frame        { id, x, y, w, h }
 ```
+
+Note: downloads and stats use **camelCase** field names (they match the interface that was designed first);
+everything else is snake_case. The merge adapter in the interface maps between them in one place.
 
 ## Errors
 

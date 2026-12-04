@@ -1,14 +1,14 @@
 //! Shared state. Locks are short and never held across an `.await`.
 
-use crate::{host::SessionHost, persisted::Persisted};
+use crate::{host::SessionHost, persisted::Persisted, popout};
 use std::{
     ops::Deref,
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, MutexGuard,
     },
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use threadix_security::{
     history::{self, Entry, History},
@@ -19,6 +19,8 @@ use threadix_security::{
     Error as SecError,
 };
 use threadix_storage::{
+    downloads::DownloadList,
+    focus::Focus,
     kv::Kv,
     paths::DataPaths,
     settings::{Settings, SettingsStore},
@@ -59,7 +61,14 @@ pub struct Inner {
     workspace: Persisted<Workspace>,
     /// The interface's own state: recents, shortcuts, bookmarks, preferences (encrypted).
     ui_state: Persisted<Kv>,
+    /// The download list and focus time are records of what you did, so they are encrypted too.
+    downloads: Persisted<DownloadList>,
+    focus: Persisted<Focus>,
     settings: Mutex<SettingsStore>,
+    pub started: Instant,
+    /// Trackers blocked since start (filled in by the page script work).
+    pub blocked: AtomicU64,
+    popout: Mutex<popout::Guard>,
     shutting_down: AtomicBool,
 }
 
@@ -103,6 +112,24 @@ impl AppState {
             ),
             "state",
         );
+        let downloads = Persisted::new(
+            TypedFile::new(
+                paths.root().join("downloads.bin"),
+                paths.root().join("downloads.bak"),
+                b"threadix/downloads/v1",
+                "downloads",
+            ),
+            "downloads",
+        );
+        let focus = Persisted::new(
+            TypedFile::new(
+                paths.root().join("focus.bin"),
+                paths.root().join("focus.bak"),
+                b"threadix/focus/v1",
+                "focus",
+            ),
+            "focus",
+        );
         let vault = Vault::new(paths.vault(), paths.vault_backup());
         Self(Arc::new(Inner {
             paths,
@@ -115,6 +142,11 @@ impl AppState {
             history,
             workspace,
             ui_state,
+            downloads,
+            focus,
+            started: Instant::now(),
+            blocked: AtomicU64::new(0),
+            popout: Mutex::new(popout::Guard::default()),
             settings: Mutex::new(settings),
             shutting_down: AtomicBool::new(false),
         }))
@@ -164,6 +196,10 @@ impl AppState {
         self.history.load(&key);
         self.workspace.load(&key);
         self.ui_state.load(&key);
+        self.downloads.load(&key);
+        self.focus.load(&key);
+        // A download that was still running when we locked or crashed did not finish.
+        self.downloads.edit(|d| d.mark_interrupted());
         log::info!("unlocked");
         *lock(&self.vault_data) = data;
         *lock(&self.key) = Some(key);
@@ -184,6 +220,8 @@ impl AppState {
         self.history.forget();
         self.workspace.forget();
         self.ui_state.forget();
+        self.downloads.forget();
+        self.focus.forget();
     }
 
     // ---- vault
@@ -273,8 +311,36 @@ impl AppState {
         })
     }
 
+    pub fn downloads<R>(&self, f: impl FnOnce(&DownloadList) -> R) -> R {
+        self.downloads.read(f)
+    }
+
+    pub fn edit_downloads<R>(&self, f: impl FnOnce(&mut DownloadList) -> R) -> R {
+        self.downloads.edit(f)
+    }
+
+    /// One more minute of use on `day`; returns every day's minutes.
+    pub fn focus_tick(
+        &self,
+        day: &str,
+    ) -> Result<std::collections::BTreeMap<String, u32>, threadix_storage::Error> {
+        self.focus.edit(|f| f.tick(day).cloned())
+    }
+
+    pub fn focus_days(&self) -> std::collections::BTreeMap<String, u32> {
+        self.focus.read(|f| f.days.clone())
+    }
+
+    pub fn popout_guard_ref(&self) -> &Mutex<popout::Guard> {
+        &self.popout
+    }
+
     pub fn persisted_dirty(&self) -> bool {
-        self.history.dirty() || self.workspace.dirty() || self.ui_state.dirty()
+        self.history.dirty()
+            || self.workspace.dirty()
+            || self.ui_state.dirty()
+            || self.downloads.dirty()
+            || self.focus.dirty()
     }
 
     /// Saves whatever changed. Failing to save one does not stop the others.
@@ -287,6 +353,8 @@ impl AppState {
             self.history.save(key),
             self.workspace.save(key),
             self.ui_state.save(key),
+            self.downloads.save(key),
+            self.focus.save(key),
         ];
         results.into_iter().collect()
     }

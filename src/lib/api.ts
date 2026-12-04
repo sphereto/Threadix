@@ -52,6 +52,26 @@ export interface IsolatedEdit {
   /** "#rrggbb"; an empty string clears it. */
   color?: string;
 }
+export type DownloadState = "downloading" | "done" | "failed";
+export interface DownloadItem {
+  id: string;
+  url: string;
+  fileName: string;
+  host: string;
+  path: string | null;
+  state: DownloadState;
+  size: number | null;
+  /** Unix epoch, milliseconds. */
+  startedAt: number;
+}
+export interface Stats {
+  trackersBlocked: number;
+  uptimeSecs: number;
+  memoryMb: number | null;
+  version: string;
+  downloadDir: string | null;
+}
+export type PopoutKind = "menu" | "downloads" | "settings";
 export interface HistoryEntry {
   url: string;
   title: string;
@@ -130,6 +150,20 @@ export const api = {
   stateGet: (key: string) => call<unknown>("state_get", { key }),
   stateSet: (key: string, value: unknown) => call<void>("state_set", { key, value }),
   stateRemove: (key: string) => call<void>("state_remove", { key }),
+  downloadsList: () => call<DownloadItem[]>("downloads_list"),
+  downloadsClear: () => call<void>("downloads_clear"),
+  downloadsRemove: (id: string) => call<void>("downloads_remove", { id }),
+  downloadsReveal: (id: string) => call<void>("downloads_reveal", { id }),
+  downloadsOpen: (id: string) => call<void>("downloads_open", { id }),
+  downloadsOpenFolder: () => call<void>("downloads_open_folder"),
+  popoutOpen: (kind: PopoutKind, chromeHeight?: number) => call<void>("popout_open", { kind, chromeHeight: chromeHeight ?? null }),
+  popoutClose: (kind: PopoutKind) => call<void>("popout_close", { kind }),
+  windowMinimize: () => call<void>("window_minimize"),
+  windowToggleMaximize: () => call<void>("window_toggle_maximize"),
+  windowClose: () => call<void>("window_close"),
+  getStats: () => call<Stats>("get_stats"),
+  focusTick: (day: string) => call<Record<string, number>>("focus_tick", { day }),
+  focusGet: () => call<Record<string, number>>("focus_get"),
   resolveAddress: (input: string) => call<Resolved>("resolve_address", { input }),
   setSearchEngine: (engine: SearchEngine) => call<void>("set_search_engine", { engine }),
   searchHistory: (query: string, limit: number) => call<HistoryEntry[]>("search_history", { query, limit }),
@@ -185,3 +219,5 @@ export const onTitle = (fn: (e: { id: string; title: string }) => void): Promise
   listen<{ id: string; title: string }>("session-title", (e) => fn(e.payload));
 export const onFlags = (fn: (e: PageFlags) => void): Promise<UnlistenFn> =>
   listen<PageFlags>("session-flags", (e) => fn(e.payload));
+export const onDownloads = (fn: (items: DownloadItem[]) => void): Promise<UnlistenFn> =>
+  listen<DownloadItem[]>("downloads-changed", (e) => fn(e.payload));
