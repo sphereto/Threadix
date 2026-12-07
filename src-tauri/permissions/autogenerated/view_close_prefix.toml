@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-view-close-prefix"
+description = "Enables the view_close_prefix command without any pre-configured scope."
+commands.allow = ["view_close_prefix"]
+
+[[permission]]
+identifier = "deny-view-close-prefix"
+description = "Denies the view_close_prefix command without any pre-configured scope."
+commands.deny = ["view_close_prefix"]

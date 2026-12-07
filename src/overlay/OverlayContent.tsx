@@ -1,0 +1,115 @@
+import { call } from "../lib/tauri";
+import { DownloadRow } from "../components/DownloadRow";
+import { Row, Segmented, Swatches, Toggle } from "../components/Controls";
+import { Icon } from "../components/Icon";
+import { sendAction, type OverlayView } from "../state/overlay";
+import { useDownloads } from "../state/downloads";
+import { patchSettings, useSettings } from "../state/settings";
+
+/** Popout bodies — one-to-one with the Downloads / Settings popout mockups. */
+function DownloadsPopout() {
+  const items = useDownloads((s) => s.items).slice(0, 5);
+  return (
+    <div className="pp">
+      <div className="hd">
+        Downloads
+        <button className="lk a" onClick={() => sendAction("downloads", "page.downloads")}>
+          Show all <Icon name="arrowRight" />
+        </button>
+      </div>
+      <div className="scroll">
+        {items.length === 0 ? (
+          <div className="empty">
+            <div className="glyph"><Icon name="download" /></div>
+            <b>No downloads yet</b>
+            Files you download will appear here.
+          </div>
+        ) : (
+          items.map((d) => (
+            <DownloadRow
+              key={d.id}
+              d={d}
+              compact
+              onReveal={() => call("download_reveal", { id: d.id })}
+              onRetry={() => sendAction("downloads", "download.retry", d.url)}
+              onOpen={() => call("download_open", { id: d.id })}
+            />
+          ))
+        )}
+      </div>
+      <div className="ft">
+        <button className="lk" onClick={() => call("downloads_open_folder")}>
+          <Icon name="folder" /> Open folder
+        </button>
+        <button className="lk" onClick={() => call("downloads_clear")} disabled={useDownloads.getState().items.every((d) => d.state === "progress")}>
+          Clear all
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SettingsPopout() {
+  const s = useSettings();
+  return (
+    <div className="pp">
+      <div className="hd">
+        <span>Settings</span>
+        <button className="ib" title="Close" aria-label="Close" onClick={() => call("overlay_close")}>
+          <Icon name="close" />
+        </button>
+      </div>
+      <div className="card inset">
+        <Row title="Theme">
+          <Segmented label="Theme" value={s.theme} onChange={(v) => patchSettings({ theme: v })} options={[{ value: "oled", label: "OLED" }, { value: "dim", label: "Dim" }, { value: "light", label: "Light" }]} />
+        </Row>
+        <Row title="Accent">
+          <Swatches value={s.accent} onChange={(c) => patchSettings({ accent: c })} />
+        </Row>
+        <Row title="Block trackers">
+          <Toggle label="Block trackers" on={s.blockTrackers} onChange={(v) => patchSettings({ blockTrackers: v })} />
+        </Row>
+        <Row title="Sync scrolling">
+          <Toggle label="Sync scrolling" on={s.syncScroll} onChange={(v) => patchSettings({ syncScroll: v })} />
+        </Row>
+      </div>
+      <div className="ft">
+        <button className="lk" onClick={() => sendAction("settings", "page.downloads")}>Downloads</button>
+        <button className="lk a" onClick={() => sendAction("settings", "page.settings")}>
+          All settings <Icon name="arrowRight" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function BookmarkMenu({ data }: { data: { id: string; url: string; title: string } }) {
+  return (
+    <div className="pp">
+      <div className="mn" role="menu">
+        <button className="mi" role="menuitem" onClick={() => sendAction("bookmark", "open-url", data.url)}>
+          <Icon name="external" /> <span>Open in new tab</span>
+        </button>
+        <button className="mi" role="menuitem" onClick={() => sendAction("bookmark", "ws.add", data.url)}>
+          <Icon name="split" /> <span>Add to AI workstation</span>
+        </button>
+        <button className="mi danger" role="menuitem" onClick={() => sendAction("bookmark", "bookmark.remove", data.id)}>
+          <Icon name="trash" /> <span>Remove from toolbar</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function OverlayContent({ view, payload }: { view: OverlayView; payload?: { data?: any } }) {
+  switch (view) {
+    case "downloads":
+      return <DownloadsPopout />;
+    case "settings":
+      return <SettingsPopout />;
+    case "bookmark":
+      return <BookmarkMenu data={payload?.data} />;
+    default:
+      return null;
+  }
+}

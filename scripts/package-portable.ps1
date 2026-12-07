@@ -16,6 +16,8 @@ Remove-Item dist-portable -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $stage | Out-Null
 
 Copy-Item $exe "$stage/Threadix.exe"
+# This file is what switches Threadix into portable mode: all data stays in ThreadixData\ beside the exe.
+"Delete this file to store data in your Windows profile instead." | Set-Content "$stage/portable.txt" -Encoding utf8
 Copy-Item LICENSE $stage
 @"
 Threadix (portable)

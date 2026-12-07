@@ -1,21 +1,19 @@
 import { defineConfig } from "vite";
-import preact from "@preact/preset-vite";
-import { fileURLToPath } from "node:url";
+import react from "@vitejs/plugin-react";
 
-const preview = (file: string) => fileURLToPath(new URL(`./src/preview/${file}`, import.meta.url));
-
-export default defineConfig(({ mode }) => ({
-  plugins: [preact()],
+// Tauri expects a fixed dev port and no screen clearing so Rust errors stay visible.
+export default defineConfig({
+  plugins: [react()],
   clearScreen: false,
-  server: { port: 1420, strictPort: true },
-  // `--mode preview` swaps the Tauri bridge for an in-browser mock (see scripts/build-preview.mjs).
-  base: mode === "preview" ? "./" : "/",
-  resolve: {
-    alias:
-      mode === "preview"
-        ? { "@tauri-apps/api/core": preview("tauri-core.ts"), "@tauri-apps/api/event": preview("tauri-event.ts") }
-        : {},
+  server: {
+    port: 1420,
+    strictPort: true,
+    watch: { ignored: ["**/src-tauri/**"] },
   },
-  // WebView2 is evergreen Chromium, so modern output is safe and smaller.
-  build: { target: "chrome110", outDir: "dist" },
-}));
+  envPrefix: ["VITE_", "TAURI_ENV_*"],
+  build: {
+    target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome105" : "safari13",
+    minify: process.env.TAURI_ENV_DEBUG ? false : "esbuild",
+    sourcemap: !!process.env.TAURI_ENV_DEBUG,
+  },
+});

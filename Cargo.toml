@@ -5,7 +5,7 @@ members = ["crates/storage", "crates/security", "src-tauri"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.89" # std::fs::File::try_lock (single-instance guard)
+rust-version = "1.94" # the browser shell needs it
 license = "MIT"
 authors = ["Sphereto"]
 repository = "https://github.com/Sphereto/Threadix"
@@ -23,6 +23,10 @@ unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+[profile.dev.package."*"]
+# Dependencies are slow in debug builds; optimise them even in dev.
+opt-level = 2
 
 [profile.release]
 lto = true

@@ -1,6 +1,6 @@
 [package]
 name = "threadix"
-description = "Portable, locked, multi-session AI workspace (Windows)."
+description = "Threadix: a fast, private browser with a multi-pane AI workstation"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,32 +16,16 @@ name = "threadix_lib"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-threadix-storage = { path = "../crates/storage" }
-threadix-security = { path = "../crates/security" }
-# "unstable" enables window.add_child (several webviews in one window).
-tauri = { version = "2", features = ["unstable"] }
-tauri-plugin-dialog = "2"
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-tokio = { version = "1", features = ["time", "sync"] }
-webbrowser = "1"
-memory-stats = "1"
-log = { version = "0.4", features = ["std"] }
-
-# Windows only: direct access to WebView2 for suspend / low-memory control (see src/platform.rs).
-# Versions match the ones Tauri already uses, so nothing extra is built.
-[target.'cfg(windows)'.dependencies]
-webview2-com = "0.39"
-windows-core = "0.62"
-windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation"] }
-
-[dev-dependencies]
-tempfile.workspace = true
-
-[features]
-# Embeds the built UI into the binary. Release builds must enable this (the Tauri CLI does).
-custom-protocol = ["tauri/custom-protocol"]
+# `unstable` enables the multiwebview API (Window::add_child) that the whole
+# browser architecture is built on. `macos-private-api` allows transparent
+# webviews on macOS (used by the popout overlay). `devtools` keeps F12 in release.
+tauri = { version = "2", features = ["unstable", "macos-private-api", "devtools"] }
+tauri-plugin-opener = "2"
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 
 [lints]
 workspace = true

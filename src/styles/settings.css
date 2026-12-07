@@ -1,0 +1,18 @@
+.pg { flex: 1; min-height: 0; display: flex; gap: 48px; padding: 40px 48px 32px; overflow: auto; scrollbar-width: none; }
+.pg::-webkit-scrollbar { display: none; }
+.pg .ct { flex: 1; min-width: 0; max-width: 680px; padding-bottom: 80px; }
+.sn { width: 220px; flex: none; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; align-self: flex-start; }
+.sn button { height: 36px; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; color: var(--tx2); font-size: 13px; border: 0; background: transparent; text-align: left; transition: background .12s, color .12s; }
+.sn button:hover { color: var(--tx); background: color-mix(in srgb, var(--s2) 55%, transparent); }
+.sn button.on { background: var(--s2); color: var(--tx); }
+.pg section { scroll-margin-top: 8px; }
+.kbd-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; }
+.kbd-row:first-child { border-top: 0; }
+kbd { font: 500 11px var(--font-mono); color: var(--tx2); border: 1px solid var(--line-strong); border-radius: 6px; padding: 3px 6px; background: var(--s2); white-space: nowrap; }
+.keys { display: flex; gap: 4px; }
+.about { padding: 18px 16px; display: flex; gap: 16px; align-items: center; }
+.about .mark { width: 48px; height: 48px; border-radius: 14px; background: var(--ac); flex: none; position: relative; }
+.about .mark::after { content: ""; position: absolute; left: 50%; top: 24%; width: 16%; height: 46%; margin-left: -8%; border-radius: 99px; background: var(--ac-ink); }
+.about h3 { margin: 0; font: 400 26px/1 var(--font-serif); }
+.about p { margin: 4px 0 0; color: var(--tx2); font-size: 12px; }
+@media (max-width: 860px) { .sn { display: none; } .pg { padding: 28px 20px; } }

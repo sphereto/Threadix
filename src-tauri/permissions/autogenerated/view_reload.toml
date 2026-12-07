@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-view-reload"
+description = "Enables the view_reload command without any pre-configured scope."
+commands.allow = ["view_reload"]
+
+[[permission]]
+identifier = "deny-view-reload"
+description = "Denies the view_reload command without any pre-configured scope."
+commands.deny = ["view_reload"]

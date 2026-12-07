@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ui",
+  "description": "Trusted Threadix surfaces: the browser chrome and the popout overlay. Local content only.",
+  "webviews": ["ui", "overlay"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
+    "allow-view-create", "allow-view-layout", "allow-view-navigate", "allow-view-reload", "allow-view-stop",
+    "allow-view-history", "allow-view-close", "allow-view-close-prefix", "allow-view-focus",
+    "allow-view-devtools", "allow-view-print", "allow-view-eval", "allow-ui-focus",
+    "allow-overlay-open", "allow-overlay-ready", "allow-overlay-close",
+    "allow-downloads-list", "allow-download-open", "allow-download-reveal", "allow-download-remove",
+    "allow-downloads-clear", "allow-downloads-open-folder",
+    "allow-settings-get", "allow-settings-patch", "allow-kv-get", "allow-kv-set",
+    "allow-app-ready", "allow-app-info", "allow-app-stats", "allow-win-minimize",
+    "allow-win-toggle-maximize", "allow-win-close", "allow-win-is-maximized",
+    "allow-open-external", "allow-app-quit"
+  ]
+}

@@ -1,23 +1,80 @@
-//! Where downloads go and what they are called. The webview does the transfer; we only choose the
-//! destination: the user's Downloads folder, a safe file name, and never overwriting an old file.
-
-use crate::state::AppState;
+//! Real downloads. The webview performs the transfer; we choose the destination,
+//! sample the growing file for progress/speed, and keep a persistent history.
+//! (Webview engines expose no pause/cancel hook, so the UI doesn't offer them.)
+use serde::{Deserialize, Serialize};
 use std::{
+    fs,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
+    time::Duration,
 };
-use tauri::{webview::DownloadEvent, AppHandle, Emitter, Manager};
-use threadix_storage::{
-    downloads::{Item, State as DlState},
-    ids,
+use tauri::{webview::DownloadEvent, AppHandle, Manager, State};
+
+use crate::{
+    store::{write_atomic, Store},
+    util::{self, now_ms},
 };
 
-/// A file name that can't escape the folder or use characters Windows rejects.
-pub fn safe_name(name: &str) -> String {
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Download {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub url: String,
+    pub host: String,
+    /// "progress" | "done" | "failed"
+    pub state: String,
+    pub bytes: u64,
+    pub total: Option<u64>,
+    pub speed: f64,
+    pub started: i64,
+    pub finished: Option<i64>,
+    pub error: Option<String>,
+}
+
+pub struct Downloads {
+    list: Mutex<Vec<Download>>,
+    file: PathBuf,
+    seq: AtomicU64,
+}
+
+impl Downloads {
+    pub fn load(store: &Store) -> Self {
+        let file = store.dir.join("downloads.json");
+        let mut list: Vec<Download> = fs::read_to_string(&file)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        // Anything still "in progress" at launch was interrupted by the last exit.
+        for d in list.iter_mut().filter(|d| d.state == "progress") {
+            d.state = "failed".into();
+            d.error = Some("Interrupted when Threadix closed".into());
+        }
+        let seq = list.len() as u64;
+        Self {
+            list: Mutex::new(list),
+            file,
+            seq: AtomicU64::new(seq),
+        }
+    }
+
+    fn persist(&self) {
+        let list = self.list.lock().unwrap();
+        if let Ok(json) = serde_json::to_string(&*list) {
+            let _ = write_atomic(&self.file, &json);
+        }
+    }
+}
+
+fn sanitize(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| {
-            if "<>:\"/\\|?*".contains(c) || c.is_control() {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
                 '_'
             } else {
                 c
@@ -25,202 +82,253 @@ pub fn safe_name(name: &str) -> String {
         })
         .collect();
     let trimmed = cleaned.trim().trim_matches('.').to_string();
-    if trimmed.is_empty() {
-        "download".into()
-    } else {
-        trimmed.chars().take(180).collect()
-    }
+    trimmed.chars().take(180).collect()
 }
 
-/// `report.pdf` -> `report (1).pdf` -> `report (2).pdf` until the name is free.
-pub fn unique_path(dir: &Path, name: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
+fn unique_path(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
-    if !exists(&first) {
+    if !first.exists() {
         return first;
     }
     let p = Path::new(name);
-    let stem = p
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| name.into());
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("download");
     let ext = p
         .extension()
-        .map(|e| format!(".{}", e.to_string_lossy()))
+        .and_then(|s| s.to_str())
+        .map(|e| format!(".{e}"))
         .unwrap_or_default();
-    (1..)
+    (1..10_000)
         .map(|n| dir.join(format!("{stem} ({n}){ext}")))
-        .find(|c| !exists(c))
-        .expect("endless range")
+        .find(|c| !c.exists())
+        .unwrap_or(first)
 }
 
-/// The final path for a download the page suggested as `suggested`.
-pub fn destination(dir: &Path, suggested: &Path) -> PathBuf {
-    let name = suggested
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    unique_path(dir, &safe_name(&name), |p| p.exists())
+fn download_dir(app: &AppHandle) -> PathBuf {
+    let dir = app
+        .state::<Store>()
+        .string("downloadDir")
+        .map(PathBuf::from)
+        .or_else(|| app.path().download_dir().ok())
+        .unwrap_or_else(std::env::temp_dir);
+    let _ = fs::create_dir_all(&dir);
+    dir
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+fn broadcast(app: &AppHandle, d: &Download) {
+    util::emit_ui(app, "download://update", d);
 }
 
-/// Tells the interface (and the downloads popout, which is its own webview) the list changed.
-pub fn broadcast(app: &AppHandle) {
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    let list = state.downloads(|d| d.items.clone());
-    let _ = app.emit_to("ui", "downloads-changed", &list);
-    let _ = app.emit_to("popout", "downloads-changed", &list);
-}
-
-fn display_name(url: &tauri::Url, suggested: &Path) -> String {
-    suggested
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .filter(|n| !n.is_empty())
-        .or_else(|| {
-            url.path_segments()
-                .and_then(|mut s| s.next_back())
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "download".into())
-}
-
-#[derive(serde::Serialize, Clone)]
-struct LegacyNote {
-    name: String,
-    ok: bool,
-}
-
-/// Wired into every page webview's `on_download`. Returns whether to allow the download.
+/// Hooked into every web view's `on_download`. Return value: allow the download.
 pub fn handle(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
-    let Some(state) = app.try_state::<AppState>() else {
-        return true;
-    };
+    let state = app.state::<Downloads>();
     match event {
-        DownloadEvent::Requested {
-            url,
-            destination: dest,
-        } => {
-            let dir = app
-                .path()
-                .download_dir()
-                .unwrap_or_else(|_| std::env::temp_dir());
-            let target = destination(&dir, &PathBuf::from(display_name(&url, dest)));
-            let item = Item {
-                id: ids::new_id("dl").unwrap_or_else(|_| format!("dl-{}", now_ms())),
-                url: url.to_string(),
-                file_name: target
+        DownloadEvent::Requested { url, destination } => {
+            let suggested = destination
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(sanitize)
+                .filter(|n| !n.is_empty());
+            let name = suggested
+                .or_else(|| {
+                    url.path_segments()
+                        .and_then(|mut s| s.next_back())
+                        .map(sanitize)
+                        .filter(|n| !n.is_empty())
+                })
+                .unwrap_or_else(|| "download".into());
+            let target = unique_path(&download_dir(app), &name);
+            *destination = target.clone();
+
+            let n = state.seq.fetch_add(1, Ordering::SeqCst) + 1;
+            let d = Download {
+                id: format!("d{}-{}", now_ms(), n),
+                name: target
                     .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "download".into()),
-                host: url.host_str().unwrap_or("unknown").to_owned(),
-                path: Some(target.to_string_lossy().into_owned()),
-                state: DlState::Downloading,
-                size: None,
-                started_at: now_ms(),
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&name)
+                    .to_string(),
+                path: target.to_string_lossy().into_owned(),
+                url: url.to_string(),
+                host: url
+                    .host_str()
+                    .unwrap_or("")
+                    .trim_start_matches("www.")
+                    .to_string(),
+                state: "progress".into(),
+                bytes: 0,
+                total: None,
+                speed: 0.0,
+                started: now_ms(),
+                finished: None,
+                error: None,
             };
-            *dest = target;
-            state.edit_downloads(|d| d.start(item));
-            broadcast(app);
+            state.list.lock().unwrap().insert(0, d.clone());
+            broadcast(app, &d);
+            spawn_poller(app.clone(), d.id.clone(), target);
             true
         }
         DownloadEvent::Finished { url, path, success } => {
-            let size = path
-                .as_ref()
-                .and_then(|p| std::fs::metadata(p).ok())
-                .map(|m| m.len());
-            let path_str = path.as_ref().map(|p| p.to_string_lossy().into_owned());
-            let name = path
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .map_or_else(|| "file".to_string(), |n| n.to_string_lossy().into_owned());
-            state.edit_downloads(|d| d.finish(url.as_str(), success, path_str, size));
-            broadcast(app);
-            let _ = app.emit_to("ui", "download", LegacyNote { name, ok: success });
+            let finished = {
+                let mut list = state.list.lock().unwrap();
+                let hit = list.iter_mut().find(|d| {
+                    d.state == "progress"
+                        && match &path {
+                            Some(p) => Path::new(&d.path) == p.as_path(),
+                            None => d.url == url.as_str(), // macOS never reports the path
+                        }
+                });
+                hit.map(|d| {
+                    d.bytes = fs::metadata(&d.path).map(|m| m.len()).unwrap_or(d.bytes);
+                    d.total = success.then_some(d.bytes);
+                    d.speed = 0.0;
+                    d.finished = Some(now_ms());
+                    if success {
+                        d.state = "done".into();
+                    } else {
+                        d.state = "failed".into();
+                        d.error = Some("The download didn't complete".into());
+                    }
+                    d.clone()
+                })
+            };
+            if let Some(d) = finished {
+                broadcast(app, &d);
+                state.persist();
+            }
             true
         }
         _ => true,
     }
 }
 
-/// Shows the file in Explorer with it selected.
-pub fn reveal(path: &Path) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer")
-            .raw_arg(format!("/select,\"{}\"", path.display()))
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+/// Size of the file so far. Engines download into a temp name and rename on completion
+/// (WebKit: `.wkdownload`, Chromium: `.crdownload` / `.partial`), so the final name can be empty for ages.
+fn written_len(path: &Path) -> u64 {
+    let mut best = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    for ext in ["wkdownload", "crdownload", "partial", "download", "part"] {
+        let mut p = path.as_os_str().to_owned();
+        p.push(".");
+        p.push(ext);
+        if let Ok(m) = fs::metadata(PathBuf::from(p)) {
+            best = best.max(m.len());
+        }
     }
-    #[cfg(not(windows))]
-    {
-        let dir = path.parent().unwrap_or(path);
-        webbrowser::open(&dir.to_string_lossy()).map_err(|e| e.to_string())
-    }
+    best
 }
 
-/// Opens the file with the program Windows associates with it. Callers must have checked it is
-/// not a program (`threadix_storage::downloads::is_risky`).
-pub fn open_file(path: &Path) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        std::process::Command::new("explorer")
-            .arg(path)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    }
-    #[cfg(not(windows))]
-    {
-        webbrowser::open(&path.to_string_lossy()).map_err(|e| e.to_string())
-    }
+fn spawn_poller(app: AppHandle, id: String, path: PathBuf) {
+    std::thread::spawn(move || {
+        let mut last = 0u64;
+        let mut smooth = 0.0f64;
+        for _ in 0..(6 * 3600 * 2) {
+            std::thread::sleep(Duration::from_millis(500));
+            let state = app.state::<Downloads>();
+            let snapshot = {
+                let mut list = state.list.lock().unwrap();
+                let Some(d) = list.iter_mut().find(|d| d.id == id) else {
+                    return;
+                };
+                if d.state != "progress" {
+                    return;
+                }
+                let len = written_len(&path).max(last);
+                let inst = len.saturating_sub(last) as f64 / 0.5;
+                smooth = if smooth == 0.0 {
+                    inst
+                } else {
+                    smooth * 0.7 + inst * 0.3
+                };
+                last = len;
+                d.bytes = len;
+                d.speed = smooth;
+                d.clone()
+            };
+            broadcast(&app, &snapshot);
+        }
+    });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[tauri::command]
+pub async fn downloads_list(state: State<'_, Downloads>) -> Result<Vec<Download>, String> {
+    Ok(state.list.lock().unwrap().clone())
+}
 
-    #[test]
-    fn names_cannot_escape_the_folder() {
-        assert!(!safe_name("../../evil.exe").contains(['/', '\\']));
-        assert!(!safe_name("a/b\\c:d.txt").contains(['/', '\\', ':']));
-        assert_eq!(safe_name("   "), "download");
-        assert_eq!(safe_name("..."), "download");
-        assert_eq!(safe_name("ok name.pdf"), "ok name.pdf");
-    }
+fn find(state: &Downloads, id: &str) -> Result<Download, String> {
+    state
+        .list
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|d| d.id == id)
+        .cloned()
+        .ok_or_else(|| "download not found".into())
+}
 
-    #[test]
-    fn taken_names_get_a_number() {
-        let taken = ["/d/a.pdf", "/d/a (1).pdf"];
-        let exists = |p: &Path| taken.iter().any(|t| Path::new(t) == p);
-        assert_eq!(
-            unique_path(Path::new("/d"), "a.pdf", exists),
-            PathBuf::from("/d/a (2).pdf")
-        );
-        assert_eq!(
-            unique_path(Path::new("/d"), "b.pdf", exists),
-            PathBuf::from("/d/b.pdf")
-        );
-        assert_eq!(
-            unique_path(Path::new("/d"), "noext", |p| p == Path::new("/d/noext")),
-            PathBuf::from("/d/noext (1)")
-        );
+#[tauri::command]
+pub async fn download_open(state: State<'_, Downloads>, id: String) -> Result<(), String> {
+    let d = find(&state, &id)?;
+    if !Path::new(&d.path).exists() {
+        return Err("The file has been moved or deleted".into());
     }
+    tauri_plugin_opener::open_path(d.path, None::<&str>).map_err(|e| e.to_string())
+}
 
-    #[test]
-    fn destination_never_overwrites() {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::write(d.path().join("f.txt"), b"x").unwrap();
-        let got = destination(d.path(), Path::new("/tmp/whatever/f.txt"));
-        assert_eq!(got, d.path().join("f (1).txt"));
+#[tauri::command]
+pub async fn download_reveal(state: State<'_, Downloads>, id: String) -> Result<(), String> {
+    let d = find(&state, &id)?;
+    tauri_plugin_opener::reveal_item_in_dir(&d.path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn download_remove(
+    app: AppHandle,
+    state: State<'_, Downloads>,
+    id: String,
+    delete_file: bool,
+) -> Result<(), String> {
+    let removed = {
+        let mut list = state.list.lock().unwrap();
+        list.iter().position(|d| d.id == id).map(|i| list.remove(i))
+    };
+    if let Some(d) = removed {
+        if delete_file && d.state == "done" {
+            let _ = fs::remove_file(&d.path);
+        }
+        state.persist();
+        util::emit_ui(&app, "download://removed", json_id(&d.id));
     }
+    Ok(())
+}
+
+fn json_id(id: &str) -> serde_json::Value {
+    serde_json::json!({ "id": id })
+}
+
+/// Remove every finished/failed entry from the list (files stay on disk).
+#[tauri::command]
+pub async fn downloads_clear(app: AppHandle, state: State<'_, Downloads>) -> Result<(), String> {
+    let ids: Vec<String> = {
+        let mut list = state.list.lock().unwrap();
+        let ids = list
+            .iter()
+            .filter(|d| d.state != "progress")
+            .map(|d| d.id.clone())
+            .collect();
+        list.retain(|d| d.state == "progress");
+        ids
+    };
+    state.persist();
+    for id in ids {
+        util::emit_ui(&app, "download://removed", json_id(&id));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn downloads_open_folder(app: AppHandle) -> Result<(), String> {
+    tauri_plugin_opener::open_path(
+        download_dir(&app).to_string_lossy().into_owned(),
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())
 }

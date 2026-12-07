@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset=utf-8><title>Test Page Alpha</title>
+<link rel="icon" href="/fav.png"></head>
+<body style="margin:0;background:#1d3b2f;color:#fff;font:28px system-ui;padding:40px">
+<h1>Alpha</h1><p>Real native webview content.</p>
+<p><a id="dl" href="/slow.bin" download>Download 24MB file</a></p>
+<p><a id="blank" target="_blank" href="/beta.html">Open beta in new tab (target=_blank)</a></p>
+<p style="font-size:22px"><a id="b2" target="_blank" rel="opener" href="/gamma.html">variant: rel=opener</a> &nbsp; <a id="b3" target="_blank" rel="noopener noreferrer" href="/gamma.html?b3">variant: noopener</a> &nbsp; <button id="b4" onclick="document.getElementById('b2').click()">script click</button></p><p><button id="pop" onclick="window.open('/popup.html','p','width=420,height=300')">window.open popup</button></p>
+<p id="out">idle</p>
+<script>
+ fetch('https://www.google-analytics.com/collect').then(()=>out.textContent='tracker NOT blocked').catch(e=>out.textContent='tracker call: '+e.message);
+ const s=document.createElement('script'); s.src='https://www.googletagmanager.com/gtm.js'; document.head.appendChild(s);
+ document.title='Test Page Alpha';
+</script>
+<div style="height:3000px"></div></body></html>

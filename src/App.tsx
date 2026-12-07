@@ -1,42 +1,68 @@
-import { useEffect, useState } from "preact/hooks";
-import { api, onAutoLocked, type SecurityStatus } from "./lib/api";
-import { LockScreen } from "./features/lock/LockScreen";
-import { Workspace } from "./features/workspace/Workspace";
+import { useEffect } from "react";
+import { IS_TAURI, call } from "./lib/tauri";
+import { Content } from "./components/Content";
+import { Toolbar } from "./components/Toolbar";
+import { TitleBar } from "./components/TitleBar";
+import { OverlayContent } from "./overlay/OverlayContent";
+import { matchShortcut, runCommand } from "./state/commands";
+import { closeOverlay } from "./state/overlay";
+import { useApp } from "./state/store";
 
-export function App() {
-  const [status, setStatus] = useState<SecurityStatus | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+export default function App() {
+  const scrim = useApp((s) => s.blockers.includes("omnibox"));
+  const mock = useApp((s) => s.mockOverlay);
 
-  const refresh = () => api.securityStatus().then(setStatus);
-  useEffect(() => void refresh(), []);
   useEffect(() => {
-    const sub = onAutoLocked((warning) => {
-      setNotice(warning ?? "Locked because you were away from the computer.");
-      void refresh();
-    });
-    return () => void sub.then((off) => off());
+    const onKey = (e: KeyboardEvent) => {
+      const cmd = matchShortcut(e);
+      if (!cmd) return;
+      e.preventDefault();
+      runCommand(cmd);
+    };
+    // The browser UI is not a web page: no native context menu except in text fields.
+    const onCtx = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest("input, textarea")) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("contextmenu", onCtx);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("contextmenu", onCtx);
+    };
   }, []);
 
-  if (!status) return null;
-  if (!status.unlocked) {
-    return (
-      <LockScreen
-        status={status}
-        notice={notice}
-        onDone={(warning) => {
-          setNotice(warning);
-          void refresh();
-        }}
-      />
-    );
-  }
+  // "Time online": count 15 s ticks while the window is focused
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (useApp.getState().online && !document.hidden) useApp.getState().addUsage(15, 0);
+    }, 15_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Reveal the (initially hidden) window once fonts are in and the first React commit is done.
+  // (Not requestAnimationFrame: a hidden window never runs it.)
+  useEffect(() => {
+    void (document.fonts?.ready ?? Promise.resolve()).then(() => call("app_ready"));
+  }, []);
+
   return (
-    <Workspace
-      notice={notice}
-      onLocked={(warning) => {
-        setNotice(warning);
-        void refresh();
-      }}
-    />
+    <div className="app" onPointerDown={() => mock && closeOverlay()}>
+      <TitleBar />
+      <Toolbar />
+      <div className="content">
+        <Content />
+      </div>
+      {scrim && <div className="scrim" onMouseDown={(e) => (e.preventDefault(), (document.activeElement as HTMLElement)?.blur())} />}
+      {!IS_TAURI && mock && (
+        <div
+          className="ov mock-ov"
+          style={{ position: "absolute", left: mock.x, top: mock.y, width: mock.view === "bookmark" ? 232 : 412, height: mock.view === "bookmark" ? 168 : 440, zIndex: 90 }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <OverlayContent view={mock.view as never} payload={mock.payload as never} />
+        </div>
+      )}
+    </div>
   );
 }

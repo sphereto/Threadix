@@ -1,0 +1,58 @@
+import { create } from "zustand";
+import { IS_TAURI, call, emitApp, on } from "../lib/tauri";
+import { useApp } from "./app-ref";
+
+export type OverlayView = "downloads" | "settings" | "menu" | "bookmark";
+
+/** Panel sizes; the window adds a 16px shadow margin on the sides and 28px at the bottom. */
+const SIZE: Record<OverlayView, { w: number; h: number }> = {
+  downloads: { w: 412, h: 440 },
+  settings: { w: 412, h: 440 },
+  menu: { w: 268, h: 0 }, // height computed from item count
+  bookmark: { w: 232, h: 0 },
+};
+
+export const useOverlay = create<{ open: OverlayView | null }>(() => ({ open: null }));
+
+export function overlayHeight(view: OverlayView, rows: number, seps: number): number {
+  return SIZE[view].h || 6 + 28 + 12 + rows * 36 + seps * 11;
+}
+
+/** Open a popout under `anchor`, right-aligned to it. Resolves false if the click was a toggle-off. */
+export async function openOverlay(view: OverlayView, anchor: HTMLElement, payload?: { rows?: number; seps?: number; data?: unknown }) {
+  const r = anchor.getBoundingClientRect();
+  const w = SIZE[view].w;
+  const h = overlayHeight(view, payload?.rows ?? 0, payload?.seps ?? 0);
+  const x = Math.max(0, Math.round(r.right - w + 16));
+  const y = Math.round(r.bottom);
+  if (!IS_TAURI) {
+    const open = useApp.getState().mockOverlay?.view === view;
+    useApp.setState({ mockOverlay: open ? null : { view, x, y, payload } });
+    useOverlay.setState({ open: open ? null : view });
+    return !open;
+  }
+  const shown = await call<boolean>("overlay_open", { args: { view, x, y, w, h, payload } });
+  useOverlay.setState({ open: shown ? view : null });
+  return shown;
+}
+
+export function closeOverlay() {
+  if (!IS_TAURI) {
+    useApp.setState({ mockOverlay: null });
+    useOverlay.setState({ open: null });
+    return;
+  }
+  void call("overlay_close");
+}
+
+/** Overlay → UI actions travel as app events (works across the two webviews). */
+export function sendAction(view: OverlayView, action: string, data?: unknown) {
+  emitApp("overlay-action", { view, action, data });
+  closeOverlay();
+}
+
+export async function initOverlayEvents(handle: (action: string, data: unknown) => void) {
+  await on<{ view: string }>("overlay://closed", () => useOverlay.setState({ open: null }));
+  await on("overlay://refocus", () => {});
+  await on<{ view: OverlayView; action: string; data: unknown }>("overlay-action", (a) => handle(a.action, a.data));
+}

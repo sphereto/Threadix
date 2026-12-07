@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-content-report"
+description = "Enables the content_report command without any pre-configured scope."
+commands.allow = ["content_report"]
+
+[[permission]]
+identifier = "deny-content-report"
+description = "Denies the content_report command without any pre-configured scope."
+commands.deny = ["content_report"]

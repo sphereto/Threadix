@@ -1,37 +1,43 @@
-// Keeps the UI contract honest. Compares three views of the same interface and fails on any drift:
-//   1. the Rust side:  commands registered in src-tauri/src/lib.rs, events emitted with emit_to("ui", ...)
-//   2. the UI side:    commands called and events listened to in src/lib/api.ts
-//   3. the docs:       every command and event named (in backticks) in docs/UI-CONTRACT.md
+// Keeps the backend/UI contract and the security boundary honest. Fails on any drift between:
+//   1. src-tauri/build.rs            the command list (each gets an `allow-<command>` permission)
+//   2. src-tauri/src/lib.rs          the commands actually registered with Tauri
+//   3. src/**/*.ts(x)                the commands the interface calls
+//   4. src-tauri/capabilities/*.json who is allowed to call what
+// And one rule that must never break: web pages may call only the three `content_*` commands.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const read = (f) => readFileSync(f, "utf8");
 const walk = (d) => readdirSync(d).flatMap((n) => (statSync(path.join(d, n)).isDirectory() ? walk(path.join(d, n)) : [path.join(d, n)]));
-const all = (re, text) => [...text.matchAll(re)].map((m) => m[1]);
+const names = (re, text) => new Set([...text.matchAll(re)].map((m) => m[1]));
+const hyphen = (s) => s.replaceAll("_", "-");
 
-const rustCommands = new Set(all(/commands::\w+::(\w+),/g, read("src-tauri/src/lib.rs")));
-const rustSources = walk("src-tauri/src").filter((f) => f.endsWith(".rs")).map(read).join("\n");
-const rustEvents = new Set(all(/emit_to\(\s*"ui",\s*"([a-z-]+)"/g, rustSources));
+const buildRs = read("src-tauri/build.rs");
+const manifest = names(/"([a-z_]+)"/g, buildRs.slice(buildRs.indexOf("COMMANDS"), buildRs.indexOf("];", buildRs.indexOf("COMMANDS"))));
+const handlerBlock = read("src-tauri/src/lib.rs").match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "";
+const registered = names(/\b\w+::([a-z_]+),/g, handlerBlock);
+const uiSource = walk("src").filter((f) => /\.(ts|tsx)$/.test(f)).map(read).join("\n");
+const called = names(/\bcall\b[^("'\n]*\(\s*["']([a-z_]+)["']/g, uiSource);
 
-const api = read("src/lib/api.ts");
-const uiCommands = new Set(all(/\bcall\b[^(]*\(\s*"([a-z_]+)"/g, api));
-const uiEvents = new Set(all(/listen<[^(]*\(\s*"([a-z-]+)"/g, api));
-
-const doc = read("docs/UI-CONTRACT.md");
-const documented = new Set(all(/`([a-z][a-z_-]+)`/g, doc));
+const content = JSON.parse(read("src-tauri/capabilities/content.json")).permissions;
+const ui = JSON.parse(read("src-tauri/capabilities/ui.json")).permissions.filter((p) => p.startsWith("allow-"));
 
 const problems = [];
-const diff = (label, a, b, an, bn) => {
-  for (const x of a) if (!b.has(x)) problems.push(`${label} "${x}" is in ${an} but not in ${bn}`);
-};
-diff("command", rustCommands, uiCommands, "Rust (lib.rs)", "src/lib/api.ts");
-diff("command", uiCommands, rustCommands, "src/lib/api.ts", "Rust (lib.rs)");
-diff("event", rustEvents, uiEvents, "Rust (emit_to)", "src/lib/api.ts");
-diff("event", uiEvents, rustEvents, "src/lib/api.ts", "Rust (emit_to)");
-for (const x of [...rustCommands, ...rustEvents]) if (!documented.has(x)) problems.push(`"${x}" is not documented in docs/UI-CONTRACT.md`);
+for (const c of manifest) if (!registered.has(c)) problems.push(`"${c}" is in build.rs but not registered in lib.rs`);
+for (const c of registered) if (!manifest.has(c)) problems.push(`"${c}" is registered in lib.rs but missing from build.rs (it would have no permission)`);
+for (const c of called) if (!registered.has(c)) problems.push(`the interface calls "${c}", which no backend command provides`);
+
+// Pages from the internet: exactly the content_* commands, nothing else.
+const allowedForPages = new Set(["allow-content-report", "allow-content-shortcut", "allow-content-scroll"]);
+for (const p of content) if (!allowedForPages.has(p)) problems.push(`SECURITY: capabilities/content.json lets web pages use "${p}"`);
+
+// The trusted interface may use every non-content command, and only registered ones.
+const uiExpected = new Set([...manifest].filter((c) => !c.startsWith("content_")).map((c) => `allow-${hyphen(c)}`));
+for (const p of uiExpected) if (!ui.includes(p)) problems.push(`capabilities/ui.json is missing "${p}"`);
+for (const p of ui) if (!uiExpected.has(p)) problems.push(`capabilities/ui.json grants "${p}", which is not a registered non-content command`);
 
 if (problems.length) {
-  console.error("UI contract drift:\n  - " + problems.join("\n  - "));
+  console.error("Contract problems:\n  - " + problems.join("\n  - "));
   process.exit(1);
 }
-console.log(`UI contract OK: ${rustCommands.size} commands and ${rustEvents.size} events agree across Rust, api.ts and the docs.`);
+console.log(`Contract OK: ${manifest.size} commands registered and permissioned; the UI calls ${called.size} of them; web pages are limited to ${content.length}.`);

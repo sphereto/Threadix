@@ -1,3 +1,31 @@
+// Every command is registered in the app manifest so Tauri generates an
+// `allow-<command>` permission for it. Local UI webviews get the full set
+// (capabilities/ui.json); web pages loaded from the internet get exactly three
+// (capabilities/content.json). Nothing is implicitly reachable.
+// Grouped by area on purpose; rustfmt would put one per line.
+#[rustfmt::skip]
+const COMMANDS: &[&str] = &[
+    // native web views
+    "view_create", "view_layout", "view_navigate", "view_reload", "view_stop", "view_history",
+    "view_close", "view_close_prefix", "view_focus", "view_devtools", "view_print", "view_eval", "ui_focus",
+    // popout overlay
+    "overlay_open", "overlay_ready", "overlay_close",
+    // downloads
+    "downloads_list", "download_open", "download_reveal", "download_remove", "downloads_clear",
+    "downloads_open_folder",
+    // storage
+    "settings_get", "settings_patch", "kv_get", "kv_set",
+    // app / window
+    "app_ready", "app_info", "app_stats", "win_minimize", "win_toggle_maximize", "win_close",
+    "win_is_maximized", "open_external", "app_quit",
+    // callable by web content (see capabilities/content.json)
+    "content_report", "content_shortcut", "content_scroll",
+];
+
 fn main() {
-    tauri_build::build()
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    )
+    .expect("failed to run tauri-build");
 }

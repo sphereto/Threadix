@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "content",
+  "description": "Web pages loaded in tabs and AI panes. They may report their own title/history state, forward keyboard shortcuts, and mirror scroll position. Nothing else.",
+  "webviews": ["tab-*", "pane-*"],
+  "remote": { "urls": ["https://*", "http://*", "https://*:*", "http://*:*"] },
+  "permissions": ["allow-content-report", "allow-content-shortcut", "allow-content-scroll"]
+}

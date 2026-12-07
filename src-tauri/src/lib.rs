@@ -1,98 +1,162 @@
-//! Threadix app shell. Module map (see docs/ARCHITECTURE.md):
-//!
-//! - `commands/`     the only functions the UI can call; thin, they delegate to services
-//! - `workspace`     services: save logins, lock, shutdown, background upkeep
-//! - `host`          owns the session webviews (the seam for WebView2-specific work)
-//! - `state`         shared state: keys, vault, settings
-//! - `shell`         app startup and the main window
-//! - small leaf modules: `cookies`, `downloads`, `popup`, `single`, `window_state`, `host_dir`, `error`,
-//!   `logging`, `watchdog` (stuck pages), `shortcuts` (keys that work inside pages)
-
-mod commands;
-mod cookies;
+mod app;
+mod content;
 mod downloads;
-mod error;
-mod host;
-mod host_dir;
-mod idle;
-mod logging;
-mod persisted;
-mod platform;
-mod popout;
-mod popup;
-mod report;
-mod shell;
-mod shortcuts;
-mod single;
-mod state;
-mod watchdog;
-mod window_state;
-mod workspace;
+mod overlay;
+mod portable;
+mod store;
+mod util;
+mod views;
 
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+use tauri::{
+    webview::WebviewBuilder,
+    window::{Color, WindowBuilder},
+    LogicalPosition, Manager, RunEvent, WebviewUrl, WindowEvent,
+};
+use tauri_plugin_window_state::StateFlags;
+
+const BG: Color = Color(8, 8, 10, 255);
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let handle = app.handle().clone();
+    let store = store::Store::init(&handle)?;
+    app.manage(downloads::Downloads::load(&store));
+    app.manage(store);
+    app.manage(overlay::OverlayState::default());
+    app.manage(app::Stats::default());
+    app.manage(util::RateLimit::default());
+
+    // One frameless window. The React UI is a webview filling it; every tab and
+    // AI pane is a further child webview layered on top (multiwebview).
+    let window = WindowBuilder::new(app, "main")
+        .title("Threadix")
+        .inner_size(1320.0, 840.0)
+        .min_inner_size(780.0, 520.0)
+        .decorations(false)
+        .resizable(true)
+        .center()
+        .visible(false) // shown by `app_ready` after first paint → no white flash
+        .background_color(BG)
+        .build()?;
+
+    let size = window
+        .inner_size()?
+        .to_logical::<f64>(window.scale_factor()?);
+    window.add_child(
+        WebviewBuilder::new("ui", WebviewUrl::App("index.html".into()))
+            .auto_resize()
+            .background_color(BG)
+            .zoom_hotkeys_enabled(false)
+            // On Linux every webview registers a download handler on ONE shared WebKit context and the
+            // first-registered one answers `decide-destination` for all downloads. So every webview
+            // (UI and overlay included) must carry the real handler, or downloads bypass the manager.
+            .on_download({
+                let app = handle.clone();
+                move |_wv, event| downloads::handle(&app, event)
+            }),
+        LogicalPosition::new(0.0, 0.0),
+        size,
+    )?;
+
+    overlay::create(app, &window)?;
+
+    // Safety net: never leave the user without a window if the UI fails to boot.
+    let w = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        let _ = w.show();
+    });
+    Ok(())
+}
+
+fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
+    let app = window.app_handle();
+    match (window.label(), event) {
+        ("main", WindowEvent::CloseRequested { .. }) => app.exit(0),
+        ("main", WindowEvent::Moved(_) | WindowEvent::Resized(_)) => overlay::hide(app, false),
+        ("main", WindowEvent::Focused(f)) => util::emit_main(app, "win://focus", *f),
+        ("overlay", WindowEvent::Focused(f)) => overlay::on_overlay_focus(app, *f),
+        _ => {}
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let cleared = AtomicBool::new(false);
+
+    portable::prepare();
+
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    // The window-state plugin writes to the OS config dir, which a portable install must not touch.
+    if !portable::is_portable() {
+        builder = builder.plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .with_denylist(&["overlay"])
+                .build(),
+        );
+    }
+
+    builder
+        .setup(setup)
+        .on_window_event(on_window_event)
         .invoke_handler(tauri::generate_handler![
-            commands::security::security_status,
-            commands::security::setup_secret,
-            commands::security::unlock,
-            commands::security::lock,
-            commands::security::lock_and_quit,
-            commands::security::change_secret,
-            commands::sessions::get_workspace,
-            commands::sessions::add_session,
-            commands::sessions::remove_session,
-            commands::sessions::rename_session,
-            commands::sessions::navigate,
-            commands::sessions::resolve_address,
-            commands::sessions::session_nav,
-            commands::sessions::set_layout,
-            commands::sessions::set_frames,
-            commands::sessions::move_session,
-            commands::sessions::session_retry,
-            commands::sessions::focus_session,
-            commands::app::get_settings,
-            commands::app::set_idle_unload,
-            commands::app::set_suspend_after,
-            commands::app::set_auto_lock,
-            commands::app::set_record_history,
-            commands::app::set_search_engine,
-            commands::workspace::workspace_get,
-            commands::workspace::tab_open,
-            commands::workspace::tab_close,
-            commands::workspace::tab_activate,
-            commands::workspace::tab_move,
-            commands::workspace::isolated_add,
-            commands::workspace::isolated_edit,
-            commands::workspace::isolated_remove,
-            commands::workspace::isolated_move,
-            commands::workspace::pane_toggle,
-            commands::workspace::pane_weights_set,
-            commands::workspace::state_get,
-            commands::workspace::state_set,
-            commands::workspace::state_remove,
-            commands::downloads::downloads_list,
-            commands::downloads::downloads_clear,
-            commands::downloads::downloads_remove,
-            commands::downloads::downloads_reveal,
-            commands::downloads::downloads_open,
-            commands::downloads::downloads_open_folder,
-            commands::system::popout_open,
-            commands::system::popout_close,
-            commands::system::window_minimize,
-            commands::system::window_toggle_maximize,
-            commands::system::window_close,
-            commands::system::get_stats,
-            commands::system::focus_tick,
-            commands::system::focus_get,
-            commands::history::search_history,
-            commands::history::remove_history_entry,
-            commands::history::clear_history,
-            commands::app::get_diagnostics,
-            commands::app::get_report,
-            commands::app::open_path,
+            views::view_create,
+            views::view_layout,
+            views::view_navigate,
+            views::view_reload,
+            views::view_stop,
+            views::view_history,
+            views::view_close,
+            views::view_close_prefix,
+            views::view_focus,
+            views::view_devtools,
+            views::view_print,
+            views::view_eval,
+            views::ui_focus,
+            overlay::overlay_open,
+            overlay::overlay_ready,
+            overlay::overlay_close,
+            downloads::downloads_list,
+            downloads::download_open,
+            downloads::download_reveal,
+            downloads::download_remove,
+            downloads::downloads_clear,
+            downloads::downloads_open_folder,
+            store::settings_get,
+            store::settings_patch,
+            store::kv_get,
+            store::kv_set,
+            app::app_ready,
+            app::app_info,
+            app::app_stats,
+            app::win_minimize,
+            app::win_toggle_maximize,
+            app::win_close,
+            app::win_is_maximized,
+            app::open_external,
+            app::app_quit,
+            content::content_report,
+            content::content_shortcut,
+            content::content_scroll,
         ])
-        .setup(shell::setup)
-        .run(tauri::generate_context!())
-        .expect("error while running Threadix");
+        .build(tauri::generate_context!())
+        .expect("error while building Threadix")
+        .run(move |app, event| {
+            if let RunEvent::ExitRequested { .. } = event {
+                // "Clear cookies & site data on exit". Durable app data lives in Rust-owned
+                // JSON files, so this can't touch bookmarks, tabs or settings.
+                if !cleared.swap(true, Ordering::SeqCst)
+                    && app.state::<store::Store>().flag("clearOnExit", false)
+                {
+                    if let Some(ui) = app.get_webview("ui") {
+                        let _ = ui.clear_all_browsing_data();
+                        std::thread::sleep(Duration::from_millis(800));
+                    }
+                }
+            }
+        });
 }

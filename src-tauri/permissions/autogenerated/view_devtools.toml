@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-view-devtools"
+description = "Enables the view_devtools command without any pre-configured scope."
+commands.allow = ["view_devtools"]
+
+[[permission]]
+identifier = "deny-view-devtools"
+description = "Denies the view_devtools command without any pre-configured scope."
+commands.deny = ["view_devtools"]

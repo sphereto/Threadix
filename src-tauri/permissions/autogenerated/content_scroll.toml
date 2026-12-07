@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-content-scroll"
+description = "Enables the content_scroll command without any pre-configured scope."
+commands.allow = ["content_scroll"]
+
+[[permission]]
+identifier = "deny-content-scroll"
+description = "Denies the content_scroll command without any pre-configured scope."
+commands.deny = ["content_scroll"]

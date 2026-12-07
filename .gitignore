@@ -8,3 +8,4 @@ node_modules
 ThreadixData
 *.log
 .DS_Store
+src-tauri/target

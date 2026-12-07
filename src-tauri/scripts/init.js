@@ -1,0 +1,254 @@
+/* Threadix content bridge.
+ *
+ * Injected at document-start into every web page (tab or AI pane) and nothing
+ * else. It runs BEFORE page scripts. Rust prepends `window.__TX_CFG = {...}`.
+ *
+ * Pages can only reach three allow-listed commands (content_report,
+ * content_shortcut, content_scroll) and Rust re-validates everything, so this
+ * file is a convenience layer, never a trust boundary.
+ */
+(function () {
+  'use strict';
+  if (window.__tx) return;
+  var CFG = window.__TX_CFG || {};
+  try { delete window.__TX_CFG; } catch (e) { window.__TX_CFG = undefined; }
+
+  var state = { block: !!CFG.block, gpc: !!CFG.gpc, sync: !!CFG.sync };
+  var isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+
+  function ipc(cmd, args) {
+    try {
+      var i = window.__TAURI_INTERNALS__;
+      if (i && typeof i.invoke === 'function') { var p = i.invoke(cmd, args); if (p && p.catch) p.catch(function () {}); }
+    } catch (e) {}
+  }
+
+  /* ── 1. Privacy signals ─────────────────────────────────────────────── */
+  if (state.gpc) {
+    try {
+      Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: function () { return true; }, configurable: true });
+      Object.defineProperty(Navigator.prototype, 'doNotTrack', { get: function () { return '1'; }, configurable: true });
+    } catch (e) {}
+  }
+
+  /* ── 2. Tracker blocking (third-party analytics / ad hosts) ─────────── */
+  // Conservative: only hosts whose sole purpose is tracking or advertising.
+  var BLOCKED = (
+    'google-analytics.com,analytics.google.com,googletagmanager.com,googletagservices.com,googlesyndication.com,' +
+    'doubleclick.net,googleadservices.com,adservice.google.com,connect.facebook.net,hotjar.com,hotjar.io,' +
+    'mixpanel.com,mxpnl.com,segment.io,segment.com,amplitude.com,fullstory.com,mouseflow.com,crazyegg.com,' +
+    'clarity.ms,criteo.com,criteo.net,outbrain.com,taboola.com,scorecardresearch.com,quantserve.com,adnxs.com,' +
+    'rubiconproject.com,pubmatic.com,openx.net,casalemedia.com,33across.com,adsrvr.org,bluekai.com,krxd.net,' +
+    'demdex.net,everesttech.net,omtrdc.net,2o7.net,chartbeat.com,chartbeat.net,analytics.tiktok.com,' +
+    'static.ads-twitter.com,analytics.twitter.com,sc-static.net,ct.pinterest.com,px.ads.linkedin.com,' +
+    'snap.licdn.com,bat.bing.com,mc.yandex.ru,hs-analytics.net,js.hs-scripts.com,track.hubspot.com,' +
+    'heapanalytics.com,luckyorange.com,smartlook.com,inspectlet.com,statcounter.com,adform.net,smaato.net,' +
+    'moatads.com,adsafeprotected.com,ml314.com,tapad.com,exelator.com,agkn.com,rlcdn.com,bidswitch.net,' +
+    'media.net,yieldmo.com,sharethrough.com,teads.tv'
+  ).split(',');
+  var blockedSet = {};
+  BLOCKED.forEach(function (h) { blockedSet[h] = 1; });
+
+  function siteOf(host) { var p = host.split('.'); return p.length <= 2 ? host : p.slice(-2).join('.'); }
+  function hostBlocked(host) {
+    var h = host.toLowerCase();
+    while (h) {
+      if (blockedSet[h]) return true;
+      var i = h.indexOf('.');
+      if (i < 0) break;
+      h = h.slice(i + 1);
+    }
+    return false;
+  }
+  var pageSite = siteOf(location.hostname || '');
+  function isBlocked(u) {
+    if (!state.block || !u) return false;
+    try {
+      var url = new URL(String(u), location.href);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+      if (siteOf(url.hostname) === pageSite) return false; // never block first-party
+      return hostBlocked(url.hostname);
+    } catch (e) { return false; }
+  }
+
+  var blockedPending = 0;
+  function hit() { blockedPending++; scheduleReport(); }
+
+  // Patching built-ins can trip bot-detection (Cloudflare Turnstile guards the AI sites), so the
+  // patches are only installed when blocking is ON, never inside AI panes, and never on auth/challenge hosts.
+  var SKIP = /(^|\.)(accounts\.google\.com|challenges\.cloudflare\.com|login\.microsoftonline\.com|appleid\.apple\.com|login\.live\.com)$/;
+  var blockingInstalled = false;
+  function maybeInstallBlocking() {
+    if (blockingInstalled || !state.block || CFG.pane || SKIP.test(location.hostname || '')) return;
+    blockingInstalled = true;
+    try {
+      var _fetch = window.fetch;
+      if (_fetch) window.fetch = function (input) {
+        var u = typeof input === 'string' ? input : input && input.url;
+        if (isBlocked(u)) { hit(); return Promise.reject(new TypeError('Blocked by Threadix')); }
+        return _fetch.apply(this, arguments);
+      };
+      var _xo = XMLHttpRequest.prototype.open, _xs = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (m, u) { this.__txb = isBlocked(u); if (this.__txb) hit(); return _xo.apply(this, arguments); };
+      XMLHttpRequest.prototype.send = function () {
+        if (this.__txb) { var x = this; setTimeout(function () { try { x.dispatchEvent(new Event('error')); } catch (e) {} }, 0); return; }
+        return _xs.apply(this, arguments);
+      };
+      if (navigator.sendBeacon) {
+        var _sb = navigator.sendBeacon.bind(navigator);
+        navigator.sendBeacon = function (u) { if (isBlocked(u)) { hit(); return true; } return _sb.apply(null, arguments); };
+      }
+      // Dynamically injected <script>/<img>/<iframe> (how GA, GTM, FB Pixel, Hotjar … load).
+      [[window.HTMLScriptElement, 'src'], [window.HTMLImageElement, 'src'], [window.HTMLIFrameElement, 'src']].forEach(function (pair) {
+        var proto = pair[0] && pair[0].prototype; if (!proto) return;
+        var d = Object.getOwnPropertyDescriptor(proto, pair[1]); if (!d || !d.set) return;
+        Object.defineProperty(proto, pair[1], {
+          configurable: true, enumerable: d.enumerable, get: d.get,
+          set: function (v) {
+            if (isBlocked(v)) { hit(); var el = this; setTimeout(function () { try { el.dispatchEvent(new Event('error')); } catch (e) {} }, 0); return; }
+            d.set.call(this, v);
+          }
+        });
+      });
+      var _sa = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = function (n, v) {
+        if (n === 'src' && /^(SCRIPT|IMG|IFRAME)$/.test(this.tagName) && isBlocked(v)) { hit(); return; }
+        return _sa.apply(this, arguments);
+      };
+    } catch (e) {}
+  }
+  maybeInstallBlocking();
+
+  /* ── 3. Page state → UI (title, favicon, history, blocked count) ───── */
+  var lastSent = '', timer = 0;
+  function collect() {
+    var fav = '';
+    try {
+      var links = document.querySelectorAll('link[rel~="icon" i]');
+      for (var i = 0; i < links.length; i++) { if (links[i].href) { fav = links[i].href; break; } }
+    } catch (e) {}
+    var nav = window.navigation;
+    return {
+      title: document.title || '',
+      favicon: fav,
+      canBack: nav && typeof nav.canGoBack === 'boolean' ? nav.canGoBack : history.length > 1,
+      canFwd: nav && typeof nav.canGoForward === 'boolean' ? nav.canGoForward : false
+    };
+  }
+  function report() {
+    timer = 0;
+    var r = collect();
+    var key = JSON.stringify(r);
+    var blocked = blockedPending; blockedPending = 0;
+    if (key === lastSent && !blocked) return;
+    lastSent = key;
+    r.blocked = blocked;
+    ipc('content_report', { report: r });
+  }
+  function scheduleReport() { if (!timer) timer = setTimeout(report, 250); }
+  ['DOMContentLoaded', 'load', 'pageshow', 'popstate', 'hashchange'].forEach(function (ev) { window.addEventListener(ev, scheduleReport, true); });
+  try { if (window.navigation) window.navigation.addEventListener('currententrychange', scheduleReport); } catch (e) {}
+  document.addEventListener('DOMContentLoaded', function () {
+    try {
+      new MutationObserver(scheduleReport).observe(document.head || document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href', 'rel'] });
+    } catch (e) {}
+  });
+
+  /* ── 4. Keyboard shortcuts while the page has focus ─────────────────── */
+  window.addEventListener('keydown', function (e) {
+    if (!e.isTrusted) return;
+    var mod = isMac ? e.metaKey : e.ctrlKey;
+    var k = (e.key || '').toLowerCase();
+    var name = null;
+    if (mod && !e.altKey) {
+      if (!e.shiftKey) {
+        if (k === 't') name = 'tab.new';
+        else if (k === 'w') name = 'tab.close';
+        else if (k === 'l') name = 'omnibox.focus';
+        else if (k === 'r') name = 'nav.reload';
+        else if (k === 'd') name = 'bookmark.toggle';
+        else if (k === ',') name = 'page.settings';
+        else if (k === 'j') name = 'page.downloads';
+        else if (k === 'tab' || k === 'pagedown') name = 'tab.next';
+        else if (k === 'pageup') name = 'tab.prev';
+        else if (/^[1-9]$/.test(k)) name = 'tab.select.' + k;
+      } else {
+        if (k === 't') name = 'tab.reopen';
+        else if (k === 'tab') name = 'tab.prev';
+        else if (k === 'a') name = 'ws.open';
+      }
+    } else if (e.altKey && !mod && !e.shiftKey) {
+      if (e.key === 'ArrowLeft') name = 'nav.back';
+      else if (e.key === 'ArrowRight') name = 'nav.forward';
+    } else if (!mod && !e.altKey && !e.shiftKey) {
+      if (e.key === 'F5') name = 'nav.reload';
+      else if (e.key === 'F6') name = 'omnibox.focus';
+    }
+    if (name) { e.preventDefault(); e.stopPropagation(); ipc('content_shortcut', { name: name }); }
+  }, true);
+
+  /* ── 4b. Links that should open a new tab (target=_blank, Ctrl/Shift/middle-click) ─────────────
+     Done here so behaviour is identical on every engine (WebKitGTK never reports anchor-initiated
+     new windows). Runs in the bubble phase so a page's own handler can still preventDefault. */
+  function onLinkClick(e) {
+    if (!e.isTrusted || e.defaultPrevented) return;
+    var aux = e.type === 'auxclick';
+    if (aux ? e.button !== 1 : e.button !== 0) return;
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || a.hasAttribute('download')) return;
+    var t = (a.getAttribute('target') || '').toLowerCase();
+    var mod = e.ctrlKey || e.metaKey || e.shiftKey;
+    if (!(aux || mod || t === '_blank' || t === '_new')) return;
+    var href = a.href;
+    if (typeof href !== 'string' || !/^https?:/i.test(href)) return;
+    e.preventDefault();
+    ipc('content_shortcut', { name: 'link.open', url: href, background: aux || ((e.ctrlKey || e.metaKey) && !e.shiftKey) });
+  }
+  document.addEventListener('click', onLinkClick, false);
+  document.addEventListener('auxclick', onLinkClick, false);
+
+  /* ── 5. Synchronised scrolling between AI panes ─────────────────────── */
+  var applying = false, scrollTimer = 0, lastScroller = null;
+  document.addEventListener('scroll', function (ev) {
+    if (!state.sync || applying) return;
+    var el = ev.target === document ? document.scrollingElement : ev.target;
+    if (!el || el.nodeType !== 1) return;
+    var max = el.scrollHeight - el.clientHeight;
+    if (max < 200) return; // ignore tiny scrollers (code blocks, textareas…)
+    lastScroller = el;
+    if (scrollTimer) return;
+    scrollTimer = requestAnimationFrame(function () {
+      scrollTimer = 0;
+      var m = el.scrollHeight - el.clientHeight;
+      if (m > 0) ipc('content_scroll', { ratio: Math.max(0, Math.min(1, el.scrollTop / m)) });
+    });
+  }, true);
+  function findScroller() {
+    if (lastScroller && document.contains(lastScroller)) return lastScroller;
+    var best = null, bestScore = 0;
+    var nodes = document.querySelectorAll('main, section, article, div');
+    for (var i = 0; i < nodes.length && i < 4000; i++) {
+      var n = nodes[i], span = n.scrollHeight - n.clientHeight;
+      if (span < 200 || n.clientHeight < 200) continue;
+      var oy = getComputedStyle(n).overflowY;
+      if (oy !== 'auto' && oy !== 'scroll') continue;
+      var score = n.clientHeight * n.clientWidth;
+      if (score > bestScore) { best = n; bestScore = score; }
+    }
+    var root = document.scrollingElement;
+    if (!best && root && root.scrollHeight - root.clientHeight > 50) best = root;
+    lastScroller = best;
+    return best;
+  }
+
+  /* ── API used by Rust via webview.eval() ────────────────────────────── */
+  window.__tx = Object.freeze({
+    config: function (c) { if (!c) return; if ('block' in c) { state.block = !!c.block; maybeInstallBlocking(); } if ('gpc' in c) state.gpc = !!c.gpc; if ('sync' in c) state.sync = !!c.sync; },
+    scrollTo: function (ratio) {
+      var el = findScroller(); if (!el) return;
+      var max = el.scrollHeight - el.clientHeight; if (max <= 0) return;
+      applying = true; el.scrollTop = ratio * max;
+      setTimeout(function () { applying = false; }, 140);
+    }
+  });
+})();

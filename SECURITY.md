@@ -13,22 +13,18 @@ acknowledgement within a few days.
 
 Security fixes are applied to the latest release.
 
-## What Threadix does and does not protect
+## What Threadix does and does not protect (milestone M1)
 
-Threadix keeps your logins encrypted at rest (XChaCha20-Poly1305). The key is protected by a
-6-digit PIN or a passphrase through Argon2id.
+This build is the browser merged into the security-core project, **before** the lock is wired in:
 
-- A **6-digit PIN** has only a million possibilities. Someone who copies the whole drive can try
-  them offline, and the app's lockout does not slow that down. Use a **passphrase of 12 or more
-  characters** if that matters to you.
-- Shared tabs keep a browsing history, stored encrypted in `history.bin` with the same key as your logins.
-  Isolated tabs record nothing. You can turn recording off or clear it in Settings and History.
-- Shared tabs share one browser profile, so a site in one shared tab can see what another shared tab did
-  on that same site. Use an isolated tab when you need a hard boundary.
-- Threadix locks itself after 30 minutes without keyboard or mouse use by default (Settings). Locking
-  closes every session and wipes their working data from the computer.
-- While unlocked, session data is on the computer's disk. Threadix deletes it on lock and exit,
-  but a crash or power loss can leave it behind until the next launch.
-- Pages you open run in Microsoft Edge WebView2. Threadix does not sandbox them beyond what
-  WebView2 provides.
+- **There is no lock screen and no encryption yet.** Cookies, logins, local storage, history, bookmarks and
+  the downloads list are stored as ordinary files. In portable mode they sit unencrypted in `ThreadixData/`
+  beside the exe. Do not use this build for anything sensitive on a drive you could lose.
+- Web pages can call three narrow backend commands (`content_report`, `content_shortcut`, `content_scroll`).
+  They are validated and rate-limited, but any page can call them. A per-page secret is planned.
+- Pages run in Microsoft Edge WebView2. Threadix does not sandbox them beyond what WebView2 provides.
 - Release builds are not code-signed yet, so Windows SmartScreen may warn on first run.
+
+The security core in `crates/` (PIN or passphrase with Argon2id, XChaCha20-Poly1305 encrypted storage,
+lockout, auto-lock) is written and tested but not wired into this build yet. See `docs/MERGE.md`
+for when each part arrives.

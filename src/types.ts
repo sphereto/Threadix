@@ -1,0 +1,135 @@
+export type Theme = "oled" | "dim" | "light";
+export type Density = "comfortable" | "compact";
+export type EngineId = "duckduckgo" | "brave" | "google" | "bing";
+
+export interface Settings {
+  theme: Theme;
+  accent: string;
+  density: Density;
+  blockTrackers: boolean;
+  clearOnExit: boolean;
+  sendDnt: boolean;
+  paneCount: 2 | 3 | 4;
+  syncScroll: boolean;
+  searchEngine: EngineId;
+  startup: "restore" | "newtab";
+  userName: string;
+  weather: { city: string; lat: number; lon: number; unit: "c" | "f" } | null;
+  tiles: { mail: string; calendar: string; docs: string; repos: string };
+  downloadDir: string | null;
+}
+
+export const ACCENTS = ["#a9b4ff", "#d4a27f", "#7fd1b0", "#e6a1c0", "#e0cf8a"] as const;
+
+export const DEFAULT_SETTINGS: Settings = {
+  theme: "oled",
+  accent: ACCENTS[0],
+  density: "comfortable",
+  blockTrackers: true,
+  clearOnExit: false,
+  sendDnt: true,
+  paneCount: 3,
+  syncScroll: false,
+  searchEngine: "duckduckgo",
+  startup: "restore",
+  userName: "",
+  weather: null,
+  tiles: {
+    mail: "https://mail.google.com",
+    calendar: "https://calendar.google.com",
+    docs: "https://docs.google.com",
+    repos: "https://github.com/pulls",
+  },
+  downloadDir: null,
+};
+
+export type TabKind = "newtab" | "web" | "settings" | "downloads" | "workstation";
+
+export interface Pane {
+  id: string;
+  provider: string;
+  url: string;
+  title?: string;
+  /** relative width weight (flex-grow) */
+  w: number;
+}
+
+export interface WorkstationState {
+  panes: Pane[];
+  draft: string;
+  /** pane ids excluded from the broadcast */
+  off: string[];
+}
+
+export interface Tab {
+  id: string;
+  kind: TabKind;
+  url: string;
+  title: string;
+  favicon?: string;
+  loading: boolean;
+  canBack: boolean;
+  canFwd: boolean;
+  /** last URL a page actually finished loading — restored when a navigation turns into a download */
+  settledUrl?: string;
+  ws?: WorkstationState;
+  /** settings page: section to scroll to */
+  section?: string;
+}
+
+export interface ClosedTab {
+  kind: TabKind;
+  url: string;
+  title: string;
+  ws?: WorkstationState;
+}
+
+export interface Bookmark {
+  id: string;
+  title: string;
+  url: string;
+  /** brand colour used when no favicon has loaded */
+  color?: string;
+}
+
+export interface HistoryEntry {
+  url: string;
+  title: string;
+  ts: number;
+  visits: number;
+}
+
+export interface Notice {
+  id: string;
+  title: string;
+  ts: number;
+  kind: "download" | "info" | "error";
+  /** optional URL / internal link opened on click */
+  href?: string;
+}
+
+export interface Shortcut {
+  id: string;
+  title: string;
+  url: string;
+}
+
+export interface Download {
+  id: string;
+  name: string;
+  path: string;
+  url: string;
+  host: string;
+  state: "progress" | "done" | "failed";
+  bytes: number;
+  total: number | null;
+  speed: number;
+  started: number;
+  finished: number | null;
+  error: string | null;
+}
+
+export interface DayUsage {
+  online: number; // seconds the window was focused
+  trackers: number;
+}

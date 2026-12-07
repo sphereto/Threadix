@@ -1,5 +1,8 @@
 # Architecture
 
+> **Status:** this page was written for the earlier shell. The app is being merged with a newer browser build (see [`MERGE.md`](MERGE.md)); the security-core parts (`crates/storage`, `crates/security`) still apply as written, the shell parts are being revised.
+
+
 ```
 crates/storage    paths, atomic writes, settings, ids          (no crypto, no UI)
 crates/security   secret rules, Argon2id, key wrap, lockout, vault   (no UI)

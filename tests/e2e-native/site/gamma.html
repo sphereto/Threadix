@@ -1,0 +1,6 @@
+<!doctype html><html><head><meta charset=utf-8><title>Gamma Page</title>
+<link rel="icon" href="/fav.png"></head>
+<body style="margin:0;background:#1d2f3b;color:#fff;font:28px system-ui;padding:40px">
+<h1>Gamma</h1><p>Real native webview content.</p><textarea id="t" style="width:90%;height:90px;font:22px system-ui;margin-top:20px" placeholder="prompt box"></textarea>
+<pre id="log" style="font:24px monospace;color:#9fffb0">waiting</pre>
+<script>document.getElementById('t').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();log.textContent='RECEIVED: '+e.target.value}});</script></body></html>

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-content-shortcut"
+description = "Enables the content_shortcut command without any pre-configured scope."
+commands.allow = ["content_shortcut"]
+
+[[permission]]
+identifier = "deny-content-shortcut"
+description = "Denies the content_shortcut command without any pre-configured scope."
+commands.deny = ["content_shortcut"]

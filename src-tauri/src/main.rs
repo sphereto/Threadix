@@ -1,6 +1,6 @@
-// Threadix: thin entry point. Everything lives in the library so it can be tested.
+// Prevents an extra console window on Windows in release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    threadix_lib::run();
+    threadix_lib::run()
 }

@@ -7,22 +7,22 @@ welcome as discussion, but are not merged until Windows is solid.
 
 ## Getting set up
 
-You need Rust (stable, 1.89 or newer), Node.js 22, and the Microsoft Edge WebView2 Runtime
+You need Rust (stable, 1.94 or newer), Node.js 22, and the Microsoft Edge WebView2 Runtime
 (already on up-to-date Windows 10/11).
 
 1. Fork the repository and clone your fork.
 2. Install dependencies: `npm ci`
-3. Run the tests to confirm everything works: `npm test` and `cargo test --workspace`
-4. Start the app in development: `npm run tauri -- dev`
+3. Run the checks to confirm everything works: `npm run typecheck` and `cargo test --workspace`
+4. Start the app in development: `npm run app`
 
 ## Where things go
 
-- `crates/storage`: file layout, atomic writes, settings. No encryption, no UI.
-- `crates/security`: PIN/passphrase, key wrapping, lockout, encrypted vault. No UI.
-- `src-tauri`: the Tauri shell. Commands stay thin; logic goes in services or the crates.
-- `src`: the interface (Preact). Pure logic lives in plain `.ts` files with tests.
+- `src/`: the interface (React).
+- `src-tauri/`: the desktop shell. A new command goes in `build.rs`, `lib.rs` **and** `capabilities/ui.json`
+  (see `docs/UI-CONTRACT.md`); `node scripts/check-contract.mjs` tells you if one is missing.
+- `crates/storage`, `crates/security`: the security core. No UI or Tauri types; keep logic here with tests.
 
-New logic should land in a crate or a pure function first, with a test. See `docs/ARCHITECTURE.md`.
+Read `docs/MERGE.md` first: the app is mid-merge and that page says what is where.
 
 ## Making a change
 
@@ -59,4 +59,5 @@ Formatting and linting are enforced in CI. Before pushing, run:
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 npm run typecheck
+node scripts/check-contract.mjs
 ```
