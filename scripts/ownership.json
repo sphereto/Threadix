@@ -1,0 +1,37 @@
+{
+  "shared": [
+    "HANDOFF.md",
+    "src-tauri/src/lib.rs",
+    "src-tauri/build.rs",
+    "src-tauri/capabilities/ui.json",
+    "src/lib/mock.ts",
+    "src/pages/settings/index.ts",
+    "src/types.ts",
+    "src/App.tsx",
+    "docs/plan/CONTRACT.md"
+  ],
+  "T02": [
+    "src-tauri/src/security.rs",
+    "src-tauri/src/security/**",
+    "src/features/lock/**",
+    "src/pages/settings/Security.tsx",
+    "src-tauri/Cargo.toml",
+    "Cargo.lock"
+  ],
+  "T03": [
+    "src/components/{TitleBar,Toolbar,Content,NativeSlot,Omnibox,Controls}.tsx",
+    "src/pages/Workstation.tsx",
+    "src/state/**",
+    "src/styles/**",
+    "src/lib/providers.ts",
+    "src/features/panes/**",
+    "src/main.tsx",
+    "src/lib/url.ts"
+  ],
+  "T04": [
+    "tests/**",
+    ".github/workflows/ci.yml",
+    "src-tauri/src/**_tests.rs",
+    "src-tauri/src/{store,util,downloads,views}.rs"
+  ]
+}

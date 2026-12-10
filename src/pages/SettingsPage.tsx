@@ -7,16 +7,18 @@ import { patchSettings, useSettings } from "../state/settings";
 import { useApp } from "../state/store";
 import type { EngineId, Settings } from "../types";
 import { defaultUnit, geocode } from "./Weather";
+import { EXTRA_SECTIONS } from "./settings";
 
-const SECTIONS = [
+const SECTIONS: readonly (readonly [string, string])[] = [
   ["general", "General"],
   ["appearance", "Appearance"],
   ["privacy", "Privacy and security"],
   ["ai", "AI panes"],
   ["shortcuts", "Shortcuts"],
   ["downloads", "Downloads"],
+  ...EXTRA_SECTIONS.map((x) => [x.id, x.label] as const),
   ["about", "About"],
-] as const;
+];
 
 export function SettingsPage({ section }: { section?: string }) {
   const s = useSettings();
@@ -183,6 +185,15 @@ export function SettingsPage({ section }: { section?: string }) {
             </Row>
           </div>
         </section>
+
+        {EXTRA_SECTIONS.map(({ id, label, Component }) => (
+          <section id={`sec-${id}`} key={id}>
+            <div className="sec2">{label}</div>
+            <div className="card">
+              <Component />
+            </div>
+          </section>
+        ))}
 
         <section id="sec-about">
           <div className="sec2">About</div>

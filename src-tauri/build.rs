@@ -18,6 +18,7 @@ const COMMANDS: &[&str] = &[
     // app / window
     "app_ready", "app_info", "app_stats", "win_minimize", "win_toggle_maximize", "win_close",
     "win_is_maximized", "open_external", "app_quit",
+    // ---- threads add new UI command groups here ----
     // callable by web content (see capabilities/content.json)
     "content_report", "content_shortcut", "content_scroll",
 ];

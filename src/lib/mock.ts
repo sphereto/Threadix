@@ -69,3 +69,50 @@ if (demo) {
     return realFetch(input, init);
   };
 }
+
+// ---- Planned commands (docs/plan/CONTRACT.md). Each thread keeps its own block. Workspace: ws-local.ts.
+
+// security (T2). Mock secret rules: any 6+ characters.
+const sec = { secret: "", unlocked: true, failedAttempts: 0 };
+const status = () => ({
+  configured: !!sec.secret,
+  unlocked: sec.unlocked,
+  kind: sec.secret ? (/^\d{6}$/.test(sec.secret) ? "pin" : "passphrase") : null,
+  failedAttempts: sec.failedAttempts,
+  retryAfterSecs: null,
+});
+H.security_status = status;
+H.security_setup = ({ secret }: any) => {
+  if (String(secret).length < 6) throw "Too short";
+  Object.assign(sec, { secret, unlocked: true });
+  return status();
+};
+H.security_unlock = ({ secret }: any) => {
+  if (secret !== sec.secret) {
+    sec.failedAttempts++;
+    throw "Wrong PIN or passphrase";
+  }
+  Object.assign(sec, { unlocked: true, failedAttempts: 0 });
+  return status();
+};
+H.security_lock = () => {
+  sec.unlocked = false;
+  mockEmit("security://locked", { reason: "user" });
+};
+H.security_change_secret = ({ old, new: next }: any) => {
+  if (old !== sec.secret) throw "Wrong PIN or passphrase";
+  sec.secret = next;
+};
+
+// resilience (T7)
+H.diag_report = () => "Threadix preview: no diagnostics in a browser.";
+
+// hardening (T8)
+H.permission_respond = () => undefined;
+H.site_settings_get = () => [];
+H.site_settings_set = () => undefined;
+H.site_settings_reset = () => undefined;
+
+// site data (T10)
+H.site_data_list = () => [];
+H.site_data_clear = () => undefined;

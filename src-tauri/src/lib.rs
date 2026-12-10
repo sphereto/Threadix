@@ -139,6 +139,7 @@ pub fn run() {
             app::win_is_maximized,
             app::open_external,
             app::app_quit,
+            // ---- threads add new commands here ----
             content::content_report,
             content::content_shortcut,
             content::content_scroll,
