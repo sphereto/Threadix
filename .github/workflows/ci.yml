@@ -61,7 +61,7 @@ jobs:
         run: python tests/run_ui.py
         env:
           THREADIX_SHOTS: ${{ runner.temp }}/shots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: ui-screenshots
