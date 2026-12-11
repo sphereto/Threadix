@@ -3,6 +3,8 @@ mod content;
 mod downloads;
 mod overlay;
 mod portable;
+// T02 (lock): `pub` so T5/T7 can call `security::lock` and `Security::with_key`.
+pub mod security;
 mod store;
 mod util;
 mod views;
@@ -23,6 +25,7 @@ const BG: Color = Color(8, 8, 10, 255);
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     let store = store::Store::init(&handle)?;
+    app.manage(security::Security::open(&store.dir)); // T02: starts locked
     app.manage(downloads::Downloads::load(&store));
     app.manage(store);
     app.manage(overlay::OverlayState::default());
@@ -103,7 +106,8 @@ pub fn run() {
     builder
         .setup(setup)
         .on_window_event(on_window_event)
-        .invoke_handler(tauri::generate_handler![
+        // T02: `security::gate` makes every command fail with "locked" while the app is locked.
+        .invoke_handler(security::gate(tauri::generate_handler![
             views::view_create,
             views::view_layout,
             views::view_navigate,
@@ -139,10 +143,16 @@ pub fn run() {
             app::win_is_maximized,
             app::open_external,
             app::app_quit,
+            // ---- threads add new commands here ----
+            security::security_status,
+            security::security_setup,
+            security::security_unlock,
+            security::security_lock,
+            security::security_change_secret,
             content::content_report,
             content::content_shortcut,
             content::content_scroll,
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("error while building Threadix")
         .run(move |app, event| {

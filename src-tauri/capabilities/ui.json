@@ -17,6 +17,8 @@
     "allow-settings-get", "allow-settings-patch", "allow-kv-get", "allow-kv-set",
     "allow-app-ready", "allow-app-info", "allow-app-stats", "allow-win-minimize",
     "allow-win-toggle-maximize", "allow-win-close", "allow-win-is-maximized",
-    "allow-open-external", "allow-app-quit"
+    "allow-open-external", "allow-app-quit",
+    "allow-security-status", "allow-security-setup", "allow-security-unlock", "allow-security-lock",
+    "allow-security-change-secret"
   ]
 }

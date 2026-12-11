@@ -6,6 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit as tauriEmit } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { localWorkspace } from "./ws-local";
 
 export const IS_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 export const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -23,7 +24,12 @@ export function mockHandlers(): Record<string, (args: any) => unknown> {
 }
 const mockImpl: Record<string, (args: any) => unknown> = {};
 
+/** Commands answered in the interface until their Rust version exists (see ws-local.ts). */
+let local: ReturnType<typeof localWorkspace> | undefined;
+
 export async function call<T = void>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  local ??= localWorkspace((c, a) => call(c, a));
+  if (Object.prototype.hasOwnProperty.call(local, cmd)) return (await local[cmd](args)) as T;
   if (IS_TAURI) return invoke<T>(cmd, args);
   (window as unknown as { __txCalls?: unknown[] }).__txCalls?.push({ cmd, args });
   const fn = mockImpl[cmd];

@@ -29,11 +29,15 @@ import { hydrateSettings, useSettings } from "./state/settings";
 import { startPersistence, useApp, type Persisted } from "./state/store";
 import { retryDownload } from "./state/commands";
 import { providerForUrl } from "./lib/providers";
+import { untilUnlocked, whenUnlocked } from "./features/lock";
 
 async function boot() {
   const surface = surfaceName();
   if (!IS_TAURI) await import("./lib/mock");
   document.documentElement.classList.toggle("overlay", surface === "overlay");
+  // Reading settings or saved state fails while locked, so wait for the lock first.
+  if (surface === "overlay") await untilUnlocked();
+  else await whenUnlocked();
   await Promise.all([hydrateSettings(), hydrateDownloads()]);
   const root = createRoot(document.getElementById("root")!);
 

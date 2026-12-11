@@ -4,7 +4,7 @@
 //   3. src/**/*.ts(x)                the commands the interface calls
 //   4. src-tauri/capabilities/*.json who is allowed to call what
 // And one rule that must never break: web pages may call only the three `content_*` commands.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const read = (f) => readFileSync(f, "utf8");
@@ -19,13 +19,18 @@ const registered = names(/\b\w+::([a-z_]+),/g, handlerBlock);
 const uiSource = walk("src").filter((f) => /\.(ts|tsx)$/.test(f)).map(read).join("\n");
 const called = names(/\bcall\b[^("'\n]*\(\s*["']([a-z_]+)["']/g, uiSource);
 
+// Commands the interface answers itself until a thread adds the Rust version.
+const localFile = "src/lib/ws-local.ts";
+const local = existsSync(localFile) ? names(/^\s{4}([a-z_]+): command\(/gm, read(localFile)) : new Set();
+
 const content = JSON.parse(read("src-tauri/capabilities/content.json")).permissions;
 const ui = JSON.parse(read("src-tauri/capabilities/ui.json")).permissions.filter((p) => p.startsWith("allow-"));
 
 const problems = [];
 for (const c of manifest) if (!registered.has(c)) problems.push(`"${c}" is in build.rs but not registered in lib.rs`);
 for (const c of registered) if (!manifest.has(c)) problems.push(`"${c}" is registered in lib.rs but missing from build.rs (it would have no permission)`);
-for (const c of called) if (!registered.has(c)) problems.push(`the interface calls "${c}", which no backend command provides`);
+for (const c of local) if (registered.has(c)) problems.push(`"${c}" has a Rust command now: remove it from ${localFile}`);
+for (const c of called) if (!registered.has(c) && !local.has(c)) problems.push(`the interface calls "${c}", which no backend command provides`);
 
 // Pages from the internet: exactly the content_* commands, nothing else.
 const allowedForPages = new Set(["allow-content-report", "allow-content-shortcut", "allow-content-scroll"]);

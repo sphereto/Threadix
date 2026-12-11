@@ -275,3 +275,7 @@ pub async fn ui_focus(app: AppHandle) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "views_tests.rs"]
+mod views_tests;

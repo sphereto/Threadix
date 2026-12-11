@@ -1,0 +1,47 @@
+[package]
+name = "threadix"
+description = "Portable, locked, multi-session AI workspace (Windows)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[lib]
+name = "threadix_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+threadix-storage = { path = "../crates/storage" }
+threadix-security = { path = "../crates/security" }
+# "unstable" enables window.add_child (several webviews in one window).
+tauri = { version = "2", features = ["unstable"] }
+tauri-plugin-dialog = "2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["time", "sync"] }
+webbrowser = "1"
+memory-stats = "1"
+log = { version = "0.4", features = ["std"] }
+
+# Windows only: direct access to WebView2 for suspend / low-memory control (see src/platform.rs).
+# Versions match the ones Tauri already uses, so nothing extra is built.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Embeds the built UI into the binary. Release builds must enable this (the Tauri CLI does).
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints]
+workspace = true

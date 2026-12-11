@@ -1,0 +1,2 @@
+# Test tooling only (CI and local runs); nothing here ships in the app.
+playwright==1.63.0

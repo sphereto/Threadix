@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { IS_TAURI, call } from "./lib/tauri";
+import { LockGate } from "./features/lock";
 import { Content } from "./components/Content";
 import { Toolbar } from "./components/Toolbar";
 import { TitleBar } from "./components/TitleBar";
@@ -8,7 +9,16 @@ import { matchShortcut, runCommand } from "./state/commands";
 import { closeOverlay } from "./state/overlay";
 import { useApp } from "./state/store";
 
+/** T02: the lock wraps the whole app. */
 export default function App() {
+  return (
+    <LockGate>
+      <Browser />
+    </LockGate>
+  );
+}
+
+function Browser() {
   const scrim = useApp((s) => s.blockers.includes("omnibox"));
   const mock = useApp((s) => s.mockOverlay);
 
