@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { LockButton } from "../features/lock";
 import { SessionChips } from "../features/panes/SessionChips";
-import { Toast } from "../features/panes/Toast";
+import { Toast } from "../features/panes/ToastView";
 import { useApp } from "../state/store";
 import { useDownloads, activeDownloads } from "../state/downloads";
 import { openOverlay, useOverlay } from "../state/overlay";

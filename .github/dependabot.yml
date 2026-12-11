@@ -22,6 +22,11 @@ updates:
       # so minor and major bumps are done by hand. Patch updates are fine on their own.
       - dependency-name: "@tauri-apps/*"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # a new Vite major needs a matching @vitejs/plugin-react; upgrade the two together by hand
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitejs/plugin-react"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -15,7 +15,7 @@
 
 ## Gates before delivery
 `cargo fmt --check`, `cargo clippy` with warnings denied, `cargo test`, `npm run typecheck`, `npm run build`,
-`node scripts/check-contract.mjs`. Say which ones you ran. If you could not run one, say so.
+`node scripts/check-contract.mjs`, `node scripts/check-filenames.mjs`. Say which ones you ran. If you could not run one, say so.
 Windows-only code is marked `// WINDOWS-ONLY`; CI is its first compile.
 
 ## Delivery
@@ -27,6 +27,7 @@ List any deleted files there too.
 The thread file's acceptance list passes, gates pass, and the HANDOFF says plainly what has never run on Windows.
 
 ## Lessons learned
+- Windows ignores letter case: never have `Toast.tsx` beside `toast.ts`. `node scripts/check-filenames.mjs` checks it.
 - JavaScript passes multi-word Tauri arguments in camelCase for Rust snake_case parameters.
 - Never call a webview getter inside that webview's own callback (deadlock risk); never read cookies on the main thread.
 - Creating a webview from a sync command deadlocks on Windows: keep `view_create` async.
