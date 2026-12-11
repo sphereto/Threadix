@@ -1,51 +1,14 @@
 import { useRef } from "react";
-import { hostOf } from "../lib/url";
-import { providerForUrl } from "../lib/providers";
+import { LockButton } from "../features/lock";
+import { SessionChips } from "../features/panes/SessionChips";
+import { Toast } from "../features/panes/Toast";
 import { useApp } from "../state/store";
 import { useDownloads, activeDownloads } from "../state/downloads";
 import { openOverlay, useOverlay } from "../state/overlay";
-import { Favicon } from "./Favicon";
 import { Icon } from "./Icon";
 import { Omnibox } from "./Omnibox";
-import type { Bookmark } from "../types";
-
-function Chip({ b }: { b: Bookmark }) {
-  const tab = useApp((s) => s.tabs.find((t) => t.id === s.activeId) ?? s.tabs[0]);
-  const ref = useRef<HTMLButtonElement>(null);
-  const on = tab.kind === "web" && hostOf(tab.url) === hostOf(b.url);
-
-  const click = (e: React.MouseEvent) => {
-    const s = useApp.getState();
-    const p = providerForUrl(b.url);
-    // inside the AI workstation a provider chip adds that assistant as a pane
-    if (tab.kind === "workstation" && p) {
-      const has = tab.ws?.panes.some((x) => x.provider === p.id);
-      if (!has) s.addPane(tab.id, p.id);
-      return;
-    }
-    s.openUrl(b.url, { newTab: e.ctrlKey || e.metaKey || e.shiftKey });
-  };
-
-  return (
-    <button
-      ref={ref}
-      className={`chip${on ? " on" : ""}`}
-      title={b.title}
-      onClick={click}
-      onAuxClick={(e) => e.button === 1 && useApp.getState().openUrl(b.url, { newTab: true, background: true })}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        void openOverlay("bookmark", ref.current!, { rows: 3, seps: 0, data: { id: b.id, url: b.url, title: b.title } });
-      }}
-    >
-      <Favicon accent={on && !tab.favicon} src={on ? tab.favicon : undefined} />
-      <span>{b.title}</span>
-    </button>
-  );
-}
 
 export function Toolbar() {
-  const bookmarks = useApp((s) => s.bookmarks);
   const loading = useApp((s) => (s.tabs.find((t) => t.id === s.activeId) ?? s.tabs[0]).loading);
   const downloads = useDownloads((s) => s.items);
   const open = useOverlay((s) => s.open);
@@ -55,10 +18,8 @@ export function Toolbar() {
 
   return (
     <nav className="nav" aria-label="Browser toolbar">
-      {bookmarks.map((b) => (
-        <Chip key={b.id} b={b} />
-      ))}
       <Omnibox />
+      <SessionChips />
       <button
         ref={dlRef}
         className={`ib dl-btn${busy ? " busy" : ""}`}
@@ -71,6 +32,7 @@ export function Toolbar() {
         <Icon name="download" />
         {busy && <span className="dot" />}
       </button>
+      <LockButton />
       <button
         ref={menuRef}
         className="ib"
@@ -82,6 +44,7 @@ export function Toolbar() {
       >
         <Icon name="dots" />
       </button>
+      <Toast />
       {loading && (
         <div className="load" aria-hidden="true">
           <i />

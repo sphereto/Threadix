@@ -1,6 +1,6 @@
 # Threadix: plan for multi-thread development
 
-**Status: approved. Phase 0 is done; T4 and T2 are merged; T3 is in progress. Each thread has one task.**
+**Status: approved. Phase 0 is done; Phase A (T2, T3, T4) is merged; T5 is next. Each thread has one task.**
 
 ## 1. How this works
 

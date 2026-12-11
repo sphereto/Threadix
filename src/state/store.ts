@@ -1,19 +1,22 @@
 import { create } from "zustand";
 import { call } from "../lib/tauri";
 import { dayKey, uid } from "../lib/format";
-import { INTERNAL, hostOf, isWebUrl, resolveInput, titleFromUrl, internalUrlFor } from "../lib/url";
-import { PROVIDERS, providerById, providerForUrl } from "../lib/providers";
+import { INTERNAL, hostOf, isWebUrl, resolveInput, titleFromUrl } from "../lib/url";
+import { providerForUrl } from "../lib/providers";
+import type { Workspace } from "../lib/ws-types";
+import { activeIdOf, defaultTitleFor, isBlankNewTab, mergeTabs, moveItem, wsUrlFor } from "../features/panes/model";
 import { getSettings } from "./settings";
-import { closeViews, hasView, navigateView, tabLabel, paneLabel } from "./native";
-import type {
-  Bookmark, ClosedTab, DayUsage, HistoryEntry, Notice, Pane, Shortcut, Tab, TabKind, WorkstationState,
-} from "../types";
+import { hasView, navigateView, tabLabel } from "./native";
+import * as sessions from "./sessions";
+import { runWs, tryWs } from "./wsrun";
+import type { Bookmark, ClosedTab, DayUsage, HistoryEntry, Notice, Shortcut, Tab, TabKind } from "../types";
 
 const MAX_HISTORY = 3000;
 const MAX_NOTICES = 30;
 const MAX_CLOSED = 20;
 
 export interface Persisted {
+  /** Mirror of the workspace's tabs, kept so T6 can import them once from kv `app` (CONTRACT.md, Migration). */
   tabs: Tab[];
   activeId: string;
   closed: ClosedTab[];
@@ -22,6 +25,8 @@ export interface Persisted {
   notices: Notice[];
   usage: Record<string, DayUsage>;
   shortcuts: Shortcut[];
+  /** the M1 tabs and workstation providers were already brought into the workspace */
+  legacyImported?: boolean;
 }
 
 export const DEFAULT_BOOKMARKS: Bookmark[] = [
@@ -37,38 +42,28 @@ export const DEFAULT_SHORTCUTS: Shortcut[] = [
   { id: "s-maps", title: "Maps", url: "https://www.openstreetmap.org" },
 ];
 
-export function makeTab(kind: TabKind = "newtab", url = "", title?: string): Tab {
-  return {
-    id: uid(6),
-    kind,
-    url,
-    title: title ?? defaultTitle(kind, url),
-    loading: false,
-    canBack: false,
-    canFwd: false,
-  };
+const EMPTY_WS: Workspace = { tabs: [], activeTab: null, isolated: [], panes: [], weights: {} };
+
+/** Shown only for the instant before the workspace has been read. */
+function placeholderTab(): Tab {
+  return { id: "boot", kind: "newtab", url: "", title: "New Tab", loading: false, canBack: false, canFwd: false };
 }
 
-function defaultTitle(kind: TabKind, url: string): string {
-  switch (kind) {
-    case "newtab": return "New Tab";
-    case "settings": return "Settings";
-    case "downloads": return "Downloads";
-    case "workstation": return "AI workstation";
-    default: return titleFromUrl(url) || "New Tab";
-  }
+/* Address and title changes reach the workspace a moment later, in one `tab_update`, not on every event. */
+const syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function flushTabSync(id: string) {
+  clearTimeout(syncTimers.get(id));
+  syncTimers.delete(id);
+  const t = useApp.getState().tabs.find((x) => x.id === id);
+  if (!t) return;
+  void call("tab_update", { id, url: wsUrlFor(t.kind, t.url), title: t.title }).catch(() => {});
 }
-
-export function makeWorkstation(count: number, providerIds?: string[]): WorkstationState {
-  const ids = providerIds ?? PROVIDERS.slice(0, count).map((p) => p.id);
-  return {
-    panes: ids.slice(0, 4).map((id) => {
-      const p = providerById(id)!;
-      return { id: uid(4), provider: id, url: p.url, w: 1 };
-    }),
-    draft: "",
-    off: [],
-  };
+function scheduleTabSync(id: string) {
+  clearTimeout(syncTimers.get(id));
+  syncTimers.set(id, setTimeout(() => flushTabSync(id), 600));
+}
+export function flushAllTabSyncs() {
+  for (const id of [...syncTimers.keys()]) flushTabSync(id);
 }
 
 interface Omnibox {
@@ -79,8 +74,21 @@ interface Omnibox {
   sel: number;
 }
 
+export interface PaneLive {
+  url?: string;
+  title?: string;
+}
+
 export interface AppState extends Persisted {
   ready: boolean;
+  /** the workspace as the backend last confirmed it (tabs, sessions, open panes, weights) */
+  ws: Workspace;
+  /** what the open panes' pages last reported (address, title); not stored */
+  paneLive: Record<string, PaneLive>;
+  /** broadcast prompt: the text, and open panes switched off for it */
+  broadcast: { draft: string; off: string[] };
+  /** bumps when the broadcast prompt should take keyboard focus */
+  promptNonce: number;
   omni: Omnibox;
   omniNonce: number;
   /** bumps when a native page view should grab keyboard focus */
@@ -89,31 +97,37 @@ export interface AppState extends Persisted {
   online: boolean; // main window focused
   mockOverlay: { view: string; x: number; y: number; payload?: unknown } | null;
 
-  init(p: Partial<Persisted> | null, startup: "restore" | "newtab"): void;
+  init(p: Partial<Persisted> | null, w: Workspace): void;
+  applyWorkspace(w: Workspace): void;
   activeTab(): Tab;
+  /** M3 startup choice "new tab": one blank tab, the sessions and panes stay */
+  startFresh(): Promise<void>;
 
-  newTab(o?: { kind?: TabKind; url?: string; background?: boolean; focusOmni?: boolean; title?: string; ws?: WorkstationState }): string;
+  newTab(o?: { kind?: TabKind; url?: string; background?: boolean; focusOmni?: boolean; title?: string; after?: string }): Promise<string>;
   activate(id: string): void;
-  closeTab(id: string): void;
+  closeTab(id: string): Promise<void>;
   reopenClosed(): void;
+  /** live reorder while dragging; `commitTabMove` sends it */
   moveTab(id: string, toIndex: number): void;
+  commitTabMove(id: string, from: number): Promise<void>;
   cycle(delta: number): void;
   selectNth(n: number): void;
   patchTab(id: string, patch: Partial<Tab>): void;
 
+  /** open this tab's address in place */
   navigate(tabId: string, input: string): void;
+  /** address bar: opens a new tab (a blank New Tab page is filled instead); `here` navigates the current tab */
+  openAddress(input: string, here?: boolean): void;
+  go(url: string, here?: boolean): void;
   openUrl(url: string, o?: { newTab?: boolean; background?: boolean }): void;
   openInternal(kind: Exclude<TabKind, "web" | "newtab">, section?: string): void;
   goHistory(delta: -1 | 1): void;
   reload(): void;
 
-  openWorkstation(providerIds?: string[]): void;
-  addPane(tabId: string, providerId: string): void;
-  removePane(tabId: string, paneId: string): void;
-  setPaneWeights(tabId: string, weights: Record<string, number>): void;
-  setDraft(tabId: string, draft: string): void;
-  togglePaneInBroadcast(tabId: string, paneId: string): void;
-  patchPane(tabId: string, paneId: string, patch: Partial<Pane>): void;
+  openWorkstation(providerIds?: string[]): Promise<void>;
+  patchPane(id: string, patch: PaneLive): void;
+  setDraft(draft: string): void;
+  toggleBroadcastTarget(id: string): void;
 
   toggleBookmark(url?: string, title?: string): void;
   removeBookmark(id: string): void;
@@ -131,15 +145,20 @@ export interface AppState extends Persisted {
 }
 
 export const useApp = create<AppState>((set, get) => ({
-  tabs: [makeTab()],
-  activeId: "",
+  tabs: [placeholderTab()],
+  activeId: "boot",
   closed: [],
   bookmarks: DEFAULT_BOOKMARKS,
   history: [],
   notices: [],
   usage: {},
   shortcuts: DEFAULT_SHORTCUTS,
+  legacyImported: false,
   ready: false,
+  ws: EMPTY_WS,
+  paneLive: {},
+  broadcast: { draft: "", off: [] },
+  promptNonce: 0,
   omni: { focused: false, value: "", dirty: false, sel: 0 },
   omniNonce: 0,
   pageFocusNonce: 0,
@@ -147,26 +166,33 @@ export const useApp = create<AppState>((set, get) => ({
   online: true,
   mockOverlay: null,
 
-  init(p, startup) {
+  init(p, w) {
     const base = p ?? {};
-    let tabs = (base.tabs ?? []).filter((t) => t && t.id).map((t) => ({ ...t, loading: false }));
-    let activeId = base.activeId ?? "";
-    if (startup === "newtab" || tabs.length === 0) {
-      const t = makeTab();
-      tabs = [t];
-      activeId = t.id;
-    }
-    if (!tabs.some((t) => t.id === activeId)) activeId = tabs[0].id;
     set({
-      tabs,
-      activeId,
       closed: base.closed ?? [],
       bookmarks: base.bookmarks ?? DEFAULT_BOOKMARKS,
       history: base.history ?? [],
       notices: base.notices ?? [],
       usage: base.usage ?? {},
       shortcuts: base.shortcuts ?? DEFAULT_SHORTCUTS,
+      legacyImported: !!base.legacyImported,
       ready: true,
+    });
+    get().applyWorkspace(w);
+  },
+
+  applyWorkspace(w) {
+    set((s) => {
+      const merged = mergeTabs(s.tabs.filter((t) => t.id !== "boot"), w);
+      const same = merged.length === s.tabs.length && merged.every((t, i) => t === s.tabs[i]);
+      const tabs = same ? s.tabs : merged;
+      const off = s.broadcast.off.filter((id) => w.isolated.some((x) => x.id === id));
+      return {
+        ws: w,
+        tabs,
+        activeId: activeIdOf(w, tabs),
+        broadcast: off.length === s.broadcast.off.length ? s.broadcast : { ...s.broadcast, off },
+      };
     });
   },
 
@@ -175,52 +201,51 @@ export const useApp = create<AppState>((set, get) => ({
     return s.tabs.find((t) => t.id === s.activeId) ?? s.tabs[0];
   },
 
-  newTab(o = {}) {
+  async startFresh() {
+    const old = get().ws.tabs.map((t) => t.id);
+    const id = await get().newTab();
+    if (!id) return;
+    for (const o of old) await tryWs("tab_close", { id: o });
+  },
+
+  async newTab(o = {}) {
     const kind = o.kind ?? (o.url ? "web" : "newtab");
-    const tab = makeTab(kind, o.url ?? "", o.title);
-    if (kind === "workstation") tab.ws = o.ws ?? makeWorkstation(getSettings().paneCount);
-    set((s) => {
-      const i = s.tabs.findIndex((t) => t.id === s.activeId);
-      const tabs = [...s.tabs];
-      // background tabs open right after the active one; foreground tabs too (browser convention)
-      tabs.splice(i + 1, 0, tab);
-      return { tabs, activeId: o.background ? s.activeId : tab.id };
-    });
+    const input = o.url ?? (kind === "web" || kind === "newtab" ? "" : wsUrlFor(kind, ""));
+    const before = new Set(get().ws.tabs.map((t) => t.id));
+    const w = await tryWs("tab_open", { input, activate: !o.background });
+    if (!w) return "";
+    const fresh = w.tabs.filter((t) => !before.has(t.id));
+    const id = fresh[fresh.length - 1]?.id ?? "";
+    if (!id) return "";
+    if (o.after) {
+      const at = w.tabs.findIndex((t) => t.id === o.after);
+      if (at >= 0 && at + 1 < w.tabs.length - 1) await tryWs("tab_move", { id, to: at + 1 });
+    }
+    if (o.title) get().patchTab(id, { title: o.title });
     if (!o.background) {
       if (kind === "newtab" || o.focusOmni) get().focusOmnibox();
       else set((s) => ({ pageFocusNonce: s.pageFocusNonce + 1 }));
     }
-    return tab.id;
+    return id;
   },
 
   activate(id) {
-    if (get().activeId === id) return;
+    if (get().activeId === id || !get().tabs.some((t) => t.id === id)) return;
     set((s) => ({ activeId: id, pageFocusNonce: s.pageFocusNonce + 1, omni: { ...s.omni, focused: false, dirty: false } }));
     if (get().tabs.find((t) => t.id === id)?.kind === "newtab") get().focusOmnibox();
+    void tryWs("tab_activate", { id });
   },
 
-  closeTab(id) {
-    const s = get();
-    const i = s.tabs.findIndex((t) => t.id === id);
-    if (i < 0) return;
-    const tab = s.tabs[i];
-    if (tab.kind !== "newtab") {
-      const entry: ClosedTab = { kind: tab.kind, url: tab.url, title: tab.title, ws: tab.ws };
-      set({ closed: [entry, ...s.closed].slice(0, MAX_CLOSED) });
-    }
-    closeViews(tab);
-    let tabs = s.tabs.filter((t) => t.id !== id);
-    let activeId = s.activeId;
-    if (tabs.length === 0) {
-      const t = makeTab();
-      tabs = [t];
-      activeId = t.id;
-      set({ tabs, activeId });
-      get().focusOmnibox();
-      return;
-    }
-    if (activeId === id) activeId = (tabs[i] ?? tabs[i - 1]).id;
-    set((st) => ({ tabs, activeId, pageFocusNonce: st.pageFocusNonce + 1 }));
+  async closeTab(id) {
+    const tab = get().tabs.find((t) => t.id === id);
+    if (!tab) return;
+    if (tab.kind !== "newtab") set((s) => ({ closed: [{ kind: tab.kind, url: tab.url, title: tab.title } as ClosedTab, ...s.closed].slice(0, MAX_CLOSED) }));
+    clearTimeout(syncTimers.get(id));
+    syncTimers.delete(id);
+    // The page's native view is closed by the view manager once the tab has left the workspace.
+    const w = await tryWs("tab_close", { id });
+    if (!w) return;
+    set((s) => ({ pageFocusNonce: s.pageFocusNonce + 1 }));
     if (get().activeTab().kind === "newtab") get().focusOmnibox();
   },
 
@@ -228,18 +253,20 @@ export const useApp = create<AppState>((set, get) => ({
     const [last, ...rest] = get().closed;
     if (!last) return;
     set({ closed: rest });
-    get().newTab({ kind: last.kind, url: last.url, title: last.title, ws: last.ws });
+    void get().newTab({ kind: last.kind, url: last.url, title: last.title });
   },
 
   moveTab(id, toIndex) {
     set((s) => {
-      const from = s.tabs.findIndex((t) => t.id === id);
-      if (from < 0 || from === toIndex) return s;
-      const tabs = [...s.tabs];
-      const [t] = tabs.splice(from, 1);
-      tabs.splice(Math.max(0, Math.min(tabs.length, toIndex)), 0, t);
-      return { tabs };
+      const tabs = moveItem(s.tabs, id, toIndex);
+      return tabs.every((t, i) => t === s.tabs[i]) ? s : { tabs };
     });
+  },
+
+  async commitTabMove(id, from) {
+    const to = get().tabs.findIndex((t) => t.id === id);
+    if (to < 0 || to === from) return;
+    await tryWs("tab_move", { id, to });
   },
 
   cycle(delta) {
@@ -255,6 +282,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   patchTab(id, patch) {
     set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
+    if ("url" in patch || "title" in patch || "kind" in patch) scheduleTabSync(id);
   },
 
   navigate(tabId, input) {
@@ -265,21 +293,17 @@ export const useApp = create<AppState>((set, get) => ({
     if (!r) return;
     set((st) => ({ omni: { ...st.omni, focused: false, dirty: false, value: "" } }));
     if (r.type === "internal") {
-      if (r.kind === "workstation") get().openWorkstation();
+      if (r.kind === "workstation") void get().openWorkstation();
       else if (r.kind === "newtab") get().patchTab(tabId, { kind: "newtab", url: "", title: "New Tab", loading: false });
       else get().openInternal(r.kind as "settings" | "downloads");
       return;
     }
     const url = r.url;
-    if (tab.kind === "workstation") {
-      get().newTab({ url });
-      return;
-    }
     if (tab.kind === "web" && hasView(tabLabel(tab.id))) {
       get().patchTab(tabId, { url, loading: true, title: titleFromUrl(url) });
       void navigateView(tabLabel(tab.id), url);
     } else {
-      // newtab / settings / downloads / not-yet-created web tab → becomes a web tab in place
+      // newtab / settings / downloads / not-yet-created web tab becomes a web tab in place
       get().patchTab(tabId, { kind: "web", url, loading: true, title: titleFromUrl(url), favicon: undefined, canBack: false, canFwd: false });
     }
     set((st) => ({ pageFocusNonce: st.pageFocusNonce + 1 }));
@@ -289,11 +313,30 @@ export const useApp = create<AppState>((set, get) => ({
     }, 45_000);
   },
 
-  openUrl(url, o = {}) {
+  go(url, here = false) {
     if (!isWebUrl(url)) return;
     const active = get().activeTab();
-    if (o.newTab || active.kind === "workstation") get().newTab({ url, background: o.background });
-    else get().navigate(active.id, url);
+    if (here || isBlankNewTab(active)) get().navigate(active.id, url);
+    else void get().newTab({ url });
+  },
+
+  openAddress(input, here = false) {
+    const r = resolveInput(input, getSettings().searchEngine);
+    if (!r) return;
+    set((st) => ({ omni: { ...st.omni, focused: false, dirty: false, value: "" } }));
+    if (r.type === "internal") {
+      if (r.kind === "workstation") void get().openWorkstation();
+      else if (r.kind === "newtab") void get().newTab();
+      else get().openInternal(r.kind as "settings" | "downloads");
+      return;
+    }
+    get().go(r.url, here);
+  },
+
+  openUrl(url, o = {}) {
+    if (!isWebUrl(url)) return;
+    if (o.newTab) void get().newTab({ url, background: o.background });
+    else get().navigate(get().activeTab().id, url);
   },
 
   openInternal(kind, section) {
@@ -305,12 +348,11 @@ export const useApp = create<AppState>((set, get) => ({
       return;
     }
     const active = s.activeTab();
-    if (active.kind === "newtab") {
-      get().patchTab(active.id, { kind, url: internalUrlFor(kind), title: defaultTitle(kind, ""), section });
+    if (isBlankNewTab(active)) {
+      get().patchTab(active.id, { kind, url: "", title: defaultTitleFor(kind, ""), section });
       return;
     }
-    const id = get().newTab({ kind });
-    if (section) get().patchTab(id, { section });
+    void get().newTab({ kind }).then((id) => id && section && get().patchTab(id, { section }));
   },
 
   goHistory(delta) {
@@ -325,72 +367,21 @@ export const useApp = create<AppState>((set, get) => ({
     else void call("view_reload", { label: tabLabel(tab.id) });
   },
 
-  openWorkstation(providerIds) {
-    const s = get();
-    const existing = s.tabs.find((t) => t.kind === "workstation");
-    if (existing && !providerIds) {
-      get().activate(existing.id);
-      return;
-    }
-    const active = s.activeTab();
-    const ws = makeWorkstation(getSettings().paneCount, providerIds);
-    if (active.kind === "newtab") {
-      get().patchTab(active.id, { kind: "workstation", title: "AI workstation", url: "", ws });
-    } else {
-      get().newTab({ kind: "workstation", ws });
-    }
+  openWorkstation: (providerIds) => sessions.openWorkstation(providerIds),
+
+  patchPane(id, patch) {
+    set((s) => ({ paneLive: { ...s.paneLive, [id]: { ...s.paneLive[id], ...patch } } }));
   },
 
-  addPane(tabId, providerId) {
-    const p = providerById(providerId);
-    if (!p) return;
-    set((s) => ({
-      tabs: s.tabs.map((t) => {
-        if (t.id !== tabId || !t.ws || t.ws.panes.length >= 4) return t;
-        return { ...t, ws: { ...t.ws, panes: [...t.ws.panes, { id: uid(4), provider: providerId, url: p.url, w: 1 }] } };
-      }),
-    }));
+  setDraft(draft) {
+    set((s) => ({ broadcast: { ...s.broadcast, draft } }));
   },
 
-  removePane(tabId, paneId) {
-    void call("view_close", { label: paneLabel(tabId, paneId) });
-    set((s) => ({
-      tabs: s.tabs.map((t) =>
-        t.id === tabId && t.ws
-          ? { ...t, ws: { ...t.ws, panes: t.ws.panes.filter((p) => p.id !== paneId), off: t.ws.off.filter((x) => x !== paneId) } }
-          : t,
-      ),
-    }));
-  },
-
-  setPaneWeights(tabId, weights) {
-    set((s) => ({
-      tabs: s.tabs.map((t) =>
-        t.id === tabId && t.ws ? { ...t, ws: { ...t.ws, panes: t.ws.panes.map((p) => ({ ...p, w: weights[p.id] ?? p.w })) } } : t,
-      ),
-    }));
-  },
-
-  setDraft(tabId, draft) {
-    set((s) => ({ tabs: s.tabs.map((t) => (t.id === tabId && t.ws ? { ...t, ws: { ...t.ws, draft } } : t)) }));
-  },
-
-  togglePaneInBroadcast(tabId, paneId) {
-    set((s) => ({
-      tabs: s.tabs.map((t) => {
-        if (t.id !== tabId || !t.ws) return t;
-        const off = t.ws.off.includes(paneId) ? t.ws.off.filter((x) => x !== paneId) : [...t.ws.off, paneId];
-        return { ...t, ws: { ...t.ws, off } };
-      }),
-    }));
-  },
-
-  patchPane(tabId, paneId, patch) {
-    set((s) => ({
-      tabs: s.tabs.map((t) =>
-        t.id === tabId && t.ws ? { ...t, ws: { ...t.ws, panes: t.ws.panes.map((p) => (p.id === paneId ? { ...p, ...patch } : p)) } } : t,
-      ),
-    }));
+  toggleBroadcastTarget(id) {
+    set((s) => {
+      const off = s.broadcast.off.includes(id) ? s.broadcast.off.filter((x) => x !== id) : [...s.broadcast.off, id];
+      return { broadcast: { ...s.broadcast, off } };
+    });
   },
 
   toggleBookmark(url, title) {
@@ -482,6 +473,7 @@ export function selectPersisted(s: AppState): Persisted {
     notices: s.notices,
     usage: s.usage,
     shortcuts: s.shortcuts,
+    legacyImported: s.legacyImported,
   };
 }
 
@@ -500,7 +492,10 @@ export function startPersistence() {
     clearTimeout(timer);
     timer = setTimeout(flush, 600);
   });
-  window.addEventListener("beforeunload", flush);
+  window.addEventListener("beforeunload", () => {
+    flushAllTabSyncs();
+    flush();
+  });
 }
 
-export { INTERNAL };
+export { INTERNAL, runWs };

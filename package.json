@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "test:ui": "node --experimental-strip-types --test src/features/panes/*.test.ts src/state/*.test.ts src/features/lock/rules.test.mjs",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "app": "tauri dev",

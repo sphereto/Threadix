@@ -1,7 +1,7 @@
 /**
  * Native view manager.
  *
- * Every web tab and every AI pane is a native child webview. The React UI renders an
+ * Every web tab and every isolated session is a native child webview. The React UI renders an
  * empty <NativeSlot/> where the page should appear; this module measures those slots
  * and tells Rust where to put the matching webview — all changes for a frame are
  * batched into ONE `view_layout` call, only when something actually moved.
@@ -15,10 +15,13 @@
 import { call, on } from "../lib/tauri";
 import { runCommand } from "./commands";
 import { useApp } from "./app-ref";
+import { useLock } from "../features/lock";
+import type { Isolated, Workspace } from "../lib/ws-types";
 import type { Tab } from "../types";
 
+/** Labels from docs/plan/CONTRACT.md: `tab-<id>` for shared tabs, `pane-iso-<id>` for isolated sessions. */
 export const tabLabel = (id: string) => `tab-${id}`;
-export const paneLabel = (tabId: string, paneId: string) => `pane-${tabId}-${paneId}`;
+export const paneLabel = (id: string) => `pane-iso-${id}`;
 
 const slots = new Map<string, HTMLElement>();
 const created = new Set<string>();
@@ -51,20 +54,27 @@ export function schedule() {
   });
 }
 
-/** label → URL for every view that should currently exist */
-function wantedViews(tabs: Tab[]): Map<string, string> {
-  const m = new Map<string, string>();
-  for (const t of tabs) {
-    if (t.kind === "web") m.set(tabLabel(t.id), t.url);
-    else if (t.kind === "workstation") for (const p of t.ws?.panes ?? []) m.set(paneLabel(t.id, p.id), p.url);
-  }
+interface Wanted {
+  url: string;
+  /** which cookie jar the page uses (CONTRACT.md, Views) */
+  profile: string;
+}
+
+/**
+ * label → what every view that should exist is. Every session is listed, open or not: a closed pane's page
+ * stays loaded (hidden), and a session that has been removed is dropped here, which closes its page.
+ */
+function wantedViews(tabs: Tab[], isolated: Isolated[]): Map<string, Wanted> {
+  const m = new Map<string, Wanted>();
+  for (const t of tabs) if (t.kind === "web") m.set(tabLabel(t.id), { url: t.url, profile: "shared" });
+  for (const s of isolated) m.set(paneLabel(s.id), { url: s.url, profile: `isolated:${s.id}` });
   return m;
 }
 
-async function createView(label: string, url: string, x: number, y: number, w: number, h: number) {
+async function createView(label: string, want: Wanted, x: number, y: number, w: number, h: number) {
   creating.add(label);
   try {
-    await call("view_create", { args: { label, url, x, y, w, h, visible: true } });
+    await call("view_create", { args: { label, url: want.url, x, y, w, h, visible: true, profile: want.profile } });
     created.add(label);
     sent.set(label, `${x},${y},${w},${h}`);
   } catch (e) {
@@ -79,26 +89,51 @@ async function createView(label: string, url: string, x: number, y: number, w: n
   schedule();
 }
 
+let flushing = false;
+let flushAgain = false;
+
+/** One layout pass at a time; a request that arrives during a pass runs right after it. */
 async function flush() {
+  if (flushing) {
+    flushAgain = true;
+    return;
+  }
+  flushing = true;
+  try {
+    await flushOnce();
+  } finally {
+    flushing = false;
+    if (flushAgain) {
+      flushAgain = false;
+      schedule();
+    }
+  }
+}
+
+async function flushOnce() {
   const app = useApp.getState();
-  if (!app.ready) return;
+  // While locked the backend refuses view commands; the 500 ms timer catches up after unlock.
+  if (!app.ready || useLock.getState().status?.unlocked === false) return;
   const blocked = app.blockers.length > 0;
-  const wanted = wantedViews(app.tabs);
+  const wanted = wantedViews(app.tabs, app.ws.isolated);
   const items: { label: string; x: number; y: number; w: number; h: number; visible: boolean }[] = [];
+  // What each item will have been told, recorded in `sent` only once view_layout succeeds. If the call fails
+  // (the app is locked, the backend is busy) nothing is marked, so the next pass sends the same bounds again.
+  const marks = new Map<string, string>();
 
   for (const [label, el] of slots) {
-    const url = wanted.get(label);
-    if (url === undefined) continue;
+    const want = wanted.get(label);
+    if (want === undefined) continue;
     const r = el.getBoundingClientRect();
     const ok = !blocked && el.isConnected && r.width > 2 && r.height > 2;
     const x = Math.round(r.left), y = Math.round(r.top), w = Math.round(r.width), h = Math.round(r.height);
     if (!created.has(label)) {
-      if (ok && !creating.has(label)) void createView(label, url, x, y, w, h);
+      if (ok && !creating.has(label)) void createView(label, want, x, y, w, h);
       continue;
     }
     const key = ok ? `${x},${y},${w},${h}` : "hide";
     if (sent.get(label) !== key) {
-      sent.set(label, key);
+      marks.set(label, key);
       items.push({ label, x, y, w, h, visible: ok });
     }
   }
@@ -109,11 +144,18 @@ async function flush() {
       sent.delete(label);
       void call("view_close", { label });
     } else if (!slots.has(label) && sent.get(label) !== "hide") {
-      sent.set(label, "hide");
+      marks.set(label, "hide");
       items.push({ label, x: 0, y: 0, w: 1, h: 1, visible: false });
     }
   }
-  if (items.length) await call("view_layout", { items });
+  if (items.length) {
+    try {
+      await call("view_layout", { items });
+      for (const [label, key] of marks) if (created.has(label)) sent.set(label, key);
+    } catch (e) {
+      console.warn("view_layout failed; it will be sent again", e);
+    }
+  }
 
   if (app.pageFocusNonce !== lastFocusNonce) {
     lastFocusNonce = app.pageFocusNonce;
@@ -130,21 +172,6 @@ export function navigateView(label: string, url: string) {
   if (created.has(label)) return call("view_navigate", { label, url });
 }
 
-export function closeViews(tab: Tab) {
-  const drop = (l: string) => {
-    created.delete(l);
-    creating.delete(l);
-    sent.delete(l);
-  };
-  if (tab.kind === "web") {
-    drop(tabLabel(tab.id));
-    void call("view_close", { label: tabLabel(tab.id) });
-  } else if (tab.kind === "workstation") {
-    for (const p of tab.ws?.panes ?? []) drop(paneLabel(tab.id, p.id));
-    void call("view_close_prefix", { prefix: `pane-${tab.id}-` });
-  }
-}
-
 /** Send JS to a pane's page (prompt broadcast). */
 export function evalInView(label: string, js: string) {
   return created.has(label) ? call("view_eval", { label, js }) : Promise.resolve();
@@ -152,11 +179,12 @@ export function evalInView(label: string, js: string) {
 
 /* ───────────── events coming back from the Rust side ───────────── */
 
-function parse(label: string): { tabId: string; paneId?: string } | null {
-  const m = /^tab-([a-z0-9]+)$/.exec(label);
-  if (m) return { tabId: m[1] };
-  const p = /^pane-([a-z0-9]+)-([a-z0-9]+)$/.exec(label);
-  return p ? { tabId: p[1], paneId: p[2] } : null;
+type Target = { kind: "tab" | "pane"; id: string };
+function parse(label: string): Target | null {
+  const p = /^pane-iso-([A-Za-z0-9]+)$/.exec(label);
+  if (p) return { kind: "pane", id: p[1] };
+  const t = /^tab-([A-Za-z0-9]+)$/.exec(label);
+  return t ? { kind: "tab", id: t[1] } : null;
 }
 
 let lastNewWindow = 0;
@@ -171,20 +199,23 @@ export async function initNative() {
 
   const app = () => useApp.getState();
 
+  // Backend-initiated workspace changes (a popup becoming a tab, a restore). Our own commands answer directly.
+  await on<Workspace>("ws://changed", (w) => app().applyWorkspace(w));
+
   await on<{ label: string; url: string }>("view://navigated", ({ label, url }) => {
     const r = parse(label);
     if (!r) return;
-    if (r.paneId) app().patchPane(r.tabId, r.paneId, { url });
-    else app().patchTab(r.tabId, { url, loading: true });
+    if (r.kind === "pane") app().patchPane(r.id, { url });
+    else app().patchTab(r.id, { url, loading: true });
   });
 
   await on<{ label: string; url: string; loading: boolean }>("view://load", ({ label, url, loading }) => {
     const r = parse(label);
     if (!r) return;
-    if (r.paneId) return app().patchPane(r.tabId, r.paneId, { url });
-    app().patchTab(r.tabId, loading ? { url, loading } : { url, loading, settledUrl: url });
+    if (r.kind === "pane") return app().patchPane(r.id, { url });
+    app().patchTab(r.id, loading ? { url, loading } : { url, loading, settledUrl: url });
     if (!loading) {
-      const t = app().tabs.find((x) => x.id === r.tabId);
+      const t = app().tabs.find((x) => x.id === r.id);
       if (t) app().recordVisit(url, t.title);
     }
   });
@@ -192,10 +223,10 @@ export async function initNative() {
   await on<{ label: string; title: string }>("view://title", ({ label, title }) => {
     const r = parse(label);
     if (!r || !title) return;
-    if (r.paneId) app().patchPane(r.tabId, r.paneId, { title });
+    if (r.kind === "pane") app().patchPane(r.id, { title });
     else {
-      app().patchTab(r.tabId, { title });
-      const t = app().tabs.find((x) => x.id === r.tabId);
+      app().patchTab(r.id, { title });
+      const t = app().tabs.find((x) => x.id === r.id);
       if (t) app().recordVisit(t.url, title);
     }
   });
@@ -206,13 +237,13 @@ export async function initNative() {
       const r = parse(rep.label);
       if (!r) return;
       if (rep.blocked) app().addUsage(0, rep.blocked);
-      if (r.paneId) {
-        app().patchPane(r.tabId, r.paneId, { url: rep.url || undefined, title: rep.title || undefined } as never);
+      if (r.kind === "pane") {
+        app().patchPane(r.id, { url: rep.url || undefined, title: rep.title || undefined });
         return;
       }
-      const prev = app().tabs.find((x) => x.id === r.tabId);
+      const prev = app().tabs.find((x) => x.id === r.id);
       if (!prev) return;
-      app().patchTab(r.tabId, {
+      app().patchTab(r.id, {
         url: rep.url || prev.url,
         title: rep.title || prev.title,
         favicon: rep.favicon ?? prev.favicon,
@@ -224,23 +255,25 @@ export async function initNative() {
     },
   );
 
+  // A page opening a window becomes a tab next to it. Only the page you are looking at may do that, and not in a flood.
   await on<{ label: string; url: string }>("view://new-window", ({ label, url }) => {
     const r = parse(label);
     const now = Date.now();
-    // only the page you're looking at may open tabs, and not in a flood
-    if (!r || r.tabId !== app().activeId || now - lastNewWindow < 500) return;
+    if (!r || r.kind !== "tab" || r.id !== app().activeId || now - lastNewWindow < 500) return;
     lastNewWindow = now;
-    app().newTab({ url });
+    void app().newTab({ url, after: r.id });
   });
 
   await on<{ label: string; name: string; url?: string; background?: boolean }>("view://shortcut", ({ label, name, url, background }) => {
     const r = parse(label);
-    if (!r || r.tabId !== app().activeId) return;
+    if (!r) return;
+    // the visible page may send shortcuts: the active tab, or a pane that is open
+    if (r.kind === "tab" ? r.id !== app().activeId : !app().ws.panes.includes(r.id)) return;
     if (name === "link.open") {
       const now = Date.now();
       if (!url || now - lastNewWindow < 250) return;
       lastNewWindow = now;
-      app().newTab({ url, background: !!background });
+      void app().newTab({ url, background: !!background, after: app().activeId });
       return;
     }
     runCommand(name);

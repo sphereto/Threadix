@@ -24,9 +24,6 @@
 .tab.enter { animation: tab-in .18s var(--ease); }
 @keyframes tab-in { from { opacity: 0; transform: translateY(4px) scale(.96); } }
 .tab .fv.ac { background: var(--ac); }
-.tab .fv.ws-ico { background: transparent; display: flex; gap: 1.5px; }
-.tab .fv.ws-ico b { flex: 1; border-radius: 1.5px; background: var(--ac); }
-.tab .fv.ws-ico b:nth-child(2) { opacity: .65; } .tab .fv.ws-ico b:nth-child(3) { opacity: .35; }
 .spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--s4); border-top-color: var(--ac); flex: none; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .drag-fill { flex: 1; align-self: stretch; min-width: 24px; }
@@ -92,6 +89,7 @@
 
 .content { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .native-slot { position: absolute; inset: 0; }
+.tabcell > :not(.native-slot) { flex: 1; min-height: 0; }
 
-@media (max-width: 1000px) { .chip span { display: none; } .chip { padding: 0 8px; } }
+@media (max-width: 1000px) { .chip-list .chip span { display: none; } .chip { padding: 0 8px; } }
 @media (max-width: 720px) { .tab { flex-basis: 120px; } .brand span { display: none; } .brand i { width: 16px; height: 16px; } }

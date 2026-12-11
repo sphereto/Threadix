@@ -1,5 +1,5 @@
 """Serves the built UI (dist/) and runs ui_behaviour.py against it,
-then lock_behaviour.py.
+then panes_behaviour.py and lock_behaviour.py.
 Needs: npm ci && npm run build, pip install -r tests/requirements.txt, playwright install chromium."""
 import os, subprocess, sys, time, urllib.request
 
@@ -32,7 +32,7 @@ def main():
     try:
         wait_for(server)
         code = 0
-        for name, query in (("ui_behaviour.py", "?demo"), ("lock_behaviour.py", "")):
+        for name, query in (("ui_behaviour.py", "?demo"), ("panes_behaviour.py", "?demo"), ("lock_behaviour.py", "")):
             suite = os.path.join(ROOT, "tests", name)
             env = {**os.environ, "THREADIX_URL": URL + query}
             code |= subprocess.call([sys.executable, suite], env=env, timeout=300)

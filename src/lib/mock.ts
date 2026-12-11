@@ -6,6 +6,8 @@
 import { mockEmit, mockHandlers } from "./tauri";
 
 const H = mockHandlers();
+// Browser tests set `__txCalls` before loading; they may also swap a handler to simulate a failure.
+if ((window as any).__txCalls) (window as any).__txHandlers = H;
 const demo = new URLSearchParams(location.search).has("demo");
 const ls = (k: string) => localStorage.getItem("threadix:" + k);
 

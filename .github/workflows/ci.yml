@@ -31,7 +31,7 @@ jobs:
       - run: node scripts/check-versions.mjs
       - run: node scripts/check-tauri-versions.mjs
       - run: node scripts/check-contract.mjs
-      - run: node --test src/features/lock/rules.test.mjs
+      - run: npm run test:ui
       - name: UI typecheck
         run: npm run typecheck
       - name: Build UI (the Rust shell embeds it)

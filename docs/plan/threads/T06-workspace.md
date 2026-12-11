@@ -12,6 +12,7 @@ Phase B. Depends on: T3, T5.
 - `crates/storage/src/workspace.rs` (after T5 is merged)
 
 ## Steps
+- From T3: read `profile` in `view_create`; add `after: <tabId>` to `tab_open`; keep or retire the mirror of tabs into kv `app`.
 - From T4: scroll sync in `content_scroll` would treat every `pane-iso-<id>` as one group. Fix it so sessions don't cross.
 - Implement the Workspace commands, returning camelCase.
 - Separate data folder per isolated session via `view_create` profile.

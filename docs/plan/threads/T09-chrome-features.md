@@ -12,6 +12,7 @@ Phase C. Depends on: T3, T6.
 - `src/components/TitleBar.tsx` (tab menu hook, after T3)
 
 ## Steps
+- From T3: add the missing `threadix://history` page and a bookmarks bar.
 - Weather and place search ask once before the first call (approved decision 5; edit `src/pages/Weather.tsx`).
 - Find, zoom per site, print and PDF, reopen closed tab, tab menu (pin, mute, duplicate, close others).
 - Security indicators, startup page, bookmark folders and import, private tab.

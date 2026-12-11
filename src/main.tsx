@@ -13,7 +13,7 @@ import "./styles/controls.css";
 import "./styles/newtab.css";
 import "./styles/settings.css";
 import "./styles/downloads.css";
-import "./styles/workstation.css";
+import "./styles/panes.css";
 import "./styles/overlay.css";
 
 import { StrictMode } from "react";
@@ -28,8 +28,40 @@ import { initOverlayEvents } from "./state/overlay";
 import { hydrateSettings, useSettings } from "./state/settings";
 import { startPersistence, useApp, type Persisted } from "./state/store";
 import { retryDownload } from "./state/commands";
-import { providerForUrl } from "./lib/providers";
+import { providerById } from "./lib/providers";
 import { untilUnlocked, whenUnlocked } from "./features/lock";
+import type { Workspace } from "./lib/ws-types";
+import { planLegacyImport } from "./features/panes/model";
+import { ensureSessionForUrl } from "./state/sessions";
+import { tryWs } from "./state/wsrun";
+
+/**
+ * Once, the first time the sessions interface starts: bring over the tabs and workstation providers of the M1
+ * interface (kv `app`), then honour "start on a new tab". Never touches a workspace that is already in use.
+ */
+async function firstRun(saved: Partial<Persisted> | null, ws: Workspace, startup: "restore" | "newtab") {
+  const app = useApp.getState();
+  if (!app.legacyImported) {
+    const plan = planLegacyImport(saved, ws, { tabs: startup !== "newtab" });
+    if (plan) {
+      const ids: string[] = [];
+      for (const url of plan.tabs) {
+        const w = await tryWs("tab_open", { input: url, activate: false });
+        if (w) ids.push(w.tabs[w.tabs.length - 1].id);
+      }
+      for (const pid of plan.providers) {
+        const p = providerById(pid);
+        if (p) await tryWs("isolated_add", { name: p.name, input: p.url, color: p.color });
+      }
+      if (ids.length) {
+        await tryWs("tab_activate", { id: ids[plan.active >= 0 ? plan.active : 0] });
+        await tryWs("tab_close", { id: ws.tabs[0].id }); // the blank tab a fresh workspace starts with
+      }
+    }
+    useApp.setState({ legacyImported: true });
+  }
+  if (startup === "newtab" && !useApp.getState().tabs.every((t) => t.kind === "newtab")) await useApp.getState().startFresh();
+}
 
 async function boot() {
   const surface = surfaceName();
@@ -53,9 +85,11 @@ async function boot() {
   } catch {
     saved = null;
   }
-  useApp.getState().init(saved, useSettings.getState().startup);
+  const ws = await call<Workspace>("ws_get");
+  useApp.getState().init(saved, ws);
   startPersistence();
   await initNative();
+  await firstRun(saved, ws, useSettings.getState().startup);
 
   // popout actions that need the browser (tabs, navigation) come back as events
   await initOverlayEvents((action, data) => {
@@ -63,15 +97,7 @@ async function boot() {
     switch (action) {
       case "bookmark.remove": return s.removeBookmark(String(data));
       case "download.retry": return retryDownload(String(data));
-      case "ws.add": {
-        const prov = providerForUrl(String(data));
-        const ws = s.tabs.find((t) => t.kind === "workstation");
-        if (!prov) return s.openWorkstation();
-        if (!ws) return s.openWorkstation([prov.id]);
-        s.activate(ws.id);
-        if (!ws.ws?.panes.some((p) => p.provider === prov.id)) s.addPane(ws.id, prov.id);
-        return;
-      }
+      case "ws.add": return void ensureSessionForUrl(String(data));
       default: return runCommand(action, data);
     }
   });

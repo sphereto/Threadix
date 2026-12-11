@@ -1,14 +1,14 @@
 import { useApp } from "../state/store";
 import { tabLabel } from "../state/native";
+import { SplitView } from "../features/panes/SplitView";
 import { DownloadsPage } from "../pages/DownloadsPage";
 import { NewTab } from "../pages/NewTab";
 import { SettingsPage } from "../pages/SettingsPage";
-import { Workstation } from "../pages/Workstation";
 import { NativeSlot } from "./NativeSlot";
+import type { Tab } from "../types";
 
-/** The area under the toolbar: an internal page, or a slot for a native web view. */
-export function Content() {
-  const tab = useApp((s) => s.tabs.find((t) => t.id === s.activeId) ?? s.tabs[0]);
+/** The active tab's page: an internal page drawn by the interface, or a slot for a native web view. */
+function TabPage({ tab }: { tab: Tab }) {
   switch (tab.kind) {
     case "newtab":
       return <NewTab />;
@@ -16,9 +16,13 @@ export function Content() {
       return <SettingsPage section={tab.section} />;
     case "downloads":
       return <DownloadsPage />;
-    case "workstation":
-      return tab.ws ? <Workstation key={tab.id} tab={tab} /> : null;
     default:
       return <NativeSlot key={tab.id} label={tabLabel(tab.id)} note={tab.url} />;
   }
+}
+
+/** The area under the toolbar: the tab's page, then the open session panes beside it. */
+export function Content() {
+  const tab = useApp((s) => s.tabs.find((t) => t.id === s.activeId) ?? s.tabs[0]);
+  return <SplitView tabCell={<TabPage tab={tab} />} />;
 }

@@ -9,7 +9,7 @@ export function runCommand(name: string, arg?: unknown) {
   const tab = s.activeTab();
   switch (name) {
     case "tab.new": return void s.newTab();
-    case "tab.close": return s.closeTab(s.activeId);
+    case "tab.close": return void s.closeTab(s.activeId);
     case "tab.next": return s.cycle(1);
     case "tab.prev": return s.cycle(-1);
     case "tab.reopen": return s.reopenClosed();
@@ -20,7 +20,7 @@ export function runCommand(name: string, arg?: unknown) {
     case "bookmark.toggle": return s.toggleBookmark();
     case "page.settings": return s.openInternal("settings", typeof arg === "string" ? arg : undefined);
     case "page.downloads": return s.openInternal("downloads");
-    case "ws.open": return s.openWorkstation();
+    case "ws.open": return void s.openWorkstation();
     case "devtools": return void (tab.kind === "web" && call("view_devtools", { label: tabLabel(tab.id) }));
     case "print": return void (tab.kind === "web" && call("view_print", { label: tabLabel(tab.id) }));
     case "quit": return void call("app_quit");
@@ -76,8 +76,8 @@ export const SHORTCUT_LIST: { label: string; keys: string[] }[] = [
   { label: "Back / forward", keys: [A, "← →"] },
   { label: "Reload", keys: [M, "R"] },
   { label: "Bookmark this page", keys: [M, "D"] },
-  { label: "Open AI workstation", keys: [M, S, "A"] },
-  { label: "Send prompt to all panes", keys: [M, "↵"] },
+  { label: "Open AI panes and focus the prompt", keys: [M, S, "A"] },
+  { label: "Send prompt to all open panes", keys: [M, "↵"] },
   { label: "Downloads", keys: [M, "J"] },
   { label: "Settings", keys: [M, ","] },
   { label: "Developer tools", keys: ["F12"] },
@@ -89,10 +89,11 @@ export const MOD_LABEL = M;
  * background tab (which starts the download) and close that tab once it has fired.
  */
 export function retryDownload(url: string) {
-  const s = useApp.getState();
-  const id = s.newTab({ url, background: true });
-  setTimeout(() => {
-    const t = useApp.getState().tabs.find((x) => x.id === id);
-    if (t && t.url === url) useApp.getState().closeTab(id);
-  }, 12_000);
+  void useApp.getState().newTab({ url, background: true }).then((id) => {
+    if (!id) return;
+    setTimeout(() => {
+      const t = useApp.getState().tabs.find((x) => x.id === id);
+      if (t && t.url === url) void useApp.getState().closeTab(id);
+    }, 12_000);
+  });
 }
