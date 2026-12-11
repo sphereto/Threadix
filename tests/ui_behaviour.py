@@ -1,9 +1,13 @@
 """UI behaviour suite (browser mode, mock backend). Needs: pip install playwright && playwright install chromium.
-   Start the UI first: npm run dev   (then)   python3 tests/ui_behaviour.py
+   One step (what CI does):  npm run build   (then)   python tests/run_ui.py
+   Or against the dev server: npm run dev     (then)   python tests/ui_behaviour.py
    Asserts the exact native-view commands the UI would send to Rust, so layout/tab/broadcast logic is verified without a window."""
 import json, sys
 from playwright.sync_api import sync_playwright
-import os
+import os, tempfile
+# Windows pipes default to cp1252, which cannot print the arrows in the check names.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+SHOTS=os.environ.get("THREADIX_SHOTS", tempfile.gettempdir())
 BASE=os.environ.get("THREADIX_URL","http://localhost:1420/?demo")
 ok=True
 def check(name, cond, extra=""):
@@ -25,7 +29,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(200)
     check("suggestions panel appears", pg.locator(".sug-row").count()>=2, pg.locator(".sug-row").count())
     check("scrim shown while suggestions open", pg.locator(".scrim").count()==1)
-    pg.screenshot(path="/tmp/threadix-omni.png")
+    pg.screenshot(path=os.path.join(SHOTS,"threadix-omni.png"))
     # 2. Enter on a url navigates the (new)tab into a web tab
     pg.keyboard.press("Escape"); pg.keyboard.press("Escape")
     pg.click('input[aria-label="Search or enter address"]'); pg.keyboard.type("example.com/docs"); pg.keyboard.press("Enter"); pg.wait_for_timeout(500)
@@ -85,10 +89,10 @@ with sync_playwright() as p:
     pg.get_by_role("radio", name="Light").first.click(); pg.get_by_role("radio", name="Compact").first.click(); pg.wait_for_timeout(300)
     check("light theme applied", pg.evaluate("document.documentElement.dataset.theme")=="light")
     check("compact density applied", pg.evaluate("document.documentElement.dataset.density")=="compact")
-    pg.screenshot(path="/tmp/threadix-light.png")
+    pg.screenshot(path=os.path.join(SHOTS,"threadix-light.png"))
     check("settings persisted via backend call", any(c["args"]["patch"].get("theme")=="light" for c in calls("settings_patch")))
     pg.keyboard.press("Control+Shift+a"); pg.wait_for_timeout(400)
-    pg.screenshot(path="/tmp/threadix-light-ws.png")
+    pg.screenshot(path=os.path.join(SHOTS,"threadix-light-ws.png"))
     print("console errors:", errs[:5] or "none")
     b.close()
 sys.exit(0 if ok and not errs else 1)

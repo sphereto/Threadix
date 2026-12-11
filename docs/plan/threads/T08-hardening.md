@@ -13,6 +13,8 @@ Phase C. Depends on: T6.
 - `src/overlay/PermissionPrompt.tsx`, `src/pages/settings/SiteSettings.tsx`
 
 ## Steps
+- From T2: DevTools windows stay visible while locked, and engine-opened popups are not hidden.
+- From T4: add tests for `content.rs`.
 - Per-view token on the content commands.
 - Navigation rules; plain links open as tabs, sign-in popups stay popups.
 - Network-level tracker blocking.

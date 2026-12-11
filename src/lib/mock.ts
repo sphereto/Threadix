@@ -72,36 +72,78 @@ if (demo) {
 
 // ---- Planned commands (docs/plan/CONTRACT.md). Each thread keeps its own block. Workspace: ws-local.ts.
 
-// security (T2). Mock secret rules: any 6+ characters.
-const sec = { secret: "", unlocked: true, failedAttempts: 0 };
+// security (T2). Mirrors src-tauri/src/security: a 6-digit PIN or a passphrase of 12+ characters,
+// 5 free tries then 30 s, 1 min, 2 min ... (cap 1 h). The delay and the secret (as a hash) are kept
+// across reloads. A reload is a restart: once a lock exists the mock comes up locked. With no lock
+// yet it stays unlocked so the rest of the interface is easy to work on; add `?lock` to start like
+// the real app does (locked until a lock is created). Fails like the backend gate: see the end of file.
+const LOCK_KEY = "threadix:lock";
+type LockRec = { hash: string; kind: "pin" | "passphrase"; failed: number; until: number };
+const sec = {
+  rec: JSON.parse(localStorage.getItem(LOCK_KEY) ?? "null") as LockRec | null,
+  unlocked: false,
+};
+sec.unlocked = !sec.rec && !new URLSearchParams(location.search).has("lock");
+const saveLock = () => localStorage.setItem(LOCK_KEY, JSON.stringify(sec.rec));
+const sha = async (s: string) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("threadix-mock:" + s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const kindOf = (s: string) => (/^[0-9]{6}$/.test(s) ? "pin" : [...s].length >= 12 ? "passphrase" : null);
+const waitSecs = () => (sec.rec && sec.rec.until > Date.now() ? Math.ceil((sec.rec.until - Date.now()) / 1000) : null);
 const status = () => ({
-  configured: !!sec.secret,
+  configured: !!sec.rec,
   unlocked: sec.unlocked,
-  kind: sec.secret ? (/^\d{6}$/.test(sec.secret) ? "pin" : "passphrase") : null,
-  failedAttempts: sec.failedAttempts,
-  retryAfterSecs: null,
+  kind: sec.rec?.kind ?? null,
+  failedAttempts: sec.rec?.failed ?? 0,
+  retryAfterSecs: waitSecs(),
 });
+const BAD_SECRET = "Use a 6-digit PIN or a passphrase of at least 12 characters";
+/** Counts the try like Keystore::unlock does. Throws the same messages the backend sends. */
+async function tryOnce(secret: string) {
+  const r = sec.rec;
+  if (!r) throw "No PIN or passphrase has been set up yet.";
+  const w = waitSecs();
+  if (w) throw `Too many attempts. Try again in ${w}s.`;
+  if ((await sha(secret)) === r.hash) {
+    r.failed = 0;
+    r.until = 0;
+    saveLock();
+    return;
+  }
+  r.failed++;
+  r.until = r.failed >= 5 ? Date.now() + Math.min(30 * 2 ** Math.min(r.failed - 5, 16), 3600) * 1000 : 0;
+  saveLock();
+  const left = Math.max(0, 5 - r.failed);
+  throw left > 0 ? `Wrong PIN or passphrase. ${left} ${left === 1 ? "try" : "tries"} before a delay.` : "Wrong PIN or passphrase.";
+}
 H.security_status = status;
-H.security_setup = ({ secret }: any) => {
-  if (String(secret).length < 6) throw "Too short";
-  Object.assign(sec, { secret, unlocked: true });
+H.security_setup = async ({ secret }: any) => {
+  if (sec.rec) throw "A PIN or passphrase is already set up.";
+  const kind = kindOf(String(secret));
+  if (!kind) throw BAD_SECRET;
+  sec.rec = { hash: await sha(secret), kind, failed: 0, until: 0 };
+  sec.unlocked = true;
+  saveLock();
   return status();
 };
-H.security_unlock = ({ secret }: any) => {
-  if (secret !== sec.secret) {
-    sec.failedAttempts++;
-    throw "Wrong PIN or passphrase";
+H.security_unlock = async ({ secret }: any) => {
+  if (!sec.unlocked) {
+    await tryOnce(String(secret));
+    sec.unlocked = true;
   }
-  Object.assign(sec, { unlocked: true, failedAttempts: 0 });
   return status();
 };
 H.security_lock = () => {
+  if (!sec.rec) throw "No PIN or passphrase has been set up yet.";
   sec.unlocked = false;
   mockEmit("security://locked", { reason: "user" });
 };
-H.security_change_secret = ({ old, new: next }: any) => {
-  if (old !== sec.secret) throw "Wrong PIN or passphrase";
-  sec.secret = next;
+H.security_change_secret = async ({ old, new: next }: any) => {
+  if (!sec.unlocked) throw "locked";
+  const kind = kindOf(String(next));
+  if (!kind) throw BAD_SECRET;
+  await tryOnce(String(old));
+  Object.assign(sec.rec!, { hash: await sha(next), kind });
+  saveLock();
 };
 
 // resilience (T7)
@@ -116,3 +158,15 @@ H.site_settings_reset = () => undefined;
 // site data (T10)
 H.site_data_list = () => [];
 H.site_data_clear = () => undefined;
+
+// ---- T02: keep this block LAST. While locked, the real backend fails every command except these
+// with "locked"; wrap every handler defined above so the interface sees the same thing.
+const openWhileLocked = (c: string) => c.startsWith("security_") || c.startsWith("win_") || ["app_ready", "app_info", "app_quit"].includes(c);
+for (const [cmd, fn] of Object.entries(H)) {
+  if (!openWhileLocked(cmd)) {
+    H[cmd] = (args) => {
+      if (!sec.unlocked) throw "locked";
+      return fn(args);
+    };
+  }
+}

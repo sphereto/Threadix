@@ -12,6 +12,9 @@ Phase B. Depends on: T2.
 - storage part of `src-tauri/src/downloads.rs`
 
 ## Steps
+- From T4: fix the three ignored `sanitize` tests in `downloads.rs`; a damaged `settings.json` or `downloads.json` must not be silently overwritten.
+- From T4, check first: in portable mode run as administrator, WebView2 may ignore the folder override and put logins in the PC's profile. Set the data folder in code.
+- From T2: if data moves, move `config.json` too.
 - Encrypted stores for settings, tabs, history, bookmarks, downloads list, recents, focus time; same command shapes.
 - Import the old plain JSON once, then delete it.
 - Wipe cache and local storage on lock and exit; save and restore cookies (shared jar and one per isolated session).

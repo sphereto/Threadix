@@ -126,3 +126,7 @@ pub async fn kv_set(store: State<'_, Store>, key: String, value: String) -> Resu
     write_atomic(&store.dir.join("data").join(format!("{key}.json")), &value)
         .map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+pub(crate) mod store_tests;

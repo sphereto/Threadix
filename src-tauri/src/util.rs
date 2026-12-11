@@ -54,3 +54,7 @@ impl RateLimit {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "util_tests.rs"]
+mod util_tests;

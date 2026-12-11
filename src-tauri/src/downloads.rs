@@ -332,3 +332,7 @@ pub async fn downloads_open_folder(app: AppHandle) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+#[path = "downloads_tests.rs"]
+mod downloads_tests;

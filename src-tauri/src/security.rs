@@ -1,0 +1,409 @@
+//! T02: the PIN or passphrase lock.
+//!
+//! * `security/lock.rs` is the lock itself (Argon2id key wrap and lockout from `threadix-security`).
+//! * `security/gate.rs` says what may run while locked and remembers which page views were showing.
+//! * This file connects them to Tauri: the five `security_*` commands, the invoke gate that makes
+//!   every other command fail with `"locked"`, and hiding the page views while locked.
+//!
+//! Until T5 lands, data on disk is still plain text. This lock stops use of the running app; it
+//! does not yet protect the files in the data folder.
+//!
+//! For other threads: `lock(app, Reason::Idle)` locks (T7 auto-lock), `Security::on_lock` runs a
+//! callback just before the key is dropped, and `Security::with_key` lends the vault key (T5).
+
+mod gate;
+mod lock;
+
+pub use lock::Status;
+
+use serde::Serialize;
+use serde_json::json;
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, MutexGuard, PoisonError,
+    },
+    time::Duration,
+};
+use tauri::{
+    ipc::{Invoke, InvokeBody},
+    AppHandle, Manager, Runtime,
+};
+use threadix_security::keystore::VaultKey;
+use zeroize::Zeroizing;
+
+use crate::{overlay, util};
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Reason {
+    User,
+    Idle,
+}
+
+type Hook = Box<dyn Fn(Reason) + Send + Sync>;
+
+fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    // A panic elsewhere must not turn the lock screen into a second failure.
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub struct Security {
+    /// `Err` means the lock file is damaged: the app stays locked and the file is never rewritten.
+    lock: Mutex<Result<lock::Lock, String>>,
+    /// Mirror of "a key is held", readable by the gate without waiting for a slow unlock.
+    unlocked: AtomicBool,
+    views: Mutex<gate::Views>,
+    hooks: Mutex<Vec<Hook>>,
+}
+
+impl Security {
+    /// Reads `config.json` in `dir`. Always starts locked.
+    pub fn open(dir: &Path) -> Self {
+        Self::from(lock::Lock::open(dir.join("config.json")))
+    }
+
+    fn from(lock: Result<lock::Lock, String>) -> Self {
+        Self {
+            lock: Mutex::new(lock),
+            unlocked: AtomicBool::new(false),
+            views: Mutex::default(),
+            hooks: Mutex::default(),
+        }
+    }
+
+    pub fn is_unlocked(&self) -> bool {
+        self.unlocked.load(Ordering::Acquire)
+    }
+
+    pub fn status(&self) -> Result<Status, String> {
+        guard(&self.lock)
+            .as_ref()
+            .map(|l| l.status(lock::now_secs()))
+            .map_err(Clone::clone)
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut lock::Lock) -> Result<T, String>) -> Result<T, String> {
+        let mut g = guard(&self.lock);
+        let l = g.as_mut().map_err(|e| e.clone())?;
+        let out = f(l)?;
+        self.unlocked.store(l.is_unlocked(), Ordering::Release);
+        Ok(out)
+    }
+
+    pub fn setup(&self, secret: &str) -> Result<Status, String> {
+        self.with(|l| l.setup(secret, lock::now_secs()))
+    }
+
+    pub fn unlock(&self, secret: &str) -> Result<Status, String> {
+        self.with(|l| l.unlock(secret, lock::now_secs()))
+    }
+
+    pub fn change_secret(&self, old: &str, new: &str) -> Result<(), String> {
+        self.with(|l| l.change_secret(old, new, lock::now_secs()))
+    }
+
+    /// Closes the gate, runs the `on_lock` callbacks while the key is still held, then drops the
+    /// key. Returns false if it was already locked.
+    pub fn lock(&self, reason: Reason) -> bool {
+        if !self.unlocked.swap(false, Ordering::AcqRel) {
+            return false;
+        }
+        for hook in guard(&self.hooks).iter() {
+            hook(reason);
+        }
+        if let Ok(l) = guard(&self.lock).as_mut() {
+            l.lock();
+        }
+        true
+    }
+
+    /// For T5 and T7. Runs before the key is dropped; `with_key` still works inside it.
+    pub fn on_lock(&self, hook: impl Fn(Reason) + Send + Sync + 'static) {
+        guard(&self.hooks).push(Box::new(hook));
+    }
+
+    /// Lends the vault key. `None` while locked. Don't call this from inside `with_key`.
+    pub fn with_key<T>(&self, f: impl FnOnce(&VaultKey) -> T) -> Option<T> {
+        guard(&self.lock).as_ref().ok().and_then(|l| l.key().map(f))
+    }
+
+    fn observe(&self, command: &str, payload: &serde_json::Value) {
+        guard(&self.views).observe(command, payload);
+    }
+
+    fn views_to_restore(&self) -> Vec<String> {
+        guard(&self.views).visible()
+    }
+}
+
+// ---- windows ------------------------------------------------------------------------------
+
+/// Hide the popout and every page view. Native views paint above the interface, so this is what
+/// makes the lock screen visible at all.
+fn hide_everything(app: &AppHandle) {
+    overlay::hide(app, false);
+    for (label, wv) in app.webviews() {
+        if util::is_content_label(&label) {
+            wv.close_devtools(); // no-op on Windows, see HANDOFF
+            let _ = wv.hide();
+        }
+    }
+}
+
+fn show_again(app: &AppHandle) {
+    let Some(sec) = app.try_state::<Security>() else {
+        return;
+    };
+    for label in sec.views_to_restore() {
+        if let Some(wv) = app.get_webview(&label) {
+            let _ = wv.show();
+        }
+    }
+    if let Some(ui) = app.get_webview("ui") {
+        let _ = ui.set_focus();
+    }
+}
+
+/// Lock now. Safe to call from any thread, any number of times.
+pub fn lock(app: &AppHandle, reason: Reason) -> Result<(), String> {
+    let sec = app.try_state::<Security>().ok_or("security is not ready")?;
+    sec.lock(reason);
+    hide_everything(app);
+    util::emit_ui(app, "security://locked", json!({ "reason": reason }));
+    // A page view that was still being created when the lock happened appears a moment later.
+    // Hiding is cheap, so sweep a few times; stop as soon as someone unlocks.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for ms in [150u64, 500, 1500] {
+            std::thread::sleep(Duration::from_millis(ms));
+            match app.try_state::<Security>() {
+                Some(s) if !s.is_unlocked() => hide_everything(&app),
+                _ => return,
+            }
+        }
+    });
+    Ok(())
+}
+
+// ---- the gate -----------------------------------------------------------------------------
+
+/// Wrap the app's invoke handler. While locked (and before the lock state exists) every command
+/// except the contract's exceptions is rejected with `"locked"`. Fails closed.
+pub fn gate<R: Runtime>(
+    inner: impl Fn(Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke: Invoke<R>| {
+        let app = invoke.message.webview_ref().app_handle().clone();
+        let sec = app.try_state::<Security>();
+        if sec.as_ref().is_some_and(|s| s.is_unlocked()) {
+            if let (Some(s), InvokeBody::Json(v)) = (sec, invoke.message.payload()) {
+                s.observe(invoke.message.command(), v);
+            }
+        } else if !gate::allowed_while_locked(invoke.message.command()) {
+            invoke.resolver.reject("locked");
+            return true;
+        }
+        inner(invoke)
+    }
+}
+
+// ---- commands -----------------------------------------------------------------------------
+
+fn state(app: &AppHandle) -> Result<tauri::State<'_, Security>, String> {
+    app.try_state::<Security>()
+        .ok_or_else(|| "security is not ready".to_string())
+}
+
+/// Key derivation takes a moment by design, so it never runs on the async threads.
+async fn blocking<T: Send + 'static>(
+    app: &AppHandle,
+    f: impl FnOnce(&Security) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<T, String> {
+        let s = state(&app)?;
+        f(&s)
+    })
+    .await
+    .map_err(|_| "internal error".to_string())?
+}
+
+#[tauri::command]
+pub async fn security_status(app: AppHandle) -> Result<Status, String> {
+    state(&app)?.status()
+}
+
+#[tauri::command]
+pub async fn security_setup(app: AppHandle, secret: String) -> Result<Status, String> {
+    let secret = Zeroizing::new(secret);
+    let status = blocking(&app, move |s| s.setup(&secret)).await?;
+    show_again(&app);
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn security_unlock(app: AppHandle, secret: String) -> Result<Status, String> {
+    let secret = Zeroizing::new(secret);
+    let status = blocking(&app, move |s| s.unlock(&secret)).await?;
+    show_again(&app);
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn security_lock(app: AppHandle) -> Result<(), String> {
+    if !state(&app)?.status()?.configured {
+        return Err("No PIN or passphrase has been set up yet.".into());
+    }
+    lock(&app, Reason::User)
+}
+
+#[tauri::command]
+pub async fn security_change_secret(
+    app: AppHandle,
+    old: String,
+    new: String,
+) -> Result<(), String> {
+    let (old, new) = (Zeroizing::new(old), Zeroizing::new(new));
+    blocking(&app, move |s| {
+        if !s.is_unlocked() {
+            return Err("locked".into());
+        }
+        s.change_secret(&old, &new)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{atomic::AtomicUsize, Arc};
+    use threadix_security::secret::KdfParams;
+
+    fn fast() -> KdfParams {
+        KdfParams {
+            m_cost_kib: 64,
+            t_cost: 1,
+            p_cost: 1,
+        }
+    }
+    fn open(dir: &Path) -> Security {
+        Security::from(lock::Lock::open_with(dir.join("config.json"), fast()))
+    }
+
+    #[test]
+    fn the_gate_flag_follows_setup_lock_and_unlock() {
+        let d = tempfile::tempdir().unwrap();
+        let s = open(d.path());
+        assert!(!s.is_unlocked(), "closed until someone sets a secret");
+        s.setup("123456").unwrap();
+        assert!(s.is_unlocked());
+        assert!(s.lock(Reason::User));
+        assert!(!s.is_unlocked());
+        assert!(!s.lock(Reason::User), "already locked");
+        assert!(s.unlock("000000").is_err());
+        assert!(!s.is_unlocked(), "a wrong secret opens nothing");
+        s.unlock("123456").unwrap();
+        assert!(s.is_unlocked());
+    }
+
+    #[test]
+    fn a_restart_is_locked_and_keeps_the_delay() {
+        let d = tempfile::tempdir().unwrap();
+        {
+            let s = open(d.path());
+            s.setup("123456").unwrap();
+            s.lock(Reason::User);
+            for _ in 0..5 {
+                let _ = s.unlock("000000");
+            }
+        }
+        let s = open(d.path());
+        assert!(!s.is_unlocked());
+        let st = s.status().unwrap();
+        assert_eq!(st.failed_attempts, 5);
+        assert!(st.retry_after_secs.is_some_and(|n| n > 0 && n <= 30));
+        assert!(s.unlock("123456").unwrap_err().starts_with("Too many"));
+        assert!(!s.is_unlocked());
+    }
+
+    #[test]
+    fn changing_the_secret_needs_the_app_unlocked() {
+        let d = tempfile::tempdir().unwrap();
+        let s = open(d.path());
+        s.setup("123456").unwrap();
+        s.change_secret("123456", "654321").unwrap();
+        s.lock(Reason::User);
+        assert!(s.change_secret("654321", "111111").is_err());
+        s.unlock("654321").unwrap();
+    }
+
+    #[test]
+    fn hooks_run_once_per_lock_with_the_key_still_available() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Arc::new(open(d.path()));
+        s.setup("123456").unwrap();
+        let seen = Arc::new(AtomicUsize::new(0));
+        let (s2, seen2) = (s.clone(), seen.clone());
+        s.on_lock(move |reason| {
+            assert_eq!(reason, Reason::Idle);
+            assert!(
+                s2.with_key(|k| k.as_bytes().len()).is_some(),
+                "key still held"
+            );
+            seen2.fetch_add(1, Ordering::SeqCst);
+        });
+        assert!(s.with_key(|k| k.as_bytes().len()).is_some());
+        s.lock(Reason::Idle);
+        s.lock(Reason::Idle);
+        assert_eq!(seen.load(Ordering::SeqCst), 1);
+        assert!(s.with_key(|_| ()).is_none(), "no key while locked");
+    }
+
+    #[test]
+    fn a_damaged_lock_file_keeps_everything_shut() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("config.json");
+        std::fs::write(&p, b"{ nope").unwrap();
+        let s = Security::open(d.path());
+        assert!(s.status().unwrap_err().contains("damaged"));
+        assert!(s.setup("123456").unwrap_err().contains("damaged"));
+        assert!(s.unlock("123456").is_err());
+        assert!(!s.is_unlocked());
+        assert_eq!(std::fs::read(&p).unwrap(), b"{ nope", "never overwritten");
+    }
+
+    #[test]
+    fn restores_only_views_that_were_showing() {
+        let d = tempfile::tempdir().unwrap();
+        let s = open(d.path());
+        s.observe(
+            "view_create",
+            &json!({"args": {"label": "tab-a", "visible": true}}),
+        );
+        s.observe(
+            "view_layout",
+            &json!({"items": [{"label": "tab-a", "visible": false}, {"label": "tab-b", "visible": true}]}),
+        );
+        assert_eq!(s.views_to_restore(), ["tab-b"]);
+    }
+
+    #[test]
+    fn status_serialises_as_the_contract_says() {
+        let d = tempfile::tempdir().unwrap();
+        let s = open(d.path());
+        assert_eq!(
+            serde_json::to_value(s.status().unwrap()).unwrap(),
+            json!({"configured": false, "unlocked": false, "kind": null,
+                   "failedAttempts": 0, "retryAfterSecs": null})
+        );
+        s.setup("correct horse battery").unwrap();
+        let v = serde_json::to_value(s.status().unwrap()).unwrap();
+        assert_eq!(
+            (v["kind"].as_str(), v["unlocked"].as_bool()),
+            (Some("passphrase"), Some(true))
+        );
+        assert_eq!(serde_json::to_value(Reason::Idle).unwrap(), json!("idle"));
+    }
+}

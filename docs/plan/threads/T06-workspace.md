@@ -12,6 +12,7 @@ Phase B. Depends on: T3, T5.
 - `crates/storage/src/workspace.rs` (after T5 is merged)
 
 ## Steps
+- From T4: scroll sync in `content_scroll` would treat every `pane-iso-<id>` as one group. Fix it so sessions don't cross.
 - Implement the Workspace commands, returning camelCase.
 - Separate data folder per isolated session via `view_create` profile.
 - Import M1 tabs from `kv` key `app`.

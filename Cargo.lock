@@ -3859,7 +3859,10 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tauri-plugin-window-state",
+ "tempfile",
+ "threadix-security",
  "url",
+ "zeroize",
 ]
 
 [[package]]
