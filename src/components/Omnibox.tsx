@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { call } from "../lib/tauri";
 import { ENGINES, displayUrl, hostOf, internalUrlFor, resolveInput } from "../lib/url";
-import { useApp } from "../state/store";
+import { inSessions, useApp } from "../state/store";
 import { useSettings } from "../state/settings";
 import { Favicon } from "./Favicon";
 import { Icon, type IconName } from "./Icon";
@@ -63,7 +63,7 @@ export function buildSuggestions(raw: string): Suggestion[] {
     }
   }
   for (const t of s.tabs) {
-    if (t.id === s.activeId) continue;
+    if (t.id === s.activeId && !inSessions(s)) continue;
     if (t.title.toLowerCase().includes(lq) || t.url.toLowerCase().includes(lq)) {
       add({ id: "tab:" + t.id, kind: "tab", title: t.title, sub: t.url ? displayUrl(t.url) : internalUrlFor(t.kind), tag: "Switch to tab", run: () => s.activate(t.id) });
     }
@@ -92,6 +92,8 @@ function fullValue(tab: ReturnType<typeof useApp.getState>["tabs"][number]): str
 
 export function Omnibox() {
   const tab = useApp((s) => s.tabs.find((t) => t.id === s.activeId) ?? s.tabs[0]);
+  // while sessions are shown the tab is hidden: the bar is empty and ready for a new search
+  const away = useApp(inSessions);
   const omni = useApp((s) => s.omni);
   const nonce = useApp((s) => s.omniNonce);
   const setOmni = useApp((s) => s.setOmni);
@@ -134,8 +136,8 @@ export function Omnibox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [omni.focused]);
 
-  const shown = omni.focused ? omni.value : tab.kind === "web" ? displayUrl(tab.url) : tab.kind === "newtab" ? "" : internalUrlFor(tab.kind);
-  const secure = !omni.focused && tab.kind === "web" && tab.url.startsWith("https://");
+  const shown = omni.focused ? omni.value : away ? "" : tab.kind === "web" ? displayUrl(tab.url) : tab.kind === "newtab" ? "" : internalUrlFor(tab.kind);
+  const secure = !omni.focused && !away && tab.kind === "web" && tab.url.startsWith("https://");
 
   /** Enter opens a new tab; Alt+Enter (or Ctrl+Enter) uses the current one. */
   const commit = (here: boolean) => {
@@ -157,7 +159,7 @@ export function Omnibox() {
       commit(e.ctrlKey || e.metaKey || e.altKey);
     } else if (e.key === "Escape") {
       e.preventDefault();
-      if (omni.dirty) setOmni({ value: fullValue(tab), dirty: false, sel: 0 });
+      if (omni.dirty) setOmni({ value: away ? "" : fullValue(tab), dirty: false, sel: 0 });
       else {
         inputRef.current?.blur();
         useApp.setState((s) => ({ pageFocusNonce: s.pageFocusNonce + 1 }));
@@ -165,7 +167,7 @@ export function Omnibox() {
     }
   };
 
-  const nav = tab.kind === "web";
+  const nav = !away && tab.kind === "web";
   return (
     <div className={`pill${omni.focused ? " focus" : ""}`} role="search">
       <Icon name={secure ? "lock" : "search"} className={`i${secure ? " secure" : ""}`} />
@@ -181,7 +183,7 @@ export function Omnibox() {
         aria-autocomplete="list"
         placeholder="Search or enter address"
         title="Enter opens a new tab. Alt+Enter uses this tab."
-        onFocus={() => setOmni({ focused: true, value: fullValue(tab), dirty: false, sel: 0 })}
+        onFocus={() => setOmni({ focused: true, value: away ? "" : fullValue(tab), dirty: false, sel: 0 })}
         onBlur={() => setOmni({ focused: false, dirty: false })}
         onChange={(e) => setOmni({ value: e.target.value, dirty: true, sel: 0 })}
         onKeyDown={onKeyDown}
@@ -228,8 +230,8 @@ function NavButtons({ nav, tab }: { nav: boolean; tab: ReturnType<typeof useApp.
       <button className="ib" title="Forward (Alt+→)" aria-label="Forward" disabled={!nav} style={!nav || !tab.canFwd ? { opacity: 0.4 } : undefined} onClick={() => goHistory(1)}>
         <Icon name="forward" />
       </button>
-      <button className="ib" title={tab.loading ? "Stop" : "Reload (Ctrl+R)"} aria-label={tab.loading ? "Stop loading" : "Reload"} disabled={!nav} onClick={reload}>
-        <Icon name={tab.loading ? "close" : "reload"} />
+      <button className="ib" title={nav && tab.loading ? "Stop" : "Reload (Ctrl+R)"} aria-label={nav && tab.loading ? "Stop loading" : "Reload"} disabled={!nav} onClick={reload}>
+        <Icon name={nav && tab.loading ? "close" : "reload"} />
       </button>
     </>
   );

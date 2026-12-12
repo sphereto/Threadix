@@ -5,9 +5,9 @@ import { GUTTER, MIN_CELL, availableWidth, cellKeys, equalWeights, resizePair, s
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
-test("cellKeys puts the tab page first, then panes in opening order", () => {
-  assert.deepEqual(cellKeys([]), ["tab"]);
-  assert.deepEqual(cellKeys(["b", "a"]), ["tab", "b", "a"]);
+test("cellKeys lists the panes in opening order", () => {
+  assert.deepEqual(cellKeys([]), []);
+  assert.deepEqual(cellKeys(["b", "a"]), ["b", "a"]);
 });
 
 test("availableWidth removes one gutter between each pair of cells", () => {

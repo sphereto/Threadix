@@ -11,6 +11,8 @@ const ws = (over: Partial<Workspace> = {}): Workspace => ({
   tabs: [{ id: "t1", url: "threadix://newtab", title: "" }],
   activeTab: "t1",
   isolated: [],
+  profiles: [{ id: "p", name: "Profile 1" }],
+  activeProfile: "p",
   panes: [],
   weights: {},
   ...over,
@@ -82,8 +84,8 @@ test("activeIdOf falls back to the first tab", () => {
 test("openSessions keeps opening order and skips unknown ids", () => {
   const w = ws({
     isolated: [
-      { id: "a", name: "A", url: "https://a.test/", color: null },
-      { id: "b", name: "B", url: "https://b.test/", color: null },
+      { id: "a", name: "A", url: "https://a.test/", color: null, profileId: "p" },
+      { id: "b", name: "B", url: "https://b.test/", color: null, profileId: "p" },
     ],
     panes: ["b", "ghost", "a"],
   });
@@ -125,7 +127,7 @@ test("sameSite ignores www and the path", () => {
 test("a fresh workspace is exactly one blank tab", () => {
   assert.equal(isFreshWorkspace(ws()), true);
   assert.equal(isFreshWorkspace(ws({ tabs: [{ id: "t1", url: "https://a.test/", title: "" }] })), false);
-  assert.equal(isFreshWorkspace(ws({ isolated: [{ id: "i", name: "I", url: "https://i.test/", color: null }] })), false);
+  assert.equal(isFreshWorkspace(ws({ isolated: [{ id: "i", name: "I", url: "https://i.test/", color: null, profileId: "p" }] })), false);
   assert.equal(isFreshWorkspace(ws({ tabs: [...ws().tabs, { id: "t2", url: "threadix://newtab", title: "" }] })), false);
 });
 

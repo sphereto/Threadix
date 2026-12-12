@@ -1,5 +1,5 @@
 /* Sessions interface: chips, the split row of tab page + panes, the broadcast prompt, popovers.
-   docs/LAYOUT.md, model A. */
+   docs/LAYOUT.md. */
 
 /* ── Chips in the toolbar ──────────────────────────────── */
 .chips { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; max-width: 46%; }
@@ -77,3 +77,9 @@
 
 /* ── Toast ─────────────────────────────────────────────── */
 .toast { position: absolute; right: 12px; top: calc(100% + 6px); z-index: 45; max-width: min(420px, calc(100vw - 24px)); padding: 10px 14px; border-radius: 12px; background: var(--s3); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); font-size: 12px; animation: pop-in .14s var(--ease); cursor: default; }
+
+/* the profile menu's `v`, before the chips */
+.profile-btn { flex: none; width: 32px; height: 32px; }
+.mn-h { padding: 8px 12px 4px; font: 500 10px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tx3); }
+.mn hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.mi:disabled { opacity: .4; cursor: default; }

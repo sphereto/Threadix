@@ -70,6 +70,11 @@ export function activeIdOf(w: Workspace, tabs: readonly Tab[]): string {
 }
 
 /** Open panes as sessions, in the order they were opened. Ids that no longer exist are skipped. */
+/** The sessions on the toolbar: those of the shown profile. */
+export function profileSessions(w: Pick<Workspace, "isolated" | "activeProfile">): Isolated[] {
+  return w.isolated.filter((s) => s.profileId === w.activeProfile);
+}
+
 export function openSessions(w: Pick<Workspace, "isolated" | "panes">): Isolated[] {
   return w.panes.map((id) => w.isolated.find((s) => s.id === id)).filter((s): s is Isolated => !!s);
 }

@@ -21,7 +21,7 @@ Phase A. Depends on: contract and mock.
 - Panes share one login until T6. Say so in the HANDOFF.
 
 ## Acceptance
-- Behaviour matches `docs/LAYOUT.md` model A in browser mode.
+- Behaviour matches `docs/LAYOUT.md` in browser mode.
 - Pane widths persist through the mock.
 - Typecheck and build pass.
 

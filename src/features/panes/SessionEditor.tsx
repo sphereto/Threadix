@@ -13,7 +13,9 @@ export const CHIP_COLORS = ["#d4a27f", "#7fd1b0", "#9aa8ff", "#6fc3d6", "#f0a45c
 /** Add a session, or edit one. Pre-checks the address; shows the backend's refusal inline. */
 export function SessionEditor({ session, onDone }: { session?: Isolated; onDone(): void }) {
   const engine = useSettings((s) => s.searchEngine);
-  const have = useApp((s) => s.ws.isolated);
+  const all = useApp((s) => s.ws.isolated);
+  const activeProfile = useApp((s) => s.ws.activeProfile);
+  const have = all.filter((s) => s.profileId === activeProfile);
   const [name, setName] = useState(session?.name ?? "");
   const [address, setAddress] = useState(session?.url ?? "");
   const [color, setColor] = useState<string | null>(session?.color ?? null);

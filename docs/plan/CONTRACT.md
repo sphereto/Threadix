@@ -28,20 +28,31 @@ Event `security://locked {reason: "user" | "idle"}` (also to `overlay`).
 ## Workspace (T6)
 ```ts
 type Tab = { id: string; url: string; title: string }
-type Isolated = { id: string; name: string; url: string; color: string | null }
+type Isolated = { id: string; name: string; url: string; color: string | null; profileId: string }
+type Profile = { id: string; name: string }   // a group of isolated sessions; one is on the toolbar at a time
 type Workspace = {
   tabs: Tab[]; activeTab: string | null;
-  isolated: Isolated[];
-  panes: string[];                  // open isolated ids, left to right after the tab page
+  isolated: Isolated[];             // every profile's sessions
+  profiles: Profile[];              // at least one
+  activeProfile: string;
+  panes: string[];                  // open sessions of the active profile, left to right
   weights: Record<string, number>;  // key "tab" or an isolated id; only ratios matter
 }
 ```
-Limits (from `crates/storage`): 60 tabs, 12 isolated sessions, 6 open panes. Internal pages are `threadix://newtab|settings|downloads|history`.
+Limits: 60 tabs, 8 profiles, 12 sessions per profile, 6 open panes (`crates/storage` still says 12 sessions in total: T6 changes it). Internal pages are `threadix://newtab|settings|downloads|history`.
 
 Commands: `ws_get`, `tab_open {input, activate}`, `tab_close {id}`, `tab_activate {id}`, `tab_move {id, to}`,
 `tab_update {id, url?, title?}`, `isolated_add {name, input, color?}`, `isolated_edit {id, edit:{name?,url?,color?}}`,
-`isolated_remove {id}`, `isolated_move {id, to}`, `pane_toggle {id}`, `pane_weights_set {weights}`.
-Every one returns the whole `Workspace`. Event `ws://changed Workspace` when the backend changes it itself.
+`isolated_remove {id}`, `isolated_move {id, to}`, `pane_toggle {id}`, `pane_weights_set {weights}`, `profile_add {name}`, `profile_rename {id, name}`,
+`profile_remove {id}`, `profile_switch {id}`.
+Every one returns the whole `Workspace`.
+
+**Rules.** Tabs and sessions are never shown together: `panes` empty means the active tab is shown, otherwise only the open
+sessions are. `tab_activate` and `tab_open {activate: true}` set `panes` to `[]`. `profile_add` (which also switches to the
+new profile) and `profile_switch` set `panes` to `[]`: a profile always starts with its sessions closed. `isolated_add`
+adds to the active profile; `isolated_move`'s `to` counts among that profile's sessions. `profile_remove` removes the
+profile's sessions and refuses the last profile. Only sessions of the active profile can be in `panes`. `weights` has one key
+per open session (no `"tab"` key any more). Event `ws://changed Workspace` when the backend changes it itself.
 `input` is address-bar text, resolved by the backend.
 
 **Views.** `view_create` gets `args.profile: "shared" | "isolated:<id>"`. Labels: `tab-<tabId>` (shared),
@@ -49,13 +60,14 @@ Every one returns the whole `Workspace`. Event `ws://changed Workspace` when the
 
 **Migration.** The M1 interface keeps its state in `kv` key `app`. T6 imports tabs from it once into the workspace.
 
-Until T6, `src/lib/ws-local.ts` answers these commands inside the interface.
+Until T6, `src/lib/ws-local.ts` answers these commands inside the interface. Its rules are the reference for T6.
 
 ## Storage (T5)
 No change the interface can see: `settings_*`, `kv_*` and download commands keep their shapes.
 
 ## Power and resilience (T7)
-Settings gain `autoLockMinutes` (default 30, 0 = never), `suspendAfterMinutes` (default 10), `unloadAfterMinutes` (default 0 = never).
+Settings gain `autoLockMinutes` (default 30, 0 = never), `suspendAfterMinutes` (default 10), `unloadAfterMinutes` (default 60, 0 = never).
+They apply to hidden pages: tabs behind the shown one and sessions that are closed. "Unload" frees the page from memory (its logins stay); it loads again when shown.
 Events: `view://error {label, reason}` (stuck page), `view://crashed {label}` (renderer died; reloaded once automatically),
 `vault://status {ok}`. Command `diag_report` returns a text report with no URLs, titles or secrets.
 

@@ -1,7 +1,7 @@
 /**
- * Pane row maths (docs/LAYOUT.md, model A). Pure functions, no DOM, so they can be unit-tested.
+ * Pane row maths (docs/LAYOUT.md). Pure functions, no DOM, so they can be unit-tested.
  *
- * The row is: the active tab's page first, then the open panes. Each cell has a weight (only ratios
+ * The row holds the open panes (a tab page is never in it). Each cell has a weight (only ratios
  * matter, a missing or invalid weight counts as 1). The interface turns weights into whole pixels here
  * and renders every cell at exactly that width, so the rectangles it measures and sends to the native
  * views are the ones computed here. There is no layout maths in Rust.
@@ -11,16 +11,13 @@
 export const MIN_CELL = 240;
 /** Space between two cells; the draggable divider sits in it. */
 export const GUTTER = 12;
-/** The key of the active tab's cell in `weights` (see CONTRACT.md, Workspace). */
-export const TAB_KEY = "tab";
-
 export function sanitizeWeight(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 1;
 }
 
-/** Cell keys left to right: the tab page, then the open panes in the order they were opened. */
+/** Cell keys left to right: the open panes in the order they were opened. */
 export function cellKeys(panes: readonly string[]): string[] {
-  return [TAB_KEY, ...panes];
+  return [...panes];
 }
 
 /** Space left for cells once the gutters between `cells` cells are taken out of `width`. */

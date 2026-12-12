@@ -14,6 +14,7 @@
  */
 import { call, on } from "../lib/tauri";
 import { runCommand } from "./commands";
+import { togglePane } from "./sessions";
 import { useApp } from "./app-ref";
 import { useLock } from "../features/lock";
 import type { Isolated, Workspace } from "../lib/ws-types";
@@ -160,7 +161,7 @@ async function flushOnce() {
   if (app.pageFocusNonce !== lastFocusNonce) {
     lastFocusNonce = app.pageFocusNonce;
     const t = app.activeTab();
-    if (t.kind === "web" && !blocked) {
+    if (t.kind === "web" && !blocked && !app.ws.panes.length) {
       const label = tabLabel(t.id);
       if (created.has(label) && sent.get(label) !== "hide") void call("view_focus", { label });
       else pendingFocus = label;
@@ -259,7 +260,7 @@ export async function initNative() {
   await on<{ label: string; url: string }>("view://new-window", ({ label, url }) => {
     const r = parse(label);
     const now = Date.now();
-    if (!r || r.kind !== "tab" || r.id !== app().activeId || now - lastNewWindow < 500) return;
+    if (!r || r.kind !== "tab" || r.id !== app().activeId || app().ws.panes.length || now - lastNewWindow < 500) return;
     lastNewWindow = now;
     void app().newTab({ url, after: r.id });
   });
@@ -268,7 +269,14 @@ export async function initNative() {
     const r = parse(label);
     if (!r) return;
     // the visible page may send shortcuts: the active tab, or a pane that is open
-    if (r.kind === "tab" ? r.id !== app().activeId : !app().ws.panes.includes(r.id)) return;
+    const panes = app().ws.panes;
+    if (r.kind === "tab" ? r.id !== app().activeId || panes.length : !panes.includes(r.id)) return;
+    if (r.kind === "pane") {
+      // these act on the pane they came from, not on the hidden tab
+      if (name === "tab.close") return void togglePane(r.id);
+      if (name === "nav.reload") return void call("view_reload", { label });
+      if (name === "nav.back" || name === "nav.forward") return void call("view_history", { label, delta: name === "nav.back" ? -1 : 1 });
+    }
     if (name === "link.open") {
       const now = Date.now();
       if (!url || now - lastNewWindow < 250) return;

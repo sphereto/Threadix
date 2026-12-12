@@ -16,8 +16,8 @@ import type { Isolated } from "../../lib/ws-types";
 const NUDGE = 24;
 
 /**
- * The content area (docs/LAYOUT.md, model A): one row with the active tab's page first and the open panes after
- * it, separated by dividers you drag. With no pane open the tab page simply fills the area.
+ * The content area (docs/LAYOUT.md): either the active tab's page, or the open sessions side by side with
+ * dividers you drag. Tabs and sessions are never shown together.
  * The interface turns weights into pixel widths (layout.ts) and renders each cell at exactly that width.
  */
 export function SplitView({ tabCell }: { tabCell: ReactNode }) {
@@ -28,7 +28,7 @@ export function SplitView({ tabCell }: { tabCell: ReactNode }) {
 
   const open = useMemo(() => openSessions(ws), [ws]);
   const keys = useMemo(() => cellKeys(open.map((s) => s.id)), [open]);
-  const multi = open.length > 0;
+  const shown = open.length > 0;
 
   useLayoutEffect(() => {
     const el = rowRef.current;
@@ -38,7 +38,7 @@ export function SplitView({ tabCell }: { tabCell: ReactNode }) {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [multi]);
+  }, [shown]);
 
   const widths = live ?? widthsFor(availableWidth(width, keys.length), keys, ws.weights);
   const commit = (next: number[]) => setWeights({ ...ws.weights, ...weightsFromWidths(keys, next) });
@@ -76,34 +76,38 @@ export function SplitView({ tabCell }: { tabCell: ReactNode }) {
   };
 
   return (
-    <div className={`split-wrap${multi ? " multi" : ""}`}>
+    <div className={`split-wrap${shown ? " multi" : ""}`}>
       <div className="split" ref={rowRef} data-cells={keys.length}>
-        <section className="cell tabcell" aria-label="Page" style={multi ? { width: widths[0], flex: "none" } : undefined}>
-          {tabCell}
-        </section>
+        {!shown && (
+          <section className="cell tabcell" aria-label="Page">
+            {tabCell}
+          </section>
+        )}
         {open.map((s, i) => (
           <Fragment key={s.id}>
-            <div
-              className={`dv${live ? " drag" : ""}`}
-              style={{ width: GUTTER }}
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize panes (arrow keys, Enter to reset)"
-              aria-valuenow={Math.round((widths[i] / (widths.reduce((a, b) => a + b, 0) || 1)) * 100)}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              tabIndex={0}
-              onPointerDown={(e) => startDrag(e, i)}
-              onDoubleClick={() => resetWeights()}
-              onKeyDown={(e) => onKey(e, i)}
-            >
-              <i />
-            </div>
-            <PaneCard session={s} style={{ width: widths[i + 1], flex: "none" }} />
+            {i > 0 && (
+              <div
+                className={`dv${live ? " drag" : ""}`}
+                style={{ width: GUTTER }}
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize panes (arrow keys, Enter to reset)"
+                aria-valuenow={Math.round((widths[i - 1] / (widths.reduce((a, b) => a + b, 0) || 1)) * 100)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                tabIndex={0}
+                onPointerDown={(e) => startDrag(e, i - 1)}
+                onDoubleClick={() => resetWeights()}
+                onKeyDown={(e) => onKey(e, i - 1)}
+              >
+                <i />
+              </div>
+            )}
+            <PaneCard session={s} style={{ width: widths[i], flex: "none" }} />
           </Fragment>
         ))}
       </div>
-      {multi && <BroadcastBar />}
+      {shown && <BroadcastBar />}
     </div>
   );
 }

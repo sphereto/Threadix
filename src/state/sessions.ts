@@ -5,7 +5,7 @@
 import { PROVIDERS, providerById, providerForUrl } from "../lib/providers";
 import { hostOf } from "../lib/url";
 import { cellKeys, equalWeights } from "../features/panes/layout";
-import { LIMITS, moveItem, openSessions, sameSite } from "../features/panes/model";
+import { LIMITS, moveItem, openSessions, profileSessions, sameSite } from "../features/panes/model";
 import { toast } from "../features/panes/toast";
 import { useApp } from "./app-ref";
 import { navigateView, paneLabel } from "./native";
@@ -58,10 +58,14 @@ export async function togglePane(id: string) {
 
 /** Live reorder while dragging (nothing is sent), then one command when the drag ends. */
 export function previewSessionMove(id: string, to: number) {
-  useApp.setState((s) => ({ ws: { ...s.ws, isolated: moveItem(s.ws.isolated, id, to) } }));
+  useApp.setState((s) => {
+    const group = moveItem(profileSessions(s.ws), id, to);
+    let next = 0;
+    return { ws: { ...s.ws, isolated: s.ws.isolated.map((x) => (x.profileId === s.ws.activeProfile ? group[next++] : x)) } };
+  });
 }
 export async function commitSessionMove(id: string, from: number) {
-  const to = useApp.getState().ws.isolated.findIndex((s) => s.id === id);
+  const to = profileSessions(useApp.getState().ws).findIndex((s) => s.id === id);
   if (to < 0 || to === from) return;
   await tryWs("isolated_move", { id, to });
 }
@@ -94,10 +98,10 @@ export async function openWorkstation(providerIds?: string[]) {
         const p = providerById(id);
         if (p) await ensureSessionForUrl(p.url);
       }
-    } else if (s.ws.isolated.length === 0) {
+    } else if (profileSessions(s.ws).length === 0) {
       for (const p of PROVIDERS.slice(0, getSettings().paneCount)) await addSession({ name: p.name, input: p.url, color: p.color }, true);
     } else if (s.ws.panes.length === 0) {
-      for (const x of s.ws.isolated.slice(0, getSettings().paneCount)) await togglePane(x.id);
+      for (const x of profileSessions(s.ws).slice(0, getSettings().paneCount)) await togglePane(x.id);
     }
   } catch (e) {
     toast(e);
@@ -108,7 +112,7 @@ export async function openWorkstation(providerIds?: string[]) {
 /** The chip for a site, adding it (and opening its pane) when there is none. Used by "add to workstation". */
 export async function ensureSessionForUrl(url: string): Promise<string | null> {
   const { ws } = useApp.getState();
-  const hit = ws.isolated.find((x) => sameSite(x.url, url));
+  const hit = profileSessions(ws).find((x) => sameSite(x.url, url));
   if (hit) {
     if (!ws.panes.includes(hit.id)) await togglePane(hit.id);
     return hit.id;

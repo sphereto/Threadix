@@ -7,6 +7,8 @@ import { IS_MAC } from "../lib/tauri";
 export function runCommand(name: string, arg?: unknown) {
   const s = useApp.getState();
   const tab = s.activeTab();
+  // the tab page is hidden while sessions are shown: never act on it unseen
+  if (s.ws.panes.length && ["tab.close", "devtools", "print"].includes(name)) return;
   switch (name) {
     case "tab.new": return void s.newTab();
     case "tab.close": return void s.closeTab(s.activeId);

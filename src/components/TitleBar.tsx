@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useReorder } from "../features/panes/useReorder";
 import { call } from "../lib/tauri";
-import { useApp } from "../state/store";
+import { inSessions, useApp } from "../state/store";
 import { Favicon } from "./Favicon";
 import { Icon } from "./Icon";
 import type { Tab } from "../types";
@@ -75,6 +75,8 @@ const TabItem = memo(function TabItem({
 export function TitleBar() {
   const tabs = useApp((s) => s.tabs);
   const activeId = useApp((s) => s.activeId);
+  // no tab is "current" while sessions are shown, so any of them can be clicked to go back
+  const away = useApp(inSessions);
   const newTab = useApp((s) => s.newTab);
   const listRef = useRef<HTMLDivElement>(null);
   const [maximized, setMaximized] = useState(false);
@@ -93,7 +95,7 @@ export function TitleBar() {
       <div className="tabs" data-tauri-drag-region role="tablist" aria-label="Tabs">
         <div className="tab-list" ref={listRef}>
           {tabs.map((t, i) => (
-            <TabItem key={t.id} tab={t} index={i} active={t.id === activeId} listRef={listRef} />
+            <TabItem key={t.id} tab={t} index={i} active={!away && t.id === activeId} listRef={listRef} />
           ))}
         </div>
         <button className="ib" title="New tab" aria-label="New tab" onClick={() => void newTab()}>

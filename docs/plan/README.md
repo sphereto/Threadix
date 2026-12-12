@@ -31,7 +31,7 @@ A fast, private **Windows 10/11 browser** with an **AI workstation**. Windows on
 - **Tabs on top are shared sessions**: one browser profile, like Chrome (shared logins, cache, history).
 - **Chips under the tabs are isolated sessions**: AI and web sites, each with its **own** profile and logins. A chip
   toggles open as a pane next to the tab's page; panes resize by dragging; there are no 1/2/3/4 layouts.
-  (Layout model A, see `../LAYOUT.md`; the "takeover" model B is parked.)
+  (See `../LAYOUT.md`: tabs or sessions, never both; sessions grouped in profiles.)
 - **The address bar** never changes with the isolated panes. Typing in it opens a **new tab**.
 - **Locked by a PIN or passphrase.** Everything private is encrypted at rest; locking wipes working data from the PC.
   Portable (flash drive) and installed editions.
@@ -173,7 +173,7 @@ The random black screen on Windows 10 was a problem with the test machine, not T
 
 1. Contract approved.
 2. App identifier stays `app.threadix.browser`.
-3. Address-bar tabs are shared; chips are isolated.
+3. Address-bar tabs are shared; sessions are isolated, grouped in profiles, shown instead of the tab page, never beside it.
 4. Auto-lock after 30 minutes idle.
 5. Weather and place search ask once before the first call.
 6. First threads: T2, T3, T4. Merge order: T4, T2, T3.

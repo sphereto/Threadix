@@ -13,6 +13,7 @@ Phase B. Depends on: T5, T6.
 - `src/features/status/**` (error panel and banner)
 
 ## Steps
+- Suspend and unload apply to hidden tabs and closed sessions: suspend after 10 minutes, unload after 60 (settings, 0 = never). Unloading frees memory but keeps the logins.
 - Auto-lock when idle; low memory then suspend for hidden views.
 - Stuck-page panel with retry; save-failed and drive-removed banner.
 - WebView2 `ProcessFailed`: reload once, then show the panel.

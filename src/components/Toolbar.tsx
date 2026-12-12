@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { LockButton } from "../features/lock";
+import { ProfileMenu } from "../features/panes/ProfileMenu";
 import { SessionChips } from "../features/panes/SessionChips";
 import { Toast } from "../features/panes/ToastView";
 import { useApp } from "../state/store";
@@ -18,8 +19,9 @@ export function Toolbar() {
 
   return (
     <nav className="nav" aria-label="Browser toolbar">
-      <Omnibox />
+      <ProfileMenu />
       <SessionChips />
+      <Omnibox />
       <button
         ref={dlRef}
         className={`ib dl-btn${busy ? " busy" : ""}`}

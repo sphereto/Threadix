@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { providerForUrl } from "../../lib/providers";
 import { hostColor, hostOf } from "../../lib/url";
 import { Favicon } from "../../components/Favicon";
@@ -11,7 +11,7 @@ import { SessionEditor } from "./SessionEditor";
 import { useReorder } from "./useReorder";
 import type { Isolated } from "../../lib/ws-types";
 
-type Panel = { kind: "add" } | { kind: "menu" | "edit" | "remove"; id: string };
+type Panel = { kind: "menu" | "edit" | "remove"; id: string };
 
 export const chipColor = (s: Isolated): string => s.color ?? providerForUrl(s.url)?.color ?? hostColor(hostOf(s.url) || s.name);
 
@@ -57,12 +57,13 @@ const Chip = memo(function Chip({ s, index, open, listRef, onPanel }: {
   );
 });
 
-/** The toolbar's isolated sessions: a chip toggles its pane, right-click edits or removes, drag reorders. */
+/** The shown profile's sessions: a chip toggles its pane, right-click edits or removes, drag reorders. */
 export function SessionChips() {
-  const isolated = useApp((s) => s.ws.isolated);
+  const all = useApp((s) => s.ws.isolated);
+  const activeProfile = useApp((s) => s.ws.activeProfile);
+  const isolated = useMemo(() => all.filter((s) => s.profileId === activeProfile), [all, activeProfile]);
   const panes = useApp((s) => s.ws.panes);
   const listRef = useRef<HTMLDivElement>(null);
-  const addRef = useRef<HTMLButtonElement>(null);
   const [panel, setPanel] = useState<{ p: Panel; anchor: HTMLElement } | null>(null);
 
   const close = () => {
@@ -71,7 +72,7 @@ export function SessionChips() {
     requestAnimationFrame(() => a?.isConnected && a.focus());
   };
   const show = (p: Panel, anchor: HTMLElement) => setPanel({ p, anchor });
-  const current = panel && panel.p.kind !== "add" ? isolated.find((s) => s.id === (panel.p as { id: string }).id) : undefined;
+  const current = panel ? isolated.find((s) => s.id === panel.p.id) : undefined;
 
   return (
     <div className="chips" role="group" aria-label="Sessions">
@@ -80,23 +81,6 @@ export function SessionChips() {
           <Chip key={s.id} s={s} index={i} open={panes.includes(s.id)} listRef={listRef} onPanel={show} />
         ))}
       </div>
-      <button
-        ref={addRef}
-        className={isolated.length === 0 ? "chip chip-add-wide" : "ib chip-add"}
-        title="Add a session"
-        aria-label="Add a session"
-        aria-expanded={panel?.p.kind === "add"}
-        onClick={() => show({ kind: "add" }, addRef.current!)}
-      >
-        <Icon name="plus" />
-        {isolated.length === 0 && <span>Add session</span>}
-      </button>
-
-      {panel?.p.kind === "add" && (
-        <Popover anchor={panel.anchor} label="Add a session" width={320} onClose={close}>
-          <SessionEditor onDone={close} />
-        </Popover>
-      )}
       {panel && current && panel.p.kind === "edit" && (
         <Popover anchor={panel.anchor} label={`Edit ${current.name}`} width={320} onClose={close}>
           <SessionEditor session={current} onDone={close} />

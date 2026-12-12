@@ -42,7 +42,10 @@ export const DEFAULT_SHORTCUTS: Shortcut[] = [
   { id: "s-maps", title: "Maps", url: "https://www.openstreetmap.org" },
 ];
 
-const EMPTY_WS: Workspace = { tabs: [], activeTab: null, isolated: [], panes: [], weights: {} };
+const EMPTY_WS: Workspace = { tabs: [], activeTab: null, isolated: [], profiles: [], activeProfile: "", panes: [], weights: {} };
+
+/** Sessions are shown instead of the tab page. */
+export const inSessions = (s: { ws: Workspace }) => s.ws.panes.length > 0;
 
 /** Shown only for the instant before the workspace has been read. */
 function placeholderTab(): Tab {
@@ -230,8 +233,9 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   activate(id) {
-    if (get().activeId === id || !get().tabs.some((t) => t.id === id)) return;
-    set((s) => ({ activeId: id, pageFocusNonce: s.pageFocusNonce + 1, omni: { ...s.omni, focused: false, dirty: false } }));
+    // clicking the current tab while sessions are shown goes back to it
+    if ((get().activeId === id && !inSessions(get())) || !get().tabs.some((t) => t.id === id)) return;
+    set((s) => ({ ws: { ...s.ws, panes: [] }, activeId: id, pageFocusNonce: s.pageFocusNonce + 1, omni: { ...s.omni, focused: false, dirty: false } }));
     if (get().tabs.find((t) => t.id === id)?.kind === "newtab") get().focusOmnibox();
     void tryWs("tab_activate", { id });
   },
@@ -245,6 +249,7 @@ export const useApp = create<AppState>((set, get) => ({
     // The page's native view is closed by the view manager once the tab has left the workspace.
     const w = await tryWs("tab_close", { id });
     if (!w) return;
+    if (inSessions(get())) return;
     set((s) => ({ pageFocusNonce: s.pageFocusNonce + 1 }));
     if (get().activeTab().kind === "newtab") get().focusOmnibox();
   },
@@ -271,6 +276,8 @@ export const useApp = create<AppState>((set, get) => ({
 
   cycle(delta) {
     const { tabs, activeId } = get();
+    // from the sessions, the first press returns to the tab you were on
+    if (inSessions(get())) return get().activate(activeId);
     const i = tabs.findIndex((t) => t.id === activeId);
     get().activate(tabs[(i + delta + tabs.length) % tabs.length].id);
   },
@@ -291,6 +298,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (!tab) return;
     const r = resolveInput(input, getSettings().searchEngine);
     if (!r) return;
+    get().activate(tabId);
     set((st) => ({ omni: { ...st.omni, focused: false, dirty: false, value: "" } }));
     if (r.type === "internal") {
       if (r.kind === "workstation") void get().openWorkstation();
@@ -349,6 +357,7 @@ export const useApp = create<AppState>((set, get) => ({
     }
     const active = s.activeTab();
     if (isBlankNewTab(active)) {
+      get().activate(active.id);
       get().patchTab(active.id, { kind, url: "", title: defaultTitleFor(kind, ""), section });
       return;
     }
@@ -357,12 +366,12 @@ export const useApp = create<AppState>((set, get) => ({
 
   goHistory(delta) {
     const tab = get().activeTab();
-    if (tab.kind === "web") void call("view_history", { label: tabLabel(tab.id), delta });
+    if (!inSessions(get()) && tab.kind === "web") void call("view_history", { label: tabLabel(tab.id), delta });
   },
 
   reload() {
     const tab = get().activeTab();
-    if (tab.kind !== "web") return;
+    if (inSessions(get()) || tab.kind !== "web") return;
     if (tab.loading) void call("view_stop", { label: tabLabel(tab.id) });
     else void call("view_reload", { label: tabLabel(tab.id) });
   },
@@ -386,7 +395,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   toggleBookmark(url, title) {
     const tab = get().activeTab();
-    const u = url ?? (tab.kind === "web" ? tab.url : "");
+    const u = url ?? (tab.kind === "web" && !inSessions(get()) ? tab.url : "");
     if (!isWebUrl(u)) return;
     const norm = (x: string) => x.replace(/\/$/, "");
     const existing = get().bookmarks.find((b) => norm(b.url) === norm(u));
