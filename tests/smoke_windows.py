@@ -128,13 +128,31 @@ def warn(message):
 
 
 def report_profile_location(folder):
-    """Portable mode promises the web profile stays beside the exe. Reported, not failed: see HANDOFF."""
+    """Where the web engine keeps its working files. Reported, not failed: see HANDOFF."""
     if os.path.isdir(os.path.join(folder, "ThreadixData", "webview", "EBWebView")):
         print("PASS web profile is beside the exe (portable)")
         return
-    local = os.path.join(os.environ.get("LOCALAPPDATA", ""), "app.threadix.browser", "EBWebView")
-    where = local if os.path.isdir(local) else "an unknown folder"
-    warn(f"portable web profile is NOT beside the exe; it is in {where}")
+    # T05: the engine works in %LOCALAPPDATA%/Threadix/work/<hash> on purpose (saved logins are kept
+    # sealed in the data folder, the engine's own copy is wiped on lock, on quit and at the next start).
+    work = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Threadix", "work")
+    if os.path.isdir(work):
+        print(f"INFO engine working folder is {work} (by design since T05; wiped on lock and quit)")
+        return
+    warn("could not find the web engine's working folder (neither beside the exe nor under LOCALAPPDATA/Threadix/work)")
+
+
+def report_sealed_files(folder):
+    """T05: user data is sealed files (*.bin). A plain data/*.json file would mean private data in clear text."""
+    root = os.path.join(folder, "ThreadixData")
+    sealed = sorted(n for n in os.listdir(root) if n.endswith(".bin")) if os.path.isdir(root) else []
+    plain = os.path.join(root, "data")
+    leaked = [n for n in os.listdir(plain) if n.endswith(".json")] if os.path.isdir(plain) else []
+    if leaked:
+        raise Failed(f"plain-text data files were written: {', '.join(leaked)}")
+    if sealed:
+        print(f"PASS data is kept in sealed files ({', '.join(sealed)}) and no plain data/*.json exists")
+    else:
+        warn("no sealed *.bin file in ThreadixData after start-up; nothing was saved yet")
 
 
 def diagnostics():
@@ -174,8 +192,10 @@ def main():
         proc = subprocess.Popen([os.path.join(folder, EXE_NAME)], cwd=folder, env=env)
 
         wait_until(proc, "window appears", lambda: visible_window(proc.pid))
+        # T05: the store no longer creates a plain "data" folder (that name is only read, to import
+        # files from older builds); its sealed files appear later. The folder itself is the marker.
         wait_until(proc, "portable data folder is created",
-                   lambda: os.path.isdir(os.path.join(folder, "ThreadixData", "data")))
+                   lambda: os.path.isdir(os.path.join(folder, "ThreadixData")))
         with sync_playwright() as p:
             wait_until(proc, "lock setup screen renders", lambda: ui_shows(p, port, LOCK_MARKER, pin=PIN))
             wait_until(proc, "setting a PIN opens the interface", lambda: ui_shows(p, port, UI_MARKER))
@@ -185,6 +205,7 @@ def main():
             raise Failed("the window disappeared")
         print(f"PASS still running after {SETTLE} s")
         report_profile_location(folder)
+        report_sealed_files(folder)
         code = 0
     except Failed as e:
         print(f"FAIL {e}", flush=True)

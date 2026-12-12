@@ -123,7 +123,7 @@ with sync_playwright() as p:
 
     # 9. chip menu and reorder
     chips().nth(0).click(); chips().nth(1).click(); pg.wait_for_timeout(300)
-    chips().nth(1).click(button="right"); pg.get_by_role("menuitem", name="Edit…").click(); pg.fill('input[aria-label="Name"]', "Handbook"); pg.get_by_role("button", name="Save").click(); pg.wait_for_timeout(400)
+    chips().nth(1).click(button="right"); pg.get_by_role("menuitem", name="Edit…").click(); pg.fill('input[aria-label="Name"]', "Handbook"); pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(400)
     check("rename shows on the chip and the pane header", chips().nth(1).inner_text() == "Handbook" and pg.locator('.pn[aria-label="Handbook"]').count() == 1)
     chips().nth(1).focus(); pg.keyboard.press("Alt+ArrowLeft"); pg.wait_for_timeout(400)
     check("Alt+Left moves a chip left", chips().first.inner_text() == "Handbook", chips().all_inner_texts())

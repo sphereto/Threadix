@@ -13,6 +13,9 @@ updates:
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: "tauri-plugin-*"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # sysinfo is 0.x, so a minor bump can change the API (0.40 made System::new() return a Result)
+      - dependency-name: "sysinfo"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: npm
     directory: /
     schedule:

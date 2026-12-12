@@ -3,11 +3,13 @@ use std::{collections::HashSet, sync::Mutex};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, Manager};
 
-pub struct Stats(pub Mutex<System>);
+/// `System::new()` can fail since sysinfo 0.40, so the handle is optional: a failed start-up never
+/// panics, it only means the memory figure reads 0 until the system answers.
+pub struct Stats(pub Mutex<Option<System>>);
 
 impl Default for Stats {
     fn default() -> Self {
-        Self(Mutex::new(System::new()))
+        Self(Mutex::new(System::new().ok()))
     }
 }
 
@@ -35,7 +37,13 @@ pub async fn app_info() -> Result<Value, String> {
 /// Memory used by Threadix *including* its webview helper processes.
 #[tauri::command]
 pub async fn app_stats(stats: tauri::State<'_, Stats>) -> Result<Value, String> {
-    let mut sys = stats.0.lock().unwrap();
+    let mut guard = stats.0.lock().unwrap();
+    if guard.is_none() {
+        *guard = System::new().ok();
+    }
+    let Some(sys) = guard.as_mut() else {
+        return Ok(json!({ "memoryBytes": 0, "processes": 0 }));
+    };
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,

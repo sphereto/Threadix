@@ -88,19 +88,19 @@ with sync_playwright() as p:
     pg.get_by_placeholder("Current PIN or passphrase").fill("111111")
     pg.get_by_placeholder("New PIN or passphrase").fill("a long passphrase here")
     pg.get_by_placeholder("New one again").fill("a long passphrase here")
-    pg.get_by_role("button", name="Save").click(); pg.wait_for_timeout(400)
+    pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(400)
     check("wrong current secret is refused", "Wrong" in pg.locator(".lk-msg.err").inner_text(), pg.locator(".lk-set").all_inner_texts())
     pg.get_by_placeholder("Current PIN or passphrase").fill("123456")
     pg.get_by_placeholder("New PIN or passphrase").fill("a long passphrase here")
     pg.get_by_placeholder("New one again").fill("a long passphrase here")
-    pg.get_by_role("button", name="Save").click(); pg.wait_for_timeout(400)
+    pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(400)
     check("change is confirmed", "Changed" in pg.locator(".lk-msg.ok").inner_text())
     pg.get_by_placeholder("New PIN or passphrase").count()
     check("a too-short new secret is rejected before sending",
           (pg.get_by_role("button", name="Change…").click() or True)
           and (pg.get_by_placeholder("New PIN or passphrase").fill("short") or True)
           and "6-digit" in pg.locator(".lk-msg.err").inner_text()
-          and pg.get_by_role("button", name="Save").is_disabled())
+          and pg.get_by_role("button", name="Save", exact=True).is_disabled())
     pg.get_by_role("button", name="Cancel").click()
 
     # 6. Lock again: now a passphrase field; the old PIN no longer works
