@@ -3861,6 +3861,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tempfile",
  "threadix-security",
+ "threadix-storage",
  "url",
  "zeroize",
 ]

@@ -62,11 +62,20 @@ per open session (no `"tab"` key any more). Event `ws://changed Workspace` when 
 
 Until T6, `src/lib/ws-local.ts` answers these commands inside the interface. Its rules are the reference for T6.
 
+Clarifications (T5): while locked these commands fail with `"locked"` (the gate already refuses them first).
+Settings gain `forgetLoginsOnExit` (default false). `vault://status {ok}` is also emitted by storage: `false` when a
+save fails, `true` when saving works again. `kv` values keep the old limits (16 MB each); a download that starts while
+locked is refused.
+
 ## Storage (T5)
 No change the interface can see: `settings_*`, `kv_*` and download commands keep their shapes.
 
 ## Power and resilience (T7)
-Settings gain `autoLockMinutes` (default 30, 0 = never), `suspendAfterMinutes` (default 10), `unloadAfterMinutes` (default 60, 0 = never).
+Settings gain `autoLockMinutes` (default 30, 0 = never), `suspendAfterMinutes` (default 10, 0 = never), `unloadAfterMinutes` (default 60, 0 = never).
+These are defaults only (confirmed by the user 2026-12-12). Every one is a user setting: nothing in Rust or the interface may hard-code a
+timeout. Defaults live in one place (the settings defaults), values are read from settings at the moment they are used, and a change
+applies at once without a restart. Valid range 0 to 1440 minutes; an unload value below the suspend value (both non-zero) is
+raised to the suspend value. Settings page "Power" (T7) edits all three.
 They apply to hidden pages: tabs behind the shown one and sessions that are closed. "Unload" frees the page from memory (its logins stay); it loads again when shown.
 Events: `view://error {label, reason}` (stuck page), `view://crashed {label}` (renderer died; reloaded once automatically),
 `vault://status {ok}`. Command `diag_report` returns a text report with no URLs, titles or secrets.

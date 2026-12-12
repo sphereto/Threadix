@@ -30,6 +30,8 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 # (already in the lockfile through threadix-security, so nothing new is downloaded).
 threadix-security = { path = "../crates/security" }
 zeroize = "1"
+# T05: atomic writes and the shared-cookie-jar key. A workspace crate: nothing new is downloaded.
+threadix-storage = { path = "../crates/storage" }
 
 [dev-dependencies]
 tempfile.workspace = true

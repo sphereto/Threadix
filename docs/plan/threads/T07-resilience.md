@@ -13,7 +13,8 @@ Phase B. Depends on: T5, T6.
 - `src/features/status/**` (error panel and banner)
 
 ## Steps
-- Suspend and unload apply to hidden tabs and closed sessions: suspend after 10 minutes, unload after 60 (settings, 0 = never). Unloading frees memory but keeps the logins.
+- Suspend and unload apply to hidden tabs and closed sessions. Defaults: suspend after 10 minutes, unload after 60 (0 = never). Unloading frees memory but keeps the logins.
+- No hard-coded timeouts (user rule): auto-lock, suspend and unload are all settings, defaults kept in one place, read at the moment of use so a change applies at once, range 0 to 1440, edited on the Power settings page. Add a test that changes each value and sees the new behaviour without a restart.
 - Auto-lock when idle; low memory then suspend for hidden views.
 - Stuck-page panel with retry; save-failed and drive-removed banner.
 - WebView2 `ProcessFailed`: reload once, then show the panel.

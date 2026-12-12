@@ -19,6 +19,9 @@ Phase B. Depends on: T3, T5.
 - Separate data folder per isolated session via `view_create` profile.
 - Import M1 tabs from `kv` key `app`.
 - Restore tabs, panes and widths after unlock.
+- Saved logins (T5, see `docs/handoffs/T05.md`): right after an isolated session's page is created and before it loads, call `vault::restore_into(app, &webview, jar)`; when a session is deleted (and when its profile is removed) call `vault::forget_session(app, id)`. If shared tabs get an engine profile different from `ui`, restore them with `restore_into` too.
+- Give every page you build the engine working folder: `if let Some(d) = crate::vault::work_dir() { builder = builder.data_directory(d.to_path_buf()); }`. You own `views.rs` (`view_create`). `overlay.rs` and the `ui` builder in `lib.rs` need the same line: make the `lib.rs` edit as a marked registration point, and list `overlay.rs` under Contract requests. Administrator runs ignore `WEBVIEW2_USER_DATA_FOLDER`, so all three must agree.
+- Each isolated session must also get its own engine data folder under that working folder, so two sessions on one site hold two logins (this is the acceptance test). Describe what you did on the Windows side in HANDOFF.md.
 
 ## Acceptance
 - Two isolated sessions on one site hold two different logins on Windows.

@@ -1,5 +1,20 @@
-import type { ComponentType } from "react";
+import { createElement, type ComponentType } from "react";
+import { Row, Toggle } from "../../components/Controls";
+import { patchSettings, useSettings } from "../../state/settings";
 import Security from "./Security";
+
+/** Settings → Saved logins (T05). One row, so it lives here instead of in a file of its own. */
+function Logins() {
+  const forget = useSettings((s) => s.forgetLoginsOnExit);
+  return createElement(
+    Row,
+    {
+      title: "Forget saved logins on exit",
+      hint: "Logins are kept encrypted so you stay signed in after locking or restarting. Turn this on to be signed out of every site each time you quit",
+    },
+    createElement(Toggle, { label: "Forget saved logins on exit", on: forget, onChange: (v: boolean) => patchSettings({ forgetLoginsOnExit: v }) }),
+  );
+}
 
 /**
  * Settings sections added by threads: put the component in this folder and add one line here.
@@ -7,4 +22,5 @@ import Security from "./Security";
  */
 export const EXTRA_SECTIONS: { id: string; label: string; Component: ComponentType }[] = [
   { id: "security", label: "Lock", Component: Security }, // T02
+  { id: "logins", label: "Saved logins", Component: Logins }, // T05
 ];

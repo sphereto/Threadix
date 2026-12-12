@@ -1,8 +1,10 @@
-//! Tests marked `#[ignore = "BUG: ..."]` describe behaviour that is wrong today. They are listed
-//! as ignored in CI; run them with `cargo test -p threadix -- --ignored` and drop the attribute
-//! when the bug is fixed.
+//! Tests marked `#[ignore = "BUG: ..."]` describe behaviour that is wrong today. (None are left:
+//! T05 fixed the three `sanitize` bugs T04 found.)
 use super::*;
-use crate::store::store_tests::{store_at, TempDir};
+use crate::{
+    persist::persist_tests::TestKeys,
+    store::store_tests::{store_at, TempDir},
+};
 
 fn entry(id: &str, state: &str) -> Download {
     Download {
@@ -21,13 +23,19 @@ fn entry(id: &str, state: &str) -> Download {
     }
 }
 
-fn load_from(dir: &Path, entries: &[Download]) -> Downloads {
+/// Starts an app with an old plain `downloads.json` holding `entries`, unlocked.
+fn load_from(dir: &Path, entries: &[Download]) -> (Downloads, Arc<TestKeys>) {
     fs::write(
         dir.join("downloads.json"),
         serde_json::to_string(entries).unwrap(),
     )
     .unwrap();
-    Downloads::load(&store_at(dir))
+    let (store, keys) = store_at(dir);
+    (Downloads::load(&store), keys)
+}
+
+fn items(state: &Downloads) -> Vec<Download> {
+    state.list.read(|d| d.items.clone()).unwrap()
 }
 
 #[test]
@@ -54,13 +62,11 @@ fn sanitize_limits_length_in_characters_not_bytes() {
 }
 
 #[test]
-#[ignore = "BUG: shortening a long name cuts off its extension"]
 fn sanitize_keeps_the_extension_of_a_long_name() {
     assert!(sanitize(&format!("{}.pdf", "a".repeat(200))).ends_with(".pdf"));
 }
 
 #[test]
-#[ignore = "BUG: reserved Windows device names pass through unchanged"]
 fn sanitize_renames_reserved_windows_names() {
     for name in ["CON", "nul", "com1.txt", "LPT9.log"] {
         assert_ne!(sanitize(name), name);
@@ -68,7 +74,6 @@ fn sanitize_renames_reserved_windows_names() {
 }
 
 #[test]
-#[ignore = "BUG: trimming dots can leave a trailing space, which Windows drops silently"]
 fn sanitize_leaves_no_trailing_space() {
     assert_eq!(sanitize("report ."), "report");
 }
@@ -108,52 +113,183 @@ fn written_len_sees_the_engine_temp_file() {
 }
 
 #[test]
+fn sanitize_names_that_are_too_long_keep_their_extension_and_never_end_in_a_space() {
+    let long = format!("{} .pdf", "a".repeat(300));
+    let got = sanitize(&long);
+    assert!(got.ends_with(".pdf") && got.chars().count() <= 180);
+    assert!(!got.trim_end_matches(".pdf").ends_with(' '));
+    // an absurd "extension" is just cut like any other text
+    assert_eq!(
+        sanitize(&format!("a.{}", "b".repeat(300))).chars().count(),
+        180
+    );
+}
+
+#[test]
+fn sanitize_only_renames_real_device_names() {
+    assert_eq!(sanitize("CON"), "_CON");
+    assert_eq!(sanitize("com9.txt"), "_com9.txt");
+    for fine in [
+        "COM0",
+        "COM10",
+        "console.txt",
+        "lpt",
+        "nullable.zip",
+        "AUXILIARY",
+    ] {
+        assert_eq!(sanitize(fine), fine, "{fine}");
+    }
+}
+
+#[test]
 fn load_marks_interrupted_downloads_as_failed() {
     let tmp = TempDir::new();
-    let state = load_from(tmp.path(), &[entry("a", "progress"), entry("b", "done")]);
+    let (state, _k) = load_from(tmp.path(), &[entry("a", "progress"), entry("b", "done")]);
     let a = find(&state, "a").unwrap();
     assert_eq!(a.state, "failed");
-    assert_eq!(a.error.as_deref(), Some("Interrupted when Threadix closed"));
+    assert_eq!(a.error.as_deref(), Some(INTERRUPTED));
     let b = find(&state, "b").unwrap();
     assert_eq!((b.state.as_str(), b.error), ("done", None));
-    assert_eq!(state.seq.load(Ordering::SeqCst), 2);
 }
 
 #[test]
-fn load_starts_empty_without_a_readable_list() {
+fn a_download_still_being_watched_is_not_called_interrupted() {
     let tmp = TempDir::new();
-    let store = store_at(tmp.path());
-    assert!(Downloads::load(&store).list.lock().unwrap().is_empty());
-    fs::write(tmp.path().join("downloads.json"), "{not json").unwrap();
-    assert!(Downloads::load(&store).list.lock().unwrap().is_empty());
+    let (store, keys) = store_at(tmp.path());
+    let state = Downloads::load(&store);
+    state.list.edit(|d| d.items.push(entry("a", "progress")));
+    state.persist();
+    guard(&state.active).insert("a".into());
+    state.flush_and_forget(); // a lock...
+    keys.set_open(true); // ...and an unlock, while the transfer runs on
+    assert_eq!(find(&state, "a").unwrap().state, "progress");
 }
 
 #[test]
-fn persist_round_trips_with_the_field_names_the_ui_reads() {
+fn a_transfer_that_ended_while_locked_is_recorded_at_the_next_unlock() {
     let tmp = TempDir::new();
-    let state = load_from(tmp.path(), &[]);
-    state.list.lock().unwrap().push(entry("a", "done"));
+    let (store, keys) = store_at(tmp.path());
+    let state = Downloads::load(&store);
+    fs::write(tmp.path().join("a.zip"), [0u8; 42]).unwrap();
+    let mut e = entry("a", "progress");
+    e.path = tmp.path().join("a.zip").to_string_lossy().into_owned();
+    state.list.edit(|d| d.items.push(e.clone()));
+    state.persist();
+    guard(&state.active).insert("a".into());
+    state.flush_and_forget();
+    keys.set_open(false);
+    guard(&state.ended_while_locked).push(Ended {
+        url: e.url.clone(),
+        path: Some(PathBuf::from(&e.path)),
+        success: true,
+    });
+    keys.set_open(true);
+    let a = find(&state, "a").unwrap();
+    assert_eq!((a.state.as_str(), a.bytes, a.total), ("done", 42, Some(42)));
+}
+
+#[test]
+fn finish_in_matches_by_path_then_by_url_and_ignores_finished_entries() {
+    let mut list = vec![entry("a", "progress"), entry("b", "done")];
+    assert!(finish_in(
+        &mut list,
+        "https://example.com/zzz",
+        Some(Path::new("zzz")),
+        true
+    )
+    .is_none());
+    let d = finish_in(&mut list, "https://example.com/a.zip", None, false).unwrap();
+    assert_eq!(
+        (d.state.as_str(), d.error.as_deref()),
+        ("failed", Some("The download didn't complete"))
+    );
+    assert!(
+        finish_in(&mut list, "https://example.com/b.zip", None, true).is_none(),
+        "already done"
+    );
+}
+
+#[test]
+fn load_starts_empty_without_a_list() {
+    let tmp = TempDir::new();
+    let (store, _k) = store_at(tmp.path());
+    assert!(items(&Downloads::load(&store)).is_empty());
+}
+
+#[test]
+fn a_damaged_old_list_is_kept_encrypted_and_not_overwritten() {
+    let tmp = TempDir::new();
+    fs::write(
+        tmp.path().join("downloads.json"),
+        "{not json https://private-marker-4f9c2a.example",
+    )
+    .unwrap();
+    let (store, _k) = store_at(tmp.path());
+    let state = Downloads::load(&store);
+    assert!(items(&state).is_empty());
+    assert!(!tmp.path().join("downloads.json").exists());
+    assert!(tmp.path().join("downloads.json.damaged.bin").exists());
+    let bytes = fs::read(tmp.path().join("downloads.json.damaged.bin")).unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("private-marker"));
+    assert!(state.take_notes().iter().any(|n| n.contains("damaged")));
+}
+
+#[test]
+fn the_old_list_is_imported_and_the_plain_file_deleted() {
+    let tmp = TempDir::new();
+    let (state, _k) = load_from(tmp.path(), &[entry("a", "done")]);
+    assert_eq!(find(&state, "a").unwrap().name, "a.zip");
+    assert!(!tmp.path().join("downloads.json").exists());
+    assert!(tmp.path().join("downloads.bin").exists());
+}
+
+#[test]
+fn the_saved_list_is_ciphertext_and_round_trips_with_the_field_names_the_ui_reads() {
+    let tmp = TempDir::new();
+    let (state, keys) = load_from(tmp.path(), &[]);
+    state.list.edit(|d| d.items.push(entry("a", "done")));
     state.persist();
 
-    let raw = fs::read_to_string(tmp.path().join("downloads.json")).unwrap();
-    let json: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    let mut keys: Vec<_> = json[0].as_object().unwrap().keys().cloned().collect();
-    keys.sort();
+    let raw = fs::read(tmp.path().join("downloads.bin")).unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("example.com"));
+
+    let keys_of = |d: &Download| {
+        let mut k: Vec<_> = serde_json::to_value(d)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        k.sort();
+        k
+    };
     assert_eq!(
-        keys,
+        keys_of(&entry("a", "done")),
         [
             "bytes", "error", "finished", "host", "id", "name", "path", "speed", "started",
             "state", "total", "url"
         ]
     );
-    let again = Downloads::load(&store_at(tmp.path()));
+    state.flush_and_forget();
+    let again = Downloads::load(&Store::open(tmp.path().to_path_buf(), keys).unwrap());
     assert_eq!(find(&again, "a").unwrap().name, "a.zip");
+}
+
+#[test]
+fn nothing_can_be_listed_or_found_while_locked() {
+    let tmp = TempDir::new();
+    let (state, keys) = load_from(tmp.path(), &[entry("a", "done")]);
+    state.flush_and_forget();
+    keys.set_open(false);
+    assert_eq!(find(&state, "a").unwrap_err(), "locked");
+    assert!(state.list.read(|d| d.items.len()).is_none());
 }
 
 #[test]
 fn find_reports_an_unknown_id() {
     let tmp = TempDir::new();
-    let state = load_from(tmp.path(), &[]);
+    let (state, _k) = load_from(tmp.path(), &[]);
     assert_eq!(find(&state, "nope").unwrap_err(), "download not found");
     assert_eq!(json_id("d1"), serde_json::json!({ "id": "d1" }));
 }

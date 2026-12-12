@@ -8,6 +8,7 @@ export interface Settings {
   density: Density;
   blockTrackers: boolean;
   clearOnExit: boolean;
+  forgetLoginsOnExit: boolean; // T05
   sendDnt: boolean;
   paneCount: 2 | 3 | 4;
   syncScroll: boolean;
@@ -27,6 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
   density: "comfortable",
   blockTrackers: true,
   clearOnExit: false,
+  forgetLoginsOnExit: false,
   sendDnt: true,
   paneCount: 3,
   syncScroll: false,

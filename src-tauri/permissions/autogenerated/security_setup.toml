@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-security-setup"
+description = "Enables the security_setup command without any pre-configured scope."
+commands.allow = ["security_setup"]
+
+[[permission]]
+identifier = "deny-security-setup"
+description = "Denies the security_setup command without any pre-configured scope."
+commands.deny = ["security_setup"]

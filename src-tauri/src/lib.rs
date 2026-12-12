@@ -2,21 +2,20 @@ mod app;
 mod content;
 mod downloads;
 mod overlay;
+mod persist; // T05: encrypted, lazily loaded documents
 mod portable;
 // T02 (lock): `pub` so T5/T7 can call `security::lock` and `Security::with_key`.
 pub mod security;
 mod store;
 mod util;
+mod vault; // T05: saved logins, engine data wipe, lock/exit hooks
 mod views;
 
-use std::{
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
-};
+use std::time::Duration;
 use tauri::{
     webview::WebviewBuilder,
     window::{Color, WindowBuilder},
-    LogicalPosition, Manager, RunEvent, WebviewUrl, WindowEvent,
+    LogicalPosition, Manager, WebviewUrl, WindowEvent,
 };
 use tauri_plugin_window_state::StateFlags;
 
@@ -28,6 +27,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(security::Security::open(&store.dir)); // T02: starts locked
     app.manage(downloads::Downloads::load(&store));
     app.manage(store);
+    vault::install(&handle); // T05: needs Store, Security and Downloads managed
     app.manage(overlay::OverlayState::default());
     app.manage(app::Stats::default());
     app.manage(util::RateLimit::default());
@@ -88,9 +88,8 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let cleared = AtomicBool::new(false);
-
     portable::prepare();
+    vault::prepare(); // T05: engine working folder outside the data folder (after portable)
 
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     // The window-state plugin writes to the OS config dir, which a portable install must not touch.
@@ -155,18 +154,6 @@ pub fn run() {
         ]))
         .build(tauri::generate_context!())
         .expect("error while building Threadix")
-        .run(move |app, event| {
-            if let RunEvent::ExitRequested { .. } = event {
-                // "Clear cookies & site data on exit". Durable app data lives in Rust-owned
-                // JSON files, so this can't touch bookmarks, tabs or settings.
-                if !cleared.swap(true, Ordering::SeqCst)
-                    && app.state::<store::Store>().flag("clearOnExit", false)
-                {
-                    if let Some(ui) = app.get_webview("ui") {
-                        let _ = ui.clear_all_browsing_data();
-                        std::thread::sleep(Duration::from_millis(800));
-                    }
-                }
-            }
-        });
+        // T05: quitting saves logins and clears the engine's data first (see vault.rs).
+        .run(|app, event| vault::on_run_event(app, &event));
 }

@@ -6,6 +6,16 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::{fs, path::PathBuf};
 use threadix_storage::fsutil::atomic_write;
 
+/// Where a loaded value came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// No file yet: this is the default value.
+    Fresh,
+    Main,
+    /// The main file was damaged or missing; the last good copy was used.
+    Backup,
+}
+
 pub struct SealedFile {
     main: PathBuf,
     backup: PathBuf,
@@ -43,16 +53,49 @@ impl SealedFile {
         ))
     }
 
-    /// No file yet is fine (the default value). The backup is read only if the main file is damaged.
+    /// No file yet is fine (the default value). The backup is read if the main file is damaged or
+    /// has gone missing while a backup exists.
     pub fn load<T: DeserializeOwned + Default>(&self, key: &VaultKey) -> Result<T> {
+        self.load_with_source(key).map(|(value, _)| value)
+    }
+
+    /// Like `load`, and says where the value came from, so the caller can tell a recovery from a
+    /// normal read (and from a first run).
+    pub fn load_with_source<T: DeserializeOwned + Default>(
+        &self,
+        key: &VaultKey,
+    ) -> Result<(T, Source)> {
+        let from_backup = |this: &Self| match this.read_one::<T>(&this.backup, key)? {
+            Some(v) => Ok((v, Source::Backup)),
+            None => Err(Error::Corrupt(this.what)),
+        };
         match self.read_one::<T>(&self.main, key) {
-            Ok(Some(d)) => Ok(d),
-            Ok(None) => Ok(T::default()),
-            Err(Error::Corrupt(_)) => self
-                .read_one::<T>(&self.backup, key)?
-                .ok_or(Error::Corrupt(self.what)),
+            Ok(Some(v)) => Ok((v, Source::Main)),
+            Ok(None) => match self.read_one::<T>(&self.backup, key) {
+                Ok(Some(v)) => Ok((v, Source::Backup)),
+                Ok(None) => Ok((T::default(), Source::Fresh)),
+                Err(e) => Err(e),
+            },
+            Err(Error::Corrupt(_)) => from_backup(self),
             Err(e) => Err(e),
         }
+    }
+
+    /// For a file that cannot be read at all (main and backup both damaged): moves both to
+    /// `<name>.damaged` so a later save does not overwrite them. They stay encrypted. Returns
+    /// true if anything was moved.
+    pub fn set_aside(&self) -> bool {
+        let mut moved = false;
+        for path in [&self.main, &self.backup] {
+            if path.exists() {
+                let mut to = path.as_os_str().to_owned();
+                to.push(".damaged");
+                let to = PathBuf::from(to);
+                let _ = fs::remove_file(&to);
+                moved |= fs::rename(path, &to).is_ok();
+            }
+        }
+        moved
     }
 
     pub fn save<T: Serialize + DeserializeOwned>(&self, key: &VaultKey, data: &T) -> Result<()> {
@@ -97,6 +140,12 @@ impl<T: Serialize + DeserializeOwned + Default> TypedFile<T> {
     }
     pub fn save(&self, key: &VaultKey, data: &T) -> Result<()> {
         self.file.save(key, data)
+    }
+    pub fn load_with_source(&self, key: &VaultKey) -> Result<(T, Source)> {
+        self.file.load_with_source(key)
+    }
+    pub fn set_aside(&self) -> bool {
+        self.file.set_aside()
     }
     pub fn delete(&self) {
         self.file.delete();
@@ -147,5 +196,72 @@ mod tests {
             "other",
         );
         assert!(matches!(b.load(&k), Err(Error::Corrupt("other"))));
+    }
+
+    #[test]
+    fn a_missing_main_file_is_recovered_from_the_backup() {
+        let d = tempfile::tempdir().unwrap();
+        let k = key(d.path());
+        let f = TypedFile::<Thing>::new(
+            d.path().join("a.bin"),
+            d.path().join("a.bak"),
+            b"p",
+            "thing",
+        );
+        f.save(&k, &Thing { n: 1 }).unwrap();
+        f.save(&k, &Thing { n: 2 }).unwrap(); // main = 2, backup = 1
+        fs::remove_file(d.path().join("a.bin")).unwrap();
+        let (v, src) = f.load_with_source(&k).unwrap();
+        assert_eq!((v.n, src), (1, Source::Backup));
+    }
+
+    #[test]
+    fn source_tells_fresh_main_and_backup_apart() {
+        let d = tempfile::tempdir().unwrap();
+        let k = key(d.path());
+        let f = TypedFile::<Thing>::new(
+            d.path().join("a.bin"),
+            d.path().join("a.bak"),
+            b"p",
+            "thing",
+        );
+        assert_eq!(f.load_with_source(&k).unwrap().1, Source::Fresh);
+        f.save(&k, &Thing { n: 5 }).unwrap();
+        assert_eq!(f.load_with_source(&k).unwrap().1, Source::Main);
+        f.save(&k, &Thing { n: 6 }).unwrap();
+        fs::write(
+            d.path().join("a.bin"),
+            b"garbage garbage garbage garbage garbage",
+        )
+        .unwrap();
+        let (v, src) = f.load_with_source(&k).unwrap();
+        assert_eq!((v.n, src), (5, Source::Backup));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_set_aside_not_overwritten() {
+        let d = tempfile::tempdir().unwrap();
+        let k = key(d.path());
+        let f = TypedFile::<Thing>::new(
+            d.path().join("a.bin"),
+            d.path().join("a.bak"),
+            b"p",
+            "thing",
+        );
+        let junk = b"garbage garbage garbage garbage garbage";
+        fs::write(d.path().join("a.bin"), junk).unwrap();
+        fs::write(d.path().join("a.bak"), junk).unwrap();
+        assert!(matches!(f.load(&k), Err(Error::Corrupt("thing"))));
+        assert!(f.set_aside());
+        assert_eq!(fs::read(d.path().join("a.bin.damaged")).unwrap(), junk);
+        assert!(!d.path().join("a.bin").exists());
+        assert_eq!(f.load_with_source(&k).unwrap().1, Source::Fresh);
+        f.save(&k, &Thing { n: 9 }).unwrap();
+        assert_eq!(
+            fs::read(d.path().join("a.bin.damaged")).unwrap(),
+            junk,
+            "still there"
+        );
+        assert!(!f.set_aside() || d.path().join("a.bin.damaged").exists());
     }
 }

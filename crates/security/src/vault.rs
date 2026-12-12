@@ -38,6 +38,14 @@ pub struct VaultData {
     pub cookies: BTreeMap<String, Vec<StoredCookie>>,
 }
 
+/// The vault as a `TypedFile`, which the app keeps in memory with its `Persisted` wrapper.
+pub fn typed_file(
+    main: impl Into<PathBuf>,
+    backup: impl Into<PathBuf>,
+) -> crate::sealed::TypedFile<VaultData> {
+    crate::sealed::TypedFile::new(main, backup, AAD, "vault")
+}
+
 pub struct Vault(SealedFile);
 
 impl Vault {
@@ -90,6 +98,16 @@ mod tests {
             }],
         );
         d
+    }
+
+    #[test]
+    fn typed_file_and_vault_read_each_others_files() {
+        let d = tempfile::tempdir().unwrap();
+        let k = key(d.path());
+        let (m, b) = (d.path().join("vault.bin"), d.path().join("vault.bak"));
+        Vault::new(&m, &b).save(&k, &sample("a")).unwrap();
+        let t = typed_file(&m, &b);
+        assert_eq!(t.load(&k).unwrap().cookies, sample("a").cookies);
     }
 
     #[test]

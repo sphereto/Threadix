@@ -3,22 +3,32 @@
 //! (Webview engines expose no pause/cancel hook, so the UI doesn't offer them.)
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
     time::Duration,
 };
 use tauri::{webview::DownloadEvent, AppHandle, Manager, State};
+use threadix_security::{
+    keystore::VaultKey,
+    sealed::{Source, TypedFile},
+};
 
 use crate::{
-    store::{write_atomic, Store},
+    persist::{guard, Imported, Persisted},
+    store::{keep_encrypted, Store},
     util::{self, now_ms},
 };
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+/// The most entries kept in the list.
+const MAX_ITEMS: usize = 500;
+const INTERRUPTED: &str = "Interrupted when Threadix closed";
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Download {
     pub id: String,
@@ -36,41 +46,151 @@ pub struct Download {
     pub error: Option<String>,
 }
 
+/// What is saved: the list, encrypted, in `downloads.bin`.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
+#[serde(default)]
+pub struct DownloadDoc {
+    pub version: u32,
+    pub items: Vec<Download>,
+}
+
+/// A transfer that ended while the app was locked, so it could not be recorded then.
+struct Ended {
+    url: String,
+    path: Option<PathBuf>,
+    success: bool,
+}
+
 pub struct Downloads {
-    list: Mutex<Vec<Download>>,
-    file: PathBuf,
+    list: Persisted<DownloadDoc>,
     seq: AtomicU64,
+    /// Transfers this run is still watching. A "progress" entry that is not one of these was
+    /// interrupted by an exit or a crash.
+    active: Arc<Mutex<HashSet<String>>>,
+    ended_while_locked: Arc<Mutex<Vec<Ended>>>,
+}
+
+/// Marks the entry that `url` (and `path`, if the engine reported it) belongs to as finished.
+fn finish_in(
+    items: &mut [Download],
+    url: &str,
+    path: Option<&Path>,
+    success: bool,
+) -> Option<Download> {
+    let d = items.iter_mut().find(|d| {
+        d.state == "progress"
+            && match path {
+                Some(p) => Path::new(&d.path) == p,
+                None => d.url == url, // macOS never reports the path
+            }
+    })?;
+    d.bytes = fs::metadata(&d.path).map(|m| m.len()).unwrap_or(d.bytes);
+    d.total = success.then_some(d.bytes);
+    d.speed = 0.0;
+    d.finished = Some(now_ms());
+    if success {
+        d.state = "done".into();
+    } else {
+        d.state = "failed".into();
+        d.error = Some("The download didn't complete".into());
+    }
+    Some(d.clone())
 }
 
 impl Downloads {
+    /// Nothing is read here: the list opens on the first use after an unlock. The old plain
+    /// `downloads.json` is imported then and deleted.
     pub fn load(store: &Store) -> Self {
-        let file = store.dir.join("downloads.json");
-        let mut list: Vec<Download> = fs::read_to_string(&file)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        // Anything still "in progress" at launch was interrupted by the last exit.
-        for d in list.iter_mut().filter(|d| d.state == "progress") {
-            d.state = "failed".into();
-            d.error = Some("Interrupted when Threadix closed".into());
-        }
-        let seq = list.len() as u64;
+        let dir = store.dir.clone();
+        let active: Arc<Mutex<HashSet<String>>> = Arc::default();
+        let ended: Arc<Mutex<Vec<Ended>>> = Arc::default();
+        let list = Persisted::new(
+            TypedFile::new(
+                dir.join("downloads.bin"),
+                dir.join("downloads.bak"),
+                b"threadix/downloads/v2",
+                "downloads list",
+            ),
+            "downloads list",
+            store.keys(),
+        )
+        .with_status(store.status())
+        .after_load({
+            let (active, ended) = (active.clone(), ended.clone());
+            Box::new(move |doc: &mut DownloadDoc, source: Source, key: &VaultKey| {
+                let mut out = Imported::default();
+                let plain = dir.join("downloads.json");
+                if let Ok(raw) = fs::read(&plain) {
+                    let remove = {
+                        let (plain, dir) = (plain.clone(), dir.clone());
+                        move || {
+                            let _ = fs::remove_file(&plain);
+                            let _ = fs::remove_file(dir.join("downloads.tmp"));
+                        }
+                    };
+                    if source != Source::Fresh {
+                        out.cleanup = Some(Box::new(remove));
+                    } else if let Ok(list) = serde_json::from_slice::<Vec<Download>>(&raw) {
+                        doc.items = list;
+                        out.changed = true;
+                        out.cleanup = Some(Box::new(remove));
+                    } else if keep_encrypted(&raw, &dir.join("downloads.json.damaged.bin"), key) {
+                        out.cleanup = Some(Box::new(remove));
+                        out.notes.push("Your old downloads list was damaged, so it starts empty. A protected copy was kept as downloads.json.damaged.bin.".into());
+                    }
+                }
+                // Transfers that ended while we were locked.
+                for e in guard(&ended).drain(..) {
+                    out.changed |= finish_in(&mut doc.items, &e.url, e.path.as_deref(), e.success)
+                        .is_some();
+                }
+                // Anything still "in progress" that nobody is watching was interrupted.
+                let watching = guard(&active);
+                for d in doc
+                    .items
+                    .iter_mut()
+                    .filter(|d| d.state == "progress" && !watching.contains(&d.id))
+                {
+                    d.state = "failed".into();
+                    d.error = Some(INTERRUPTED.into());
+                    out.changed = true;
+                }
+                out
+            })
+        });
         Self {
-            list: Mutex::new(list),
-            file,
-            seq: AtomicU64::new(seq),
+            list,
+            seq: AtomicU64::new(0),
+            active,
+            ended_while_locked: ended,
         }
     }
 
     fn persist(&self) {
-        let list = self.list.lock().unwrap();
-        if let Ok(json) = serde_json::to_string(&*list) {
-            let _ = write_atomic(&self.file, &json);
-        }
+        let _ = self.list.save();
+    }
+
+    /// Opens the list now, so an old plain `downloads.json` is imported and deleted at the
+    /// first unlock and not whenever the Downloads page happens to be opened.
+    pub fn open_now(&self) {
+        let _ = self.list.read(|_| ());
+    }
+
+    /// The lock: save what is unsaved, then empty memory.
+    pub fn flush_and_forget(&self) {
+        self.list.flush_and_forget();
+    }
+
+    pub fn take_notes(&self) -> Vec<String> {
+        self.list.take_notes()
     }
 }
 
+/// Characters Windows refuses in a file name become `_`; names that are only dots or spaces
+/// vanish; device names (`CON`, `nul`, `com1.txt`...) get a leading `_`; and a long name is cut
+/// to 180 characters *without* losing its extension.
 fn sanitize(name: &str) -> String {
+    const MAX: usize = 180;
     let cleaned: String = name
         .chars()
         .map(|c| {
@@ -81,8 +201,33 @@ fn sanitize(name: &str) -> String {
             }
         })
         .collect();
-    let trimmed = cleaned.trim().trim_matches('.').to_string();
-    trimmed.chars().take(180).collect()
+    let edge = |c: char| c == '.' || c.is_whitespace();
+    let mut out = cleaned.trim_matches(edge).to_string();
+    let stem = out.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.ends_with(|c: char| ('1'..='9').contains(&c)));
+    if reserved {
+        out.insert(0, '_');
+    }
+    if out.chars().count() > MAX {
+        out = match out.rfind('.') {
+            Some(dot) if dot > 0 && out[dot..].chars().count() <= 20 => {
+                let ext = &out[dot..];
+                let keep = MAX - ext.chars().count();
+                let stem: String = out[..dot].chars().take(keep).collect();
+                format!("{}{ext}", stem.trim_end_matches(edge))
+            }
+            _ => out
+                .chars()
+                .take(MAX)
+                .collect::<String>()
+                .trim_end_matches(edge)
+                .to_string(),
+        };
+    }
+    out
 }
 
 fn unique_path(dir: &Path, name: &str) -> PathBuf {
@@ -119,10 +264,14 @@ fn broadcast(app: &AppHandle, d: &Download) {
 }
 
 /// Hooked into every web view's `on_download`. Return value: allow the download.
+/// While locked there is nowhere to record it, so it is refused.
 pub fn handle(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
     let state = app.state::<Downloads>();
     match event {
         DownloadEvent::Requested { url, destination } => {
+            if !app.state::<Store>().keys().unlocked() {
+                return false;
+            }
             let suggested = destination
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -162,38 +311,37 @@ pub fn handle(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
                 finished: None,
                 error: None,
             };
-            state.list.lock().unwrap().insert(0, d.clone());
+            guard(&state.active).insert(d.id.clone());
+            let recorded = state.list.edit(|doc| {
+                doc.version = 1;
+                doc.items.insert(0, d.clone());
+                doc.items.truncate(MAX_ITEMS);
+            });
+            if recorded.is_none() {
+                guard(&state.active).remove(&d.id);
+                return false;
+            }
+            state.persist();
             broadcast(app, &d);
             spawn_poller(app.clone(), d.id.clone(), target);
             true
         }
         DownloadEvent::Finished { url, path, success } => {
-            let finished = {
-                let mut list = state.list.lock().unwrap();
-                let hit = list.iter_mut().find(|d| {
-                    d.state == "progress"
-                        && match &path {
-                            Some(p) => Path::new(&d.path) == p.as_path(),
-                            None => d.url == url.as_str(), // macOS never reports the path
-                        }
-                });
-                hit.map(|d| {
-                    d.bytes = fs::metadata(&d.path).map(|m| m.len()).unwrap_or(d.bytes);
-                    d.total = success.then_some(d.bytes);
-                    d.speed = 0.0;
-                    d.finished = Some(now_ms());
-                    if success {
-                        d.state = "done".into();
-                    } else {
-                        d.state = "failed".into();
-                        d.error = Some("The download didn't complete".into());
-                    }
-                    d.clone()
-                })
-            };
-            if let Some(d) = finished {
-                broadcast(app, &d);
-                state.persist();
+            let ended = state
+                .list
+                .edit(|doc| finish_in(&mut doc.items, url.as_str(), path.as_deref(), success));
+            match ended {
+                Some(Some(d)) => {
+                    broadcast(app, &d);
+                    state.persist();
+                }
+                Some(None) => {}
+                // Locked: it is recorded at the next unlock.
+                None => guard(&state.ended_while_locked).push(Ended {
+                    url: url.to_string(),
+                    path,
+                    success,
+                }),
             }
             true
         }
@@ -218,21 +366,25 @@ fn written_len(path: &Path) -> u64 {
 
 fn spawn_poller(app: AppHandle, id: String, path: PathBuf) {
     std::thread::spawn(move || {
+        enum Poll {
+            Gone,
+            Tick(Box<Download>),
+        }
         let mut last = 0u64;
         let mut smooth = 0.0f64;
         for _ in 0..(6 * 3600 * 2) {
             std::thread::sleep(Duration::from_millis(500));
             let state = app.state::<Downloads>();
-            let snapshot = {
-                let mut list = state.list.lock().unwrap();
-                let Some(d) = list.iter_mut().find(|d| d.id == id) else {
-                    return;
+            let len = written_len(&path).max(last);
+            let inst = len.saturating_sub(last) as f64 / 0.5;
+            let polled = state.list.edit(|doc| {
+                let Some(d) = doc
+                    .items
+                    .iter_mut()
+                    .find(|d| d.id == id && d.state == "progress")
+                else {
+                    return Poll::Gone;
                 };
-                if d.state != "progress" {
-                    return;
-                }
-                let len = written_len(&path).max(last);
-                let inst = len.saturating_sub(last) as f64 / 0.5;
                 smooth = if smooth == 0.0 {
                     inst
                 } else {
@@ -241,26 +393,31 @@ fn spawn_poller(app: AppHandle, id: String, path: PathBuf) {
                 last = len;
                 d.bytes = len;
                 d.speed = smooth;
-                d.clone()
-            };
-            broadcast(&app, &snapshot);
+                Poll::Tick(Box::new(d.clone()))
+            });
+            match polled {
+                Some(Poll::Tick(d)) => broadcast(&app, &d),
+                Some(Poll::Gone) => break,
+                None => {} // locked: nothing to update until the next unlock
+            }
         }
+        guard(&app.state::<Downloads>().active).remove(&id);
     });
 }
 
 #[tauri::command]
 pub async fn downloads_list(state: State<'_, Downloads>) -> Result<Vec<Download>, String> {
-    Ok(state.list.lock().unwrap().clone())
+    state
+        .list
+        .read(|d| d.items.clone())
+        .ok_or_else(|| "locked".into())
 }
 
 fn find(state: &Downloads, id: &str) -> Result<Download, String> {
     state
         .list
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|d| d.id == id)
-        .cloned()
+        .read(|d| d.items.iter().find(|d| d.id == id).cloned())
+        .ok_or("locked")?
         .ok_or_else(|| "download not found".into())
 }
 
@@ -286,10 +443,15 @@ pub async fn download_remove(
     id: String,
     delete_file: bool,
 ) -> Result<(), String> {
-    let removed = {
-        let mut list = state.list.lock().unwrap();
-        list.iter().position(|d| d.id == id).map(|i| list.remove(i))
-    };
+    let removed = state
+        .list
+        .edit(|doc| {
+            doc.items
+                .iter()
+                .position(|d| d.id == id)
+                .map(|i| doc.items.remove(i))
+        })
+        .ok_or("locked")?;
     if let Some(d) = removed {
         if delete_file && d.state == "done" {
             let _ = fs::remove_file(&d.path);
@@ -307,16 +469,19 @@ fn json_id(id: &str) -> serde_json::Value {
 /// Remove every finished/failed entry from the list (files stay on disk).
 #[tauri::command]
 pub async fn downloads_clear(app: AppHandle, state: State<'_, Downloads>) -> Result<(), String> {
-    let ids: Vec<String> = {
-        let mut list = state.list.lock().unwrap();
-        let ids = list
-            .iter()
-            .filter(|d| d.state != "progress")
-            .map(|d| d.id.clone())
-            .collect();
-        list.retain(|d| d.state == "progress");
-        ids
-    };
+    let ids: Vec<String> = state
+        .list
+        .edit(|doc| {
+            let ids = doc
+                .items
+                .iter()
+                .filter(|d| d.state != "progress")
+                .map(|d| d.id.clone())
+                .collect();
+            doc.items.retain(|d| d.state == "progress");
+            ids
+        })
+        .ok_or("locked")?;
     state.persist();
     for id in ids {
         util::emit_ui(&app, "download://removed", json_id(&id));
