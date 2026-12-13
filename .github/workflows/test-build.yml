@@ -45,7 +45,7 @@ jobs:
           "zip=$zip" >> $env:GITHUB_OUTPUT
           (Get-FileHash "release/$zip" -Algorithm SHA256).Hash.ToLower() + "  $zip" | Set-Content release/SHA256SUMS.txt -Encoding ascii
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: threadix-portable-${{ github.run_number }}
           path: release/*
