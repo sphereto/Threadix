@@ -265,3 +265,49 @@ fn a_save_while_locked_is_refused_and_keeps_the_change() {
     keys.set_open(true);
     p.save().unwrap();
 }
+
+/// Lends the key like `TestKeys`, then runs one queued action, standing in for a change that
+/// arrives while a save is still writing.
+struct Interrupting {
+    keys: Arc<TestKeys>,
+    after: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl KeySource for Interrupting {
+    fn with_key(&self, f: &mut dyn FnMut(&VaultKey)) -> bool {
+        let lent = self.keys.with_key(f);
+        let queued = guard(&self.after).take();
+        if let Some(action) = queued {
+            action();
+        }
+        lent
+    }
+    fn unlocked(&self) -> bool {
+        self.keys.unlocked()
+    }
+}
+
+#[test]
+fn a_change_made_while_saving_is_saved_next_time() {
+    let d = temp();
+    let keys = Arc::new(Interrupting {
+        keys: TestKeys::new(d.path()),
+        after: Mutex::new(None),
+    });
+    let file = TypedFile::new(
+        d.path().join("d.bin"),
+        d.path().join("d.bak"),
+        b"test/doc",
+        "doc",
+    );
+    let p: Arc<Persisted<Doc>> = Arc::new(Persisted::new(file, "doc", keys.clone()));
+    p.edit(|d| d.items.push(1)).unwrap();
+    let writer = p.clone();
+    *guard(&keys.after) = Some(Box::new(move || {
+        writer.edit(|d| d.items.push(2)).unwrap();
+    }));
+    p.save().unwrap();
+    assert!(p.dirty(), "the second change has not been written yet");
+    p.flush_and_forget();
+    assert_eq!(p.read(|d| d.items.clone()).unwrap(), [1, 2]);
+}

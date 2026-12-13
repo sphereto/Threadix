@@ -139,6 +139,23 @@ pub fn is_risky(file_name: &str) -> bool {
         "iso",
         "vhd",
         "vhdx",
+        "img",
+        "msixbundle",
+        "appxbundle",
+        "appinstaller",
+        "appref-ms",
+        "msp",
+        "mst",
+        "ps2",
+        "vb",
+        "ws",
+        "scf",
+        "sct",
+        "inf",
+        "url",
+        "xll",
+        "diagcab",
+        "settingcontent-ms",
     ];
     let name = file_name.trim().trim_end_matches(['.', ' ']);
     name.rsplit_once('.')

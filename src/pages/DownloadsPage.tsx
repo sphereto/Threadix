@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "../features/panes/toast";
 import { call } from "../lib/tauri";
 import { dayGroup, fileCategory, type FileCategory } from "../lib/format";
 import { DownloadRow } from "../components/DownloadRow";
@@ -77,7 +78,7 @@ export function DownloadsPage() {
                     d={d}
                     onReveal={() => call("download_reveal", { id: d.id })}
                     onRetry={() => retryDownload(d.url)}
-                    onOpen={() => call("download_open", { id: d.id })}
+                    onOpen={() => call("download_open", { id: d.id }).catch(toast)}
                     more={
                       <>
                         <button
@@ -95,7 +96,7 @@ export function DownloadsPage() {
                           <div className="menu-pop" role="menu" onPointerDown={(e) => e.stopPropagation()}>
                             {d.state === "done" && (
                               <>
-                                <button role="menuitem" onClick={() => { setMenu(null); void call("download_open", { id: d.id }); }}><Icon name="file" /> Open</button>
+                                <button role="menuitem" onClick={() => { setMenu(null); void call("download_open", { id: d.id }).catch(toast); }}><Icon name="file" /> Open</button>
                                 <button role="menuitem" onClick={() => { setMenu(null); void call("download_reveal", { id: d.id }); }}><Icon name="folder" /> Show in folder</button>
                               </>
                             )}

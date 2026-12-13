@@ -5,8 +5,8 @@
 //! * This file connects them to Tauri: the five `security_*` commands, the invoke gate that makes
 //!   every other command fail with `"locked"`, and hiding the page views while locked.
 //!
-//! Until T5 lands, data on disk is still plain text. This lock stops use of the running app; it
-//! does not yet protect the files in the data folder.
+//! The files in the data folder are encrypted with a key that only an unlock provides (see
+//! `persist.rs` and `vault.rs`); locking drops it.
 //!
 //! For other threads: `lock(app, Reason::Idle)` locks (T7 auto-lock), `Security::on_lock` runs a
 //! callback just before the key is dropped, and `Security::with_key` lends the vault key (T5).
@@ -43,6 +43,7 @@ pub enum Reason {
 }
 
 type Hook = Box<dyn Fn(Reason) + Send + Sync>;
+type UnlockHook = Box<dyn Fn() + Send + Sync>;
 
 fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     // A panic elsewhere must not turn the lock screen into a second failure.
@@ -56,6 +57,9 @@ pub struct Security {
     unlocked: AtomicBool,
     views: Mutex<gate::Views>,
     hooks: Mutex<Vec<Hook>>,
+    unlock_hooks: Mutex<Vec<UnlockHook>>,
+    /// Held for the whole of a lock or unlock, so one can never land in the middle of the other.
+    transition: Mutex<()>,
 }
 
 impl Security {
@@ -70,6 +74,8 @@ impl Security {
             unlocked: AtomicBool::new(false),
             views: Mutex::default(),
             hooks: Mutex::default(),
+            unlock_hooks: Mutex::default(),
+            transition: Mutex::default(),
         }
     }
 
@@ -85,10 +91,20 @@ impl Security {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut lock::Lock) -> Result<T, String>) -> Result<T, String> {
-        let mut g = guard(&self.lock);
-        let l = g.as_mut().map_err(|e| e.clone())?;
-        let out = f(l)?;
-        self.unlocked.store(l.is_unlocked(), Ordering::Release);
+        let _turn = guard(&self.transition);
+        let was_unlocked = self.is_unlocked();
+        let out = {
+            let mut g = guard(&self.lock);
+            let l = g.as_mut().map_err(|e| e.clone())?;
+            let out = f(l)?;
+            self.unlocked.store(l.is_unlocked(), Ordering::Release);
+            out
+        };
+        if !was_unlocked && self.is_unlocked() {
+            for hook in guard(&self.unlock_hooks).iter() {
+                hook();
+            }
+        }
         Ok(out)
     }
 
@@ -107,6 +123,7 @@ impl Security {
     /// Closes the gate, runs the `on_lock` callbacks while the key is still held, then drops the
     /// key. Returns false if it was already locked.
     pub fn lock(&self, reason: Reason) -> bool {
+        let _turn = guard(&self.transition);
         if !self.unlocked.swap(false, Ordering::AcqRel) {
             return false;
         }
@@ -122,6 +139,13 @@ impl Security {
     /// For T5 and T7. Runs before the key is dropped; `with_key` still works inside it.
     pub fn on_lock(&self, hook: impl Fn(Reason) + Send + Sync + 'static) {
         guard(&self.hooks).push(Box::new(hook));
+    }
+
+    /// Runs `hook` each time the app goes from locked to unlocked (first setup included).
+    /// The hook holds up the unlock, so it hands slow work to another thread, and it must not
+    /// call `setup`, `unlock`, `lock` or `change_secret`.
+    pub fn on_unlock(&self, hook: impl Fn() + Send + Sync + 'static) {
+        guard(&self.unlock_hooks).push(Box::new(hook));
     }
 
     /// Lends the vault key. `None` while locked. Don't call this from inside `with_key`.
@@ -170,6 +194,10 @@ fn show_again(app: &AppHandle) {
 pub fn lock(app: &AppHandle, reason: Reason) -> Result<(), String> {
     let sec = app.try_state::<Security>().ok_or("security is not ready")?;
     sec.lock(reason);
+    if sec.is_unlocked() {
+        // Someone unlocked again while the lock hooks were finishing.
+        return Ok(());
+    }
     hide_everything(app);
     util::emit_ui(app, "security://locked", json!({ "reason": reason }));
     // A page view that was still being created when the lock happened appears a moment later.
@@ -359,6 +387,49 @@ mod tests {
         s.lock(Reason::Idle);
         assert_eq!(seen.load(Ordering::SeqCst), 1);
         assert!(s.with_key(|_| ()).is_none(), "no key while locked");
+    }
+
+    #[test]
+    fn an_unlock_during_a_lock_cannot_leave_the_gate_open_without_a_key() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Arc::new(open(d.path()));
+        s.setup("123456").unwrap();
+        let (started, locking_has_started) = std::sync::mpsc::channel();
+        s.on_lock(move |_| {
+            let _ = started.send(());
+            std::thread::sleep(Duration::from_millis(200));
+        });
+        let other = s.clone();
+        let locking = std::thread::spawn(move || other.lock(Reason::Idle));
+        locking_has_started.recv().unwrap();
+        s.unlock("123456").unwrap();
+        locking.join().unwrap();
+        assert_eq!(
+            s.is_unlocked(),
+            s.with_key(|_| ()).is_some(),
+            "the gate and the key must agree"
+        );
+    }
+
+    #[test]
+    fn unlock_hooks_run_only_when_the_app_goes_from_locked_to_unlocked() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Arc::new(open(d.path()));
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = runs.clone();
+        s.on_unlock(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+        s.setup("123456").unwrap();
+        assert_eq!(runs.load(Ordering::SeqCst), 1, "first setup");
+        s.unlock("123456").unwrap();
+        s.change_secret("123456", "654321").unwrap();
+        assert_eq!(runs.load(Ordering::SeqCst), 1, "already unlocked");
+        s.lock(Reason::User);
+        assert!(s.unlock("000000").is_err() || !s.is_unlocked());
+        assert_eq!(runs.load(Ordering::SeqCst), 1, "a wrong secret");
+        s.unlock("654321").unwrap();
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
     }
 
     #[test]

@@ -230,9 +230,17 @@ fn sanitize(name: &str) -> String {
     out
 }
 
-fn unique_path(dir: &Path, name: &str) -> PathBuf {
+/// A free path for `name`. `taken` holds the targets of downloads still running, whose files may
+/// not be on disk yet. Compared without case, as Windows would.
+fn unique_path(dir: &Path, name: &str, taken: &[String]) -> PathBuf {
+    let free = |p: &Path| {
+        !p.exists()
+            && !taken
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case(&p.to_string_lossy()))
+    };
     let first = dir.join(name);
-    if !first.exists() {
+    if free(&first) {
         return first;
     }
     let p = Path::new(name);
@@ -244,7 +252,7 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
         .unwrap_or_default();
     (1..10_000)
         .map(|n| dir.join(format!("{stem} ({n}){ext}")))
-        .find(|c| !c.exists())
+        .find(|c| free(c))
         .unwrap_or(first)
 }
 
@@ -285,7 +293,14 @@ pub fn handle(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
                         .filter(|n| !n.is_empty())
                 })
                 .unwrap_or_else(|| "download".into());
-            let target = unique_path(&download_dir(app), &name);
+            let running = state.list.read(|doc| {
+                doc.items
+                    .iter()
+                    .filter(|d| d.state == "progress")
+                    .map(|d| d.path.clone())
+                    .collect::<Vec<_>>()
+            });
+            let target = unique_path(&download_dir(app), &name, &running.unwrap_or_default());
             *destination = target.clone();
 
             let n = state.seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -421,12 +436,22 @@ fn find(state: &Downloads, id: &str) -> Result<Download, String> {
         .ok_or_else(|| "download not found".into())
 }
 
+/// Programs are never launched from the browser; "Show in folder" still finds them.
+fn openable(path: &str) -> Result<(), String> {
+    let name = Path::new(path).file_name().and_then(|n| n.to_str());
+    if name.is_none_or(threadix_storage::downloads::is_risky) {
+        return Err("Programs are not opened from Threadix. Use Show in folder.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn download_open(state: State<'_, Downloads>, id: String) -> Result<(), String> {
     let d = find(&state, &id)?;
     if !Path::new(&d.path).exists() {
         return Err("The file has been moved or deleted".into());
     }
+    openable(&d.path)?;
     tauri_plugin_opener::open_path(d.path, None::<&str>).map_err(|e| e.to_string())
 }
 

@@ -6,9 +6,11 @@
 //! * A file that cannot be read is never overwritten: a damaged pair is moved aside as
 //!   `<name>.damaged`, and a file that fails for another reason (say, access denied) blocks saving.
 //!
-//! Locks are short and never held while calling out. The order is always: `loaded`, then the vault
-//! key (inside `KeySource::with_key`), then `data`/`notes`; nothing waits for `loaded` while
-//! holding the key.
+//! `loaded` is held across every `read` and `edit`, so a lock cannot empty the document halfway
+//! through one. `saving` lets one write happen at a time, so an older copy never replaces a newer
+//! one. The order is always: `loaded`, `saving`, then the vault key (inside `KeySource::with_key`),
+//! then `data`/`notes`; nothing waits for `loaded` or `saving` while holding the key. Closures
+//! passed to `read` and `edit` must not call back into the same document.
 
 use serde::{de::DeserializeOwned, Serialize};
 use std::sync::{
@@ -66,6 +68,7 @@ pub type Status = Arc<dyn Fn(bool) + Send + Sync>;
 pub struct Persisted<T> {
     data: Mutex<T>,
     loaded: Mutex<bool>,
+    saving: Mutex<()>,
     dirty: AtomicBool,
     /// The file exists but could not be read for a reason other than damage: do not overwrite it.
     blocked: AtomicBool,
@@ -83,6 +86,7 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq> Persisted<T>
         Self {
             data: Mutex::new(T::default()),
             loaded: Mutex::new(false),
+            saving: Mutex::new(()),
             dirty: AtomicBool::new(false),
             blocked: AtomicBool::new(false),
             file,
@@ -122,18 +126,17 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq> Persisted<T>
         std::mem::take(&mut *guard(&self.notes))
     }
 
-    /// Loads on first use after an unlock. False while locked.
-    fn ensure(&self) -> bool {
+    /// Loads on first use after an unlock. `None` while locked; otherwise the document stays
+    /// loaded for as long as the returned guard is held.
+    fn ensure(&self) -> Option<MutexGuard<'_, bool>> {
         let mut loaded = guard(&self.loaded);
-        if *loaded {
-            return true;
+        if !*loaded {
+            if !self.keys.unlocked() {
+                return None;
+            }
+            *loaded = self.keys.with_key(&mut |key| self.load_with(key));
         }
-        if !self.keys.unlocked() {
-            return false;
-        }
-        let ok = self.keys.with_key(&mut |key| self.load_with(key));
-        *loaded = ok;
-        ok
+        (*loaded).then_some(loaded)
     }
 
     fn load_with(&self, key: &VaultKey) {
@@ -196,15 +199,15 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq> Persisted<T>
 
     /// `None` while locked.
     pub fn read<R>(&self, f: impl FnOnce(&T) -> R) -> Option<R> {
-        self.ensure().then(|| f(&guard(&self.data)))
+        let _loaded = self.ensure()?;
+        let data = guard(&self.data);
+        Some(f(&data))
     }
 
     /// Runs `f` on the data; it is marked for saving only if `f` really changed something.
     /// `None` while locked.
     pub fn edit<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
-        if !self.ensure() {
-            return None;
-        }
+        let _loaded = self.ensure()?;
         let mut data = guard(&self.data);
         let before = data.clone();
         let out = f(&mut data);
@@ -220,6 +223,7 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq> Persisted<T>
 
     /// Writes the data if there is something new to write.
     pub fn save(&self) -> Result<(), String> {
+        let writing = guard(&self.saving);
         if !self.dirty() {
             return Ok(());
         }
@@ -229,14 +233,22 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq> Persisted<T>
                 self.what
             ));
         }
-        let snapshot = guard(&self.data).clone();
+        // Cleared while the data is locked: a change made from here on marks it dirty again.
+        let snapshot = {
+            let data = guard(&self.data);
+            self.dirty.store(false, Ordering::SeqCst);
+            data.clone()
+        };
         let mut result = Err("locked".to_string());
         let had_key = self.keys.with_key(&mut |key| {
             result = self.file.save(key, &snapshot).map_err(|e| e.to_string());
         });
+        if !had_key || result.is_err() {
+            self.dirty.store(true, Ordering::SeqCst);
+        }
+        drop(writing);
         match (had_key, result) {
             (true, Ok(())) => {
-                self.dirty.store(false, Ordering::SeqCst);
                 self.report(true);
                 Ok(())
             }
@@ -265,6 +277,8 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq> Persisted<T>
 
     /// "Forget everything": deletes the files and empties memory.
     pub fn delete_files(&self) {
+        let _loaded = guard(&self.loaded);
+        let _writing = guard(&self.saving);
         self.file.delete();
         *guard(&self.data) = T::default();
         self.dirty.store(false, Ordering::SeqCst);

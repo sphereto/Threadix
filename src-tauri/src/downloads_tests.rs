@@ -82,11 +82,11 @@ fn sanitize_leaves_no_trailing_space() {
 fn unique_path_numbers_a_taken_name_before_the_extension() {
     let tmp = TempDir::new();
     let dir = tmp.path();
-    assert_eq!(unique_path(dir, "a.txt"), dir.join("a.txt"));
+    assert_eq!(unique_path(dir, "a.txt", &[]), dir.join("a.txt"));
     fs::write(dir.join("a.txt"), "").unwrap();
-    assert_eq!(unique_path(dir, "a.txt"), dir.join("a (1).txt"));
+    assert_eq!(unique_path(dir, "a.txt", &[]), dir.join("a (1).txt"));
     fs::write(dir.join("a (1).txt"), "").unwrap();
-    assert_eq!(unique_path(dir, "a.txt"), dir.join("a (2).txt"));
+    assert_eq!(unique_path(dir, "a.txt", &[]), dir.join("a (2).txt"));
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn unique_path_handles_a_name_without_extension() {
     let tmp = TempDir::new();
     fs::write(tmp.path().join("LICENSE"), "").unwrap();
     assert_eq!(
-        unique_path(tmp.path(), "LICENSE"),
+        unique_path(tmp.path(), "LICENSE", &[]),
         tmp.path().join("LICENSE (1)")
     );
 }
@@ -292,4 +292,26 @@ fn find_reports_an_unknown_id() {
     let (state, _k) = load_from(tmp.path(), &[]);
     assert_eq!(find(&state, "nope").unwrap_err(), "download not found");
     assert_eq!(json_id("d1"), serde_json::json!({ "id": "d1" }));
+}
+
+#[test]
+fn unique_path_avoids_a_download_that_has_no_file_yet() {
+    let tmp = TempDir::new();
+    let dir = tmp.path();
+    let running = [dir.join("A.zip").to_string_lossy().into_owned()];
+    assert_eq!(unique_path(dir, "a.zip", &running), dir.join("a (1).zip"));
+}
+
+#[test]
+fn programs_cannot_be_opened() {
+    for name in [
+        "setup.exe",
+        "run.BAT",
+        "page.url",
+        "update.msp",
+        "a.pdf.lnk",
+    ] {
+        assert!(openable(name).is_err(), "{name}");
+    }
+    assert!(openable("report.pdf").is_ok());
 }

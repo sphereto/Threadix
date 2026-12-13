@@ -160,7 +160,6 @@ impl Vault {
         }
     }
 
-    #[allow(dead_code)] // used by `restore_into`
     pub fn jar(&self, jar: &str) -> Option<Vec<StoredCookie>> {
         self.jars.read(|d| d.cookies.get(jar).cloned()).flatten()
     }
@@ -177,7 +176,6 @@ impl Vault {
     }
 
     /// An isolated session was removed: its logins go with it.
-    #[allow(dead_code)] // called through `forget_session`
     pub fn drop_jar(&self, jar: &str) {
         self.jars.edit(|d| d.cookies.remove(jar));
         let _ = self.jars.save();
@@ -198,7 +196,6 @@ impl Vault {
 }
 
 /// An isolated session was deleted: its saved logins go with it.
-#[allow(dead_code)] // called by the workspace code (T06) when a session is removed
 pub fn forget_session(app: &AppHandle, jar: &str) {
     if let Some(v) = app.try_state::<Vault>() {
         v.drop_jar(jar);
@@ -257,7 +254,6 @@ fn wipe_engine(app: &AppHandle) {
 
 /// For the workspace code (T06): after creating a page for `jar` and before it loads its address, put
 /// that jar's saved logins into its profile. Call off the main thread.
-#[allow(dead_code)] // called by the workspace code once it creates per-session pages
 pub fn restore_into(app: &AppHandle, wv: &Webview, jar: &str) {
     let Some(v) = app.try_state::<Vault>() else {
         return;
@@ -299,8 +295,8 @@ fn restore_shared(app: &AppHandle) {
 }
 
 /// Opens every encrypted file once per unlock (so old plain files are imported and deleted right
-/// away) and puts the saved logins back. Called by the commands the interface runs first after an
-/// unlock; it does not make them wait.
+/// away) and puts the saved logins back. Runs on every unlock; `settings_get` and `kv_get` call it
+/// too, which retries a restore that found no page to use. No caller waits for it.
 pub fn on_unlocked(app: &AppHandle) {
     let Some(v) = app.try_state::<Vault>() else {
         return;
@@ -369,8 +365,10 @@ pub fn install(app: &AppHandle) {
     };
     app.manage(Vault::new(&store.dir, store.keys(), store.status()));
     if let Some(sec) = app.try_state::<Security>() {
-        let app = app.clone();
-        sec.on_lock(move |_| on_lock(&app));
+        let a = app.clone();
+        sec.on_lock(move |_| on_lock(&a));
+        let a = app.clone();
+        sec.on_unlock(move || on_unlocked(&a));
     }
 }
 
@@ -469,7 +467,6 @@ static WORK_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 /// The engine's working folder chosen by `prepare()` (Windows). Give it to every page's builder
 /// with `.data_directory(...)` so it is used even by an elevated process, which ignores the
 /// environment variable. An isolated session adds its own sub-folder: `work_dir()/<session id>`.
-#[allow(dead_code)] // applied by views.rs / overlay.rs / the ui builder: an integrator step (HANDOFF)
 pub fn work_dir() -> Option<&'static Path> {
     WORK_DIR.get().map(PathBuf::as_path)
 }

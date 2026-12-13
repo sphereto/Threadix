@@ -21,7 +21,6 @@ use std::{
     collections::BTreeMap,
     path::Path,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use tauri::{AppHandle, Manager, State};
 use threadix_security::sealed::TypedFile;
@@ -352,7 +351,7 @@ fn remove_profiles_later(app: &AppHandle, ids: Vec<String>) {
                 };
                 let mut removed = false;
                 for wait in RETRY_DELAYS_MS {
-                    std::thread::sleep(Duration::from_millis(wait));
+                    std::thread::sleep(std::time::Duration::from_millis(wait));
                     if tauri::async_runtime::block_on(app.remove_profile(bytes)).is_ok() {
                         removed = true;
                         break;
@@ -411,11 +410,8 @@ fn restore_live_sessions(app: &AppHandle) {
     }
 }
 
-/// Hooks the lock and watches for the unlock. Call once in `setup`, after `Store` and `Security` are
-/// managed and BEFORE `vault::install`, so that this lock hook runs first.
-///
-/// The unlock is noticed by polling a flag every 250 ms because `Security` has no unlock hook yet
-/// (see HANDOFF, Contract requests); with one, `restore_live_sessions` is what it should call.
+/// Hooks lock and unlock. Call once in `setup`, after `Store` and `Security` are managed and
+/// BEFORE `vault::install`, so that this lock hook runs first.
 pub fn install(app: &AppHandle) {
     let Some(store) = app.try_state::<Store>() else {
         return;
@@ -428,19 +424,13 @@ pub fn install(app: &AppHandle) {
     if let Some(sec) = app.try_state::<Security>() {
         let a = app.clone();
         sec.on_lock(move |_| on_lock(&a));
+        let a = app.clone();
+        sec.on_unlock(move || {
+            // Setting cookies waits on the main thread, so it does not hold up the unlock.
+            let a = a.clone();
+            std::thread::spawn(move || restore_live_sessions(&a));
+        });
     }
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let mut was_unlocked = false;
-        loop {
-            std::thread::sleep(Duration::from_millis(250));
-            let now = app.try_state::<Security>().is_some_and(|s| s.is_unlocked());
-            if now && !was_unlocked {
-                restore_live_sessions(&app);
-            }
-            was_unlocked = now;
-        }
-    });
 }
 
 // ---- commands (docs/plan/CONTRACT.md, Workspace) ---------------------------------------------

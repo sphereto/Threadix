@@ -32,7 +32,8 @@ function DownloadsPopout() {
               compact
               onReveal={() => call("download_reveal", { id: d.id })}
               onRetry={() => sendAction("downloads", "download.retry", d.url)}
-              onOpen={() => call("download_open", { id: d.id })}
+              // The pop-up has no message area, so a refused program is shown in its folder instead.
+              onOpen={() => call("download_open", { id: d.id }).catch(() => call("download_reveal", { id: d.id }))}
             />
           ))
         )}

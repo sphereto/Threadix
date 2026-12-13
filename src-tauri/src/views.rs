@@ -220,7 +220,11 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             return Err("That session no longer exists".into());
         }
         if priming {
-            webview.navigate(url).map_err(|e| e.to_string())?;
+            if let Err(e) = webview.navigate(url) {
+                // Left in place it would stay blank: the next attempt would find it and stop there.
+                let _ = webview.close();
+                return Err(e.to_string());
+            }
         }
     }
     if !args.visible {

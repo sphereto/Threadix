@@ -13,6 +13,7 @@
  *    hidden — native views always paint above DOM, so this is the only way to show it.
  */
 import { call, on } from "../lib/tauri";
+import { toast } from "../features/panes/toast";
 import { runCommand } from "./commands";
 import { togglePane } from "./sessions";
 import { useApp } from "./app-ref";
@@ -27,6 +28,8 @@ export const paneLabel = (id: string) => `pane-iso-${id}`;
 const slots = new Map<string, HTMLElement>();
 const created = new Set<string>();
 const creating = new Set<string>();
+/** Slots whose page was refused. Not retried until the slot is opened again. */
+const failed = new Set<string>();
 const sent = new Map<string, string>();
 let raf = 0;
 let lastFocusNonce = -1;
@@ -41,7 +44,10 @@ export function registerSlot(label: string, el: HTMLElement): () => void {
   ro?.observe(el);
   schedule();
   return () => {
-    if (slots.get(label) === el) slots.delete(label);
+    if (slots.get(label) === el) {
+      slots.delete(label);
+      failed.delete(label);
+    }
     ro?.unobserve(el);
     schedule();
   };
@@ -80,6 +86,11 @@ async function createView(label: string, want: Wanted, x: number, y: number, w: 
     sent.set(label, `${x},${y},${w},${h}`);
   } catch (e) {
     console.error("view_create failed", label, e);
+    // A lock that lands mid-way is expected; the page is created after the unlock.
+    if (String(e) !== "locked") {
+      failed.add(label);
+      toast(e);
+    }
   } finally {
     creating.delete(label);
   }
@@ -129,7 +140,7 @@ async function flushOnce() {
     const ok = !blocked && el.isConnected && r.width > 2 && r.height > 2;
     const x = Math.round(r.left), y = Math.round(r.top), w = Math.round(r.width), h = Math.round(r.height);
     if (!created.has(label)) {
-      if (ok && !creating.has(label)) void createView(label, want, x, y, w, h);
+      if (ok && !creating.has(label) && !failed.has(label)) void createView(label, want, x, y, w, h);
       continue;
     }
     const key = ok ? `${x},${y},${w},${h}` : "hide";
