@@ -423,6 +423,30 @@
           "markdownDescription": "Enables the downloads_open_folder command without any pre-configured scope."
         },
         {
+          "description": "Enables the isolated_add command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-isolated-add",
+          "markdownDescription": "Enables the isolated_add command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the isolated_edit command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-isolated-edit",
+          "markdownDescription": "Enables the isolated_edit command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the isolated_move command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-isolated-move",
+          "markdownDescription": "Enables the isolated_move command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the isolated_remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-isolated-remove",
+          "markdownDescription": "Enables the isolated_remove command without any pre-configured scope."
+        },
+        {
           "description": "Enables the kv_get command without any pre-configured scope.",
           "type": "string",
           "const": "allow-kv-get",
@@ -457,6 +481,42 @@
           "type": "string",
           "const": "allow-overlay-ready",
           "markdownDescription": "Enables the overlay_ready command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pane_toggle command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pane-toggle",
+          "markdownDescription": "Enables the pane_toggle command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pane_weights_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pane-weights-set",
+          "markdownDescription": "Enables the pane_weights_set command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the profile_add command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-profile-add",
+          "markdownDescription": "Enables the profile_add command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the profile_remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-profile-remove",
+          "markdownDescription": "Enables the profile_remove command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the profile_rename command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-profile-rename",
+          "markdownDescription": "Enables the profile_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the profile_switch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-profile-switch",
+          "markdownDescription": "Enables the profile_switch command without any pre-configured scope."
         },
         {
           "description": "Enables the security_change_secret command without any pre-configured scope.",
@@ -499,6 +559,36 @@
           "type": "string",
           "const": "allow-settings-patch",
           "markdownDescription": "Enables the settings_patch command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the tab_activate command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-tab-activate",
+          "markdownDescription": "Enables the tab_activate command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the tab_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-tab-close",
+          "markdownDescription": "Enables the tab_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the tab_move command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-tab-move",
+          "markdownDescription": "Enables the tab_move command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the tab_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-tab-open",
+          "markdownDescription": "Enables the tab_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the tab_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-tab-update",
+          "markdownDescription": "Enables the tab_update command without any pre-configured scope."
         },
         {
           "description": "Enables the ui_focus command without any pre-configured scope.",
@@ -603,6 +693,12 @@
           "markdownDescription": "Enables the win_toggle_maximize command without any pre-configured scope."
         },
         {
+          "description": "Enables the ws_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ws-get",
+          "markdownDescription": "Enables the ws_get command without any pre-configured scope."
+        },
+        {
           "description": "Denies the app_info command without any pre-configured scope.",
           "type": "string",
           "const": "deny-app-info",
@@ -681,6 +777,30 @@
           "markdownDescription": "Denies the downloads_open_folder command without any pre-configured scope."
         },
         {
+          "description": "Denies the isolated_add command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-isolated-add",
+          "markdownDescription": "Denies the isolated_add command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the isolated_edit command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-isolated-edit",
+          "markdownDescription": "Denies the isolated_edit command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the isolated_move command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-isolated-move",
+          "markdownDescription": "Denies the isolated_move command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the isolated_remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-isolated-remove",
+          "markdownDescription": "Denies the isolated_remove command without any pre-configured scope."
+        },
+        {
           "description": "Denies the kv_get command without any pre-configured scope.",
           "type": "string",
           "const": "deny-kv-get",
@@ -715,6 +835,42 @@
           "type": "string",
           "const": "deny-overlay-ready",
           "markdownDescription": "Denies the overlay_ready command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pane_toggle command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pane-toggle",
+          "markdownDescription": "Denies the pane_toggle command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pane_weights_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pane-weights-set",
+          "markdownDescription": "Denies the pane_weights_set command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the profile_add command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-profile-add",
+          "markdownDescription": "Denies the profile_add command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the profile_remove command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-profile-remove",
+          "markdownDescription": "Denies the profile_remove command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the profile_rename command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-profile-rename",
+          "markdownDescription": "Denies the profile_rename command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the profile_switch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-profile-switch",
+          "markdownDescription": "Denies the profile_switch command without any pre-configured scope."
         },
         {
           "description": "Denies the security_change_secret command without any pre-configured scope.",
@@ -757,6 +913,36 @@
           "type": "string",
           "const": "deny-settings-patch",
           "markdownDescription": "Denies the settings_patch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the tab_activate command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-tab-activate",
+          "markdownDescription": "Denies the tab_activate command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the tab_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-tab-close",
+          "markdownDescription": "Denies the tab_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the tab_move command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-tab-move",
+          "markdownDescription": "Denies the tab_move command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the tab_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-tab-open",
+          "markdownDescription": "Denies the tab_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the tab_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-tab-update",
+          "markdownDescription": "Denies the tab_update command without any pre-configured scope."
         },
         {
           "description": "Denies the ui_focus command without any pre-configured scope.",
@@ -859,6 +1045,12 @@
           "type": "string",
           "const": "deny-win-toggle-maximize",
           "markdownDescription": "Denies the win_toggle_maximize command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ws_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ws-get",
+          "markdownDescription": "Denies the ws_get command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

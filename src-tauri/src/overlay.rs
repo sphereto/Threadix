@@ -41,18 +41,20 @@ pub fn create(app: &tauri::App, main: &Window) -> tauri::Result<()> {
         .parent(main)?
         .build()?;
     let size = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
-    win.add_child(
-        WebviewBuilder::new("overlay", WebviewUrl::App("index.html".into()))
-            .transparent(true)
-            .auto_resize()
-            // see lib.rs: all webviews must share the real download handler (Linux shared context)
-            .on_download({
-                let app = app.handle().clone();
-                move |_wv, event| crate::downloads::handle(&app, event)
-            }),
-        LogicalPosition::new(0.0, 0.0),
-        size,
-    )?;
+    let mut overlay = WebviewBuilder::new("overlay", WebviewUrl::App("index.html".into()))
+        .transparent(true)
+        .auto_resize()
+        // see lib.rs: all webviews must share the real download handler (Linux shared context)
+        .on_download({
+            let app = app.handle().clone();
+            move |_wv, event| crate::downloads::handle(&app, event)
+        });
+    // T06: the engine's working folder in code too (an administrator run ignores the environment
+    // variable), so the overlay page never lands in a different folder from the ui, tabs and sessions.
+    if let Some(dir) = crate::vault::work_dir() {
+        overlay = overlay.data_directory(dir.to_path_buf());
+    }
+    win.add_child(overlay, LogicalPosition::new(0.0, 0.0), size)?;
     Ok(())
 }
 

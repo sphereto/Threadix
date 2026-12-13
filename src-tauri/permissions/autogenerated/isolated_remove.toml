@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-isolated-remove"
+description = "Enables the isolated_remove command without any pre-configured scope."
+commands.allow = ["isolated_remove"]
+
+[[permission]]
+identifier = "deny-isolated-remove"
+description = "Denies the isolated_remove command without any pre-configured scope."
+commands.deny = ["isolated_remove"]

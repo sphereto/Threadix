@@ -19,6 +19,10 @@
     "allow-win-toggle-maximize", "allow-win-close", "allow-win-is-maximized",
     "allow-open-external", "allow-app-quit",
     "allow-security-status", "allow-security-setup", "allow-security-unlock", "allow-security-lock",
-    "allow-security-change-secret"
+    "allow-security-change-secret",
+    "allow-ws-get", "allow-tab-open", "allow-tab-close", "allow-tab-activate",
+    "allow-tab-move", "allow-tab-update", "allow-isolated-add", "allow-isolated-edit",
+    "allow-isolated-remove", "allow-isolated-move", "allow-pane-toggle", "allow-pane-weights-set",
+    "allow-profile-add", "allow-profile-rename", "allow-profile-remove", "allow-profile-switch"
   ]
 }

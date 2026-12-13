@@ -42,6 +42,12 @@
     "tests/**",
     "src-tauri/src/**_tests.rs"
   ],
+  "T06": [
+    "src-tauri/src/{workspace,views}.rs",
+    "src-tauri/src/workspace_tests.rs",
+    "crates/storage/src/workspace.rs",
+    "src/lib/{tauri,ws-local}.ts"
+  ],
   "T08": [
     "src-tauri/src/{content,navigation,permissions,views}.rs",
     "src-tauri/src/**_tests.rs",

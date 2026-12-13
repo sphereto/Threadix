@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-isolated-move"
+description = "Enables the isolated_move command without any pre-configured scope."
+commands.allow = ["isolated_move"]
+
+[[permission]]
+identifier = "deny-isolated-move"
+description = "Denies the isolated_move command without any pre-configured scope."
+commands.deny = ["isolated_move"]

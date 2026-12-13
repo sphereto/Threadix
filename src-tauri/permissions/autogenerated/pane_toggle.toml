@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pane-toggle"
+description = "Enables the pane_toggle command without any pre-configured scope."
+commands.allow = ["pane_toggle"]
+
+[[permission]]
+identifier = "deny-pane-toggle"
+description = "Denies the pane_toggle command without any pre-configured scope."
+commands.deny = ["pane_toggle"]

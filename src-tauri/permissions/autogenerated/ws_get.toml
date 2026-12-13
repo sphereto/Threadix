@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ws-get"
+description = "Enables the ws_get command without any pre-configured scope."
+commands.allow = ["ws_get"]
+
+[[permission]]
+identifier = "deny-ws-get"
+description = "Denies the ws_get command without any pre-configured scope."
+commands.deny = ["ws_get"]

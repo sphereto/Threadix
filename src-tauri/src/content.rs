@@ -162,18 +162,19 @@ pub async fn content_scroll(
     {
         return Ok(());
     }
-    let Some(tab) = label.split('-').nth(1) else {
+    // Isolated sessions (`pane-iso-<id>`) never follow each other: see `workspace::scroll_peers`.
+    let peers = crate::workspace::scroll_peers(&label, app.webviews().keys().map(String::as_str));
+    if peers.is_empty() {
         return Ok(());
-    };
-    let prefix = format!("pane-{tab}-");
+    }
     let ratio = if ratio.is_finite() {
         ratio.clamp(0.0, 1.0)
     } else {
         0.0
     };
     let js = format!("window.__tx&&window.__tx.scrollTo({ratio})");
-    for (other, wv) in app.webviews() {
-        if other != label && other.starts_with(&prefix) {
+    for other in peers {
+        if let Some(wv) = app.get_webview(&other) {
             let _ = wv.eval(&js);
         }
     }

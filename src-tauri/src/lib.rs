@@ -10,6 +10,7 @@ mod store;
 mod util;
 mod vault; // T05: saved logins, engine data wipe, lock/exit hooks
 mod views;
+mod workspace; // T06: tabs, sessions, profiles, and one engine profile per isolated session
 
 use std::time::Duration;
 use tauri::{
@@ -27,6 +28,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(security::Security::open(&store.dir)); // T02: starts locked
     app.manage(downloads::Downloads::load(&store));
     app.manage(store);
+    workspace::install(&handle); // T06: needs Store and Security; BEFORE vault so its lock hook runs first
     vault::install(&handle); // T05: needs Store, Security and Downloads managed
     app.manage(overlay::OverlayState::default());
     app.manage(app::Stats::default());
@@ -48,21 +50,23 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let size = window
         .inner_size()?
         .to_logical::<f64>(window.scale_factor()?);
-    window.add_child(
-        WebviewBuilder::new("ui", WebviewUrl::App("index.html".into()))
-            .auto_resize()
-            .background_color(BG)
-            .zoom_hotkeys_enabled(false)
-            // On Linux every webview registers a download handler on ONE shared WebKit context and the
-            // first-registered one answers `decide-destination` for all downloads. So every webview
-            // (UI and overlay included) must carry the real handler, or downloads bypass the manager.
-            .on_download({
-                let app = handle.clone();
-                move |_wv, event| downloads::handle(&app, event)
-            }),
-        LogicalPosition::new(0.0, 0.0),
-        size,
-    )?;
+    let mut ui = WebviewBuilder::new("ui", WebviewUrl::App("index.html".into()))
+        .auto_resize()
+        .background_color(BG)
+        .zoom_hotkeys_enabled(false)
+        // On Linux every webview registers a download handler on ONE shared WebKit context and the
+        // first-registered one answers `decide-destination` for all downloads. So every webview
+        // (UI and overlay included) must carry the real handler, or downloads bypass the manager.
+        .on_download({
+            let app = handle.clone();
+            move |_wv, event| downloads::handle(&app, event)
+        });
+    // T06: every page gets the engine's working folder in code (an administrator run ignores the
+    // environment variable). `views.rs` does the same for tabs and sessions; `overlay.rs` still needs it.
+    if let Some(dir) = vault::work_dir() {
+        ui = ui.data_directory(dir.to_path_buf());
+    }
+    window.add_child(ui, LogicalPosition::new(0.0, 0.0), size)?;
 
     overlay::create(app, &window)?;
 
@@ -148,6 +152,23 @@ pub fn run() {
             security::security_unlock,
             security::security_lock,
             security::security_change_secret,
+            // workspace (T06)
+            workspace::ws_get,
+            workspace::tab_open,
+            workspace::tab_close,
+            workspace::tab_activate,
+            workspace::tab_move,
+            workspace::tab_update,
+            workspace::isolated_add,
+            workspace::isolated_edit,
+            workspace::isolated_remove,
+            workspace::isolated_move,
+            workspace::pane_toggle,
+            workspace::pane_weights_set,
+            workspace::profile_add,
+            workspace::profile_rename,
+            workspace::profile_remove,
+            workspace::profile_switch,
             content::content_report,
             content::content_shortcut,
             content::content_scroll,

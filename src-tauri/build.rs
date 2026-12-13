@@ -21,6 +21,10 @@ const COMMANDS: &[&str] = &[
     // ---- threads add new UI command groups here ----
     // lock (T02)
     "security_status", "security_setup", "security_unlock", "security_lock", "security_change_secret",
+    // workspace (T06)
+    "ws_get", "tab_open", "tab_close", "tab_activate", "tab_move", "tab_update",
+    "isolated_add", "isolated_edit", "isolated_remove", "isolated_move", "pane_toggle", "pane_weights_set",
+    "profile_add", "profile_rename", "profile_remove", "profile_switch",
     // callable by web content (see capabilities/content.json)
     "content_report", "content_shortcut", "content_scroll",
 ];

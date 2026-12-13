@@ -36,12 +36,12 @@ type Workspace = {
   profiles: Profile[];              // at least one
   activeProfile: string;
   panes: string[];                  // open sessions of the active profile, left to right
-  weights: Record<string, number>;  // key "tab" or an isolated id; only ratios matter
+  weights: Record<string, number>;  // key "tab" (the active tab's page) or an open session's id; only ratios matter
 }
 ```
-Limits: 60 tabs, 8 profiles, 12 sessions per profile, 6 open panes (`crates/storage` still says 12 sessions in total: T6 changes it). Internal pages are `threadix://newtab|settings|downloads|history`.
+Limits: 60 tabs, 8 profiles, 12 sessions per profile, 6 open panes. Ids (tabs, sessions, profiles) are 1 to 15 ASCII letters or digits. Internal pages are `threadix://newtab|settings|downloads|history`.
 
-Commands: `ws_get`, `tab_open {input, activate}`, `tab_close {id}`, `tab_activate {id}`, `tab_move {id, to}`,
+Commands: `ws_get`, `tab_open {input, activate, after?}` (`after`: the opener's tab id; the new tab goes right after it, otherwise at the end), `tab_close {id}`, `tab_activate {id}`, `tab_move {id, to}`,
 `tab_update {id, url?, title?}`, `isolated_add {name, input, color?}`, `isolated_edit {id, edit:{name?,url?,color?}}`,
 `isolated_remove {id}`, `isolated_move {id, to}`, `pane_toggle {id}`, `pane_weights_set {weights}`, `profile_add {name}`, `profile_rename {id, name}`,
 `profile_remove {id}`, `profile_switch {id}`.
@@ -51,16 +51,23 @@ Every one returns the whole `Workspace`.
 sessions are. `tab_activate` and `tab_open {activate: true}` set `panes` to `[]`. `profile_add` (which also switches to the
 new profile) and `profile_switch` set `panes` to `[]`: a profile always starts with its sessions closed. `isolated_add`
 adds to the active profile; `isolated_move`'s `to` counts among that profile's sessions. `profile_remove` removes the
-profile's sessions and refuses the last profile. Only sessions of the active profile can be in `panes`. `weights` has one key
-per open session (no `"tab"` key any more). Event `ws://changed Workspace` when the backend changes it itself.
+profile's sessions and refuses the last profile. Only sessions of the active profile can be in `panes`. `weights` keys are the
+open sessions' ids, plus `"tab"` for the active tab's page; the backend drops any other key and cleans the values (NaN
+dropped, tiny weights lifted so a pane never vanishes). The backend does not emit `ws://changed` yet: nothing changes the
+workspace behind the interface's back. Event name stays reserved.
 `input` is address-bar text, resolved by the backend.
 
 **Views.** `view_create` gets `args.profile: "shared" | "isolated:<id>"`. Labels: `tab-<tabId>` (shared),
-`pane-iso-<id>` (isolated). Per-tab panes (`pane-<tabId>-<paneId>`) go away.
+`pane-iso-<id>` (isolated). Per-tab panes (`pane-<tabId>-<paneId>`) are gone and refused. The label decides the profile;
+`args.profile` is only cross-checked, so a session's page can never be created in the shared profile by leaving it out.
+An isolated page is created only for a session that exists in the workspace ("That session no longer exists" otherwise),
+and only if the engine can give it its own profile (WebView2 runtime 101 or newer, Windows); otherwise `view_create`
+fails and no page is made.
 
 **Migration.** The M1 interface keeps its state in `kv` key `app`. T6 imports tabs from it once into the workspace.
 
-Until T6, `src/lib/ws-local.ts` answers these commands inside the interface. Its rules are the reference for T6.
+The Workspace commands are answered by Rust (T6). `src/lib/ws-local.ts` is deleted; `mock.ts` keeps a browser-only stand-in
+so `npm run dev` and the UI tests still work.
 
 Clarifications (T5): while locked these commands fail with `"locked"` (the gate already refuses them first).
 Settings gain `forgetLoginsOnExit` (default false). `vault://status {ok}` is also emitted by storage: `false` when a

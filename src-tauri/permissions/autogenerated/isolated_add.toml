@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-isolated-add"
+description = "Enables the isolated_add command without any pre-configured scope."
+commands.allow = ["isolated_add"]
+
+[[permission]]
+identifier = "deny-isolated-add"
+description = "Denies the isolated_add command without any pre-configured scope."
+commands.deny = ["isolated_add"]

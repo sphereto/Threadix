@@ -4,6 +4,7 @@
 //! they refuse to be iframed.
 use serde::Deserialize;
 use serde_json::json;
+use std::sync::Arc;
 use tauri::{
     webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder},
     window::Color,
@@ -15,6 +16,8 @@ use crate::{
     content, downloads,
     store::Store,
     util::{self, is_content_label},
+    vault,
+    workspace::{self, Target, WorkspaceState},
 };
 
 #[derive(Deserialize)]
@@ -27,6 +30,10 @@ pub struct ViewCreate {
     w: f64,
     h: f64,
     visible: bool,
+    /// `"shared"` or `"isolated:<session id>"` (CONTRACT.md, Views). The label decides which
+    /// profile a page gets; this only has to agree with it (see `workspace::target_for`).
+    #[serde(default)]
+    profile: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -58,11 +65,16 @@ fn page_background(app: &AppHandle) -> Color {
 }
 
 /// NOTE: must stay `async` — creating a webview from a sync command deadlocks on Windows.
+///
+/// A session's page (`pane-iso-<id>`) is created in an engine profile of its own. If that session has
+/// saved logins, the page is created on `about:blank`, the logins are put into its profile, and only
+/// then does it go to its address, so the very first request already carries them.
 #[tauri::command]
 pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String> {
     if !is_content_label(&args.label) {
         return Err("invalid view label".into());
     }
+    let target = workspace::target_for(&args.label, args.profile.as_deref())?;
     if app.get_webview(&args.label).is_some() {
         return Ok(());
     }
@@ -70,20 +82,48 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
     let url = web_url(&args.url)?;
     let label = args.label.clone();
 
-    let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
+    let mut profile = None;
+    let mut priming = false;
+    if let Target::Isolated(id) = &target {
+        // Without this check an old engine would quietly put the page in the shared profile.
+        workspace::isolation_available()?;
+        // A removed session must not get a profile again.
+        let sessions = app
+            .try_state::<WorkspaceState>()
+            .ok_or("the workspace is not ready")?;
+        if !sessions.has_session(id)? {
+            return Err("That session no longer exists".into());
+        }
+        profile = Some(workspace::profile_bytes(id).ok_or("invalid session id")?);
+        priming = app
+            .try_state::<vault::Vault>()
+            .and_then(|v| v.jar(id))
+            .is_some_and(|saved| !saved.is_empty());
+    }
+    let first = if priming {
+        Url::parse("about:blank").map_err(|e| e.to_string())?
+    } else {
+        url.clone()
+    };
+    // The blank page the logins are put in front of is not something the interface should hear about.
+    let hide_blank = Arc::new(priming);
+
+    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(first))
         .initialization_script(content::init_script(&app, &label))
         .background_color(page_background(&app))
         .zoom_hotkeys_enabled(true)
         .devtools(true)
         .on_navigation({
-            let (app, label) = (app.clone(), label.clone());
+            let (app, label, hide_blank) = (app.clone(), label.clone(), hide_blank.clone());
             move |url| match url.scheme() {
                 "http" | "https" | "about" | "blob" | "data" => {
-                    util::emit_main(
-                        &app,
-                        "view://navigated",
-                        json!({ "label": label, "url": url.as_str() }),
-                    );
+                    if !(*hide_blank && url.as_str() == "about:blank") {
+                        util::emit_main(
+                            &app,
+                            "view://navigated",
+                            json!({ "label": label, "url": url.as_str() }),
+                        );
+                    }
                     true
                 }
                 // Hand app-protocol links (mailto:, tel:) to the OS, block everything else.
@@ -95,8 +135,11 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             }
         })
         .on_page_load({
-            let (app, label) = (app.clone(), label.clone());
+            let (app, label, hide_blank) = (app.clone(), label.clone(), hide_blank.clone());
             move |_wv, payload| {
+                if *hide_blank && payload.url().as_str() == "about:blank" {
+                    return;
+                }
                 util::emit_main(
                     &app,
                     "view://load",
@@ -109,8 +152,11 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             }
         })
         .on_document_title_changed({
-            let (app, label) = (app.clone(), label.clone());
+            let (app, label, hide_blank) = (app.clone(), label.clone(), hide_blank.clone());
             move |_wv, title| {
+                if *hide_blank && title == "about:blank" {
+                    return;
+                }
                 let title: String = title.chars().take(300).collect();
                 util::emit_main(
                     &app,
@@ -143,6 +189,15 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             let app = app.clone();
             move |_wv, event| downloads::handle(&app, event)
         });
+    // Every page, the interface and the popout included, is given the engine's working folder in
+    // code: an administrator run ignores the environment variable that names it, and the folders
+    // `AppHandle::remove_profile` looks in are the ones given here.
+    if let Some(dir) = vault::work_dir() {
+        builder = builder.data_directory(dir.to_path_buf());
+    }
+    if let Some(bytes) = profile {
+        builder = builder.profile_identifier(bytes);
+    }
 
     let webview = window
         .add_child(
@@ -151,6 +206,23 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             LogicalSize::new(args.w.max(1.0), args.h.max(1.0)),
         )
         .map_err(|e| e.to_string())?;
+    if let Target::Isolated(id) = &target {
+        // Saved logins first (off the main thread: this is an async command), then the address.
+        if priming {
+            vault::restore_into(&app, &webview, id);
+        }
+        // Removed while it was being created: do not leave a page, or its data, behind.
+        if !app
+            .try_state::<WorkspaceState>()
+            .is_some_and(|s| s.has_session(id).unwrap_or(false))
+        {
+            let _ = webview.close();
+            return Err("That session no longer exists".into());
+        }
+        if priming {
+            webview.navigate(url).map_err(|e| e.to_string())?;
+        }
+    }
     if !args.visible {
         let _ = webview.hide();
     }
@@ -279,3 +351,24 @@ pub async fn ui_focus(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 #[path = "views_tests.rs"]
 mod views_tests;
+
+#[cfg(test)]
+mod profile_argument {
+    use super::*;
+
+    #[test]
+    fn view_create_carries_the_profile_the_interface_sends() {
+        let json = json!({ "label": "pane-iso-abc123", "url": "https://claude.ai", "x": 0, "y": 0,
+                           "w": 400, "h": 300, "visible": true, "profile": "isolated:abc123" });
+        let create: ViewCreate = serde_json::from_value(json).unwrap();
+        assert_eq!(create.profile.as_deref(), Some("isolated:abc123"));
+    }
+
+    #[test]
+    fn an_older_caller_that_sends_no_profile_still_parses() {
+        let json = json!({ "label": "tab-1", "url": "https://a.com", "x": 0, "y": 0,
+                           "w": 1, "h": 1, "visible": false });
+        let create: ViewCreate = serde_json::from_value(json).unwrap();
+        assert!(create.profile.is_none());
+    }
+}

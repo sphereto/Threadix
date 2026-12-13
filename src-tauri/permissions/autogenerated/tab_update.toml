@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tab-update"
+description = "Enables the tab_update command without any pre-configured scope."
+commands.allow = ["tab_update"]
+
+[[permission]]
+identifier = "deny-tab-update"
+description = "Denies the tab_update command without any pre-configured scope."
+commands.deny = ["tab_update"]
