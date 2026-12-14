@@ -87,11 +87,21 @@ impl SealedFile {
     pub fn set_aside(&self) -> bool {
         let mut moved = false;
         for path in [&self.main, &self.backup] {
-            if path.exists() {
-                let mut to = path.as_os_str().to_owned();
-                to.push(".damaged");
-                let to = PathBuf::from(to);
-                let _ = fs::remove_file(&to);
+            if !path.exists() {
+                continue;
+            }
+            // The first free name, so an earlier damaged copy is never replaced.
+            let free = (0..100)
+                .map(|n| {
+                    let mut to = path.as_os_str().to_owned();
+                    to.push(".damaged");
+                    if n > 0 {
+                        to.push(format!(".{n}"));
+                    }
+                    PathBuf::from(to)
+                })
+                .find(|to| !to.exists());
+            if let Some(to) = free {
                 moved |= fs::rename(path, &to).is_ok();
             }
         }
@@ -263,5 +273,18 @@ mod tests {
             "still there"
         );
         assert!(!f.set_aside() || d.path().join("a.bin.damaged").exists());
+    }
+
+    #[test]
+    fn a_second_damaged_file_does_not_replace_the_first() {
+        let d = tempfile::tempdir().unwrap();
+        let file = SealedFile::new(d.path().join("a.bin"), d.path().join("a.bak"), b"p/a", "a");
+        for text in ["first", "second"] {
+            fs::write(d.path().join("a.bin"), text).unwrap();
+            assert!(file.set_aside());
+        }
+        let kept = |name: &str| fs::read_to_string(d.path().join(name)).unwrap();
+        assert_eq!(kept("a.bin.damaged"), "first");
+        assert_eq!(kept("a.bin.damaged.1"), "second");
     }
 }

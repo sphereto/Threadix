@@ -743,6 +743,8 @@ fn host_of(url: &str) -> String {
     url.split("://")
         .nth(1)
         .and_then(|r| r.split(['/', '?', '#']).next())
+        // Drop `user:password@`, which must not end up as a name on screen.
+        .and_then(|authority| authority.rsplit('@').next())
         .unwrap_or("Session")
         .to_string()
 }
@@ -1349,5 +1351,14 @@ mod tests {
         );
         assert!(only_chips.tabs[0].url.ends_with("newtab"));
         assert_eq!(only_chips.isolated.len(), 1);
+    }
+
+    #[test]
+    fn a_session_named_after_its_address_never_shows_a_password() {
+        let mut w = Workspace::default();
+        let s = w
+            .add_isolated("", "https://me:hunter2@example.com/x", None)
+            .unwrap();
+        assert_eq!(s.name, "example.com");
     }
 }

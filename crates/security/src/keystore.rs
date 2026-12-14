@@ -154,16 +154,21 @@ impl Keystore {
         }
         let had_failures = cfg.lockout.failed_attempts > 0;
         cfg.lockout.register_attempt(now);
+        // On disk before the check, so ending the app during the check does not undo the count.
+        // A lock file that cannot be written must not shut the owner out, so only a wrong secret
+        // (or a count that needs clearing) reports the failure.
+        let recorded = write_cfg(&self.path, cfg);
         match Self::try_unwrap(cfg, secret)? {
             Some(key) => {
                 cfg.lockout.register_success();
+                let cleared = write_cfg(&self.path, cfg);
                 if had_failures {
-                    write_cfg(&self.path, cfg)?;
+                    cleared?;
                 }
                 Ok(key)
             }
             None => {
-                write_cfg(&self.path, cfg)?;
+                recorded?;
                 Err(Error::WrongSecret {
                     attempts_left: cfg.lockout.attempts_left(),
                 })
@@ -177,12 +182,15 @@ impl Keystore {
         let key = self.unlock(old, now)?;
         let (salt, wrapped_key) = self.wrap(new, key.as_bytes())?;
         let new_kdf = self.new_kdf;
-        let cfg = self.cfg.as_mut().ok_or(Error::NotConfigured)?;
+        let mut cfg = self.cfg.clone().ok_or(Error::NotConfigured)?;
         cfg.kind = kind;
         cfg.kdf = new_kdf;
         cfg.salt = salt;
         cfg.wrapped_key = wrapped_key;
-        write_cfg(&self.path, cfg)
+        // Kept in memory only once it is on disk, so a failed save leaves the old secret working.
+        write_cfg(&self.path, &cfg)?;
+        self.cfg = Some(cfg);
+        Ok(())
     }
 }
 
@@ -281,5 +289,30 @@ mod tests {
             Keystore::open_with_kdf(d.path().join("config.json"), fast()),
             Err(Error::Corrupt("config"))
         ));
+    }
+
+    #[test]
+    fn an_attempt_is_on_disk_before_the_secret_is_checked() {
+        let d = tempfile::tempdir().unwrap();
+        store(d.path()).setup("123456").unwrap();
+        // A salt that cannot be decoded stops the check itself, as killing the app mid-check would.
+        let path = d.path().join("config.json");
+        let mut cfg: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        cfg["salt"] = "!!".into();
+        fs::write(&path, serde_json::to_vec(&cfg).unwrap()).unwrap();
+        assert!(store(d.path()).unlock("000000", 0).is_err());
+        assert_eq!(store(d.path()).failed_attempts(), 1);
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_saved_keeps_the_old_secret() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ks = store(d.path());
+        ks.setup("123456").unwrap();
+        // A folder where the temporary file goes makes every write fail.
+        fs::create_dir(d.path().join("config.json.tmp")).unwrap();
+        assert!(ks.change_secret("123456", "654321", 0).is_err());
+        assert!(ks.unlock("123456", 0).is_ok(), "the old one still works");
+        assert!(ks.unlock("654321", 0).is_err(), "the new one never applied");
     }
 }
