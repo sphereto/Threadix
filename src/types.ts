@@ -1,3 +1,4 @@
+import diagDefaults from "./diag-defaults.json";
 import powerDefaults from "./power-defaults.json";
 export type Theme = "oled" | "dim" | "light";
 export type Density = "comfortable" | "compact";
@@ -11,8 +12,10 @@ export interface Settings {
   clearOnExit: boolean;
   forgetLoginsOnExit: boolean; // T05
   autoLockMinutes: number; // T07: 0 = never, as for the two below
+  lockWaitMinutes: number; // T07: how long a failing save holds the idle lock back, 0 = lock at once
   suspendAfterMinutes: number;
   unloadAfterMinutes: number;
+  diagLogKilobytes: number; // T07: size limit of the event log, 0 = no log
   sendDnt: boolean;
   paneCount: 2 | 3 | 4;
   syncScroll: boolean;
@@ -34,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clearOnExit: false,
   forgetLoginsOnExit: false,
   ...powerDefaults,
+  ...diagDefaults,
   sendDnt: true,
   paneCount: 3,
   syncScroll: false,

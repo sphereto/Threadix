@@ -62,7 +62,8 @@ workspace behind the interface's back. Event name stays reserved.
 `args.profile` is only cross-checked, so a session's page can never be created in the shared profile by leaving it out.
 An isolated page is created only for a session that exists in the workspace ("That session no longer exists" otherwise),
 and only if the engine can give it its own profile (WebView2 runtime 101 or newer, Windows); otherwise `view_create`
-fails and no page is made.
+fails and no page is made. `view_create` for a page that already exists is not an error: it puts that page where
+`args` says, shown or hidden (the interface asks again after it restarts and believes the page is new).
 
 **Migration.** The M1 interface keeps its state in `kv` key `app`. T6 imports tabs from it once into the workspace.
 
@@ -78,16 +79,25 @@ locked is refused.
 No change the interface can see: `settings_*`, `kv_*` and download commands keep their shapes.
 
 ## Power and resilience (T7)
-Settings gain `autoLockMinutes` (default 30, 0 = never), `suspendAfterMinutes` (default 10, 0 = never), `unloadAfterMinutes` (default 60, 0 = never).
+Settings gain `autoLockMinutes` (default 30, 0 = never), `lockWaitMinutes` (default 5, 0 = lock at once), `suspendAfterMinutes` (default 10, 0 = never), `unloadAfterMinutes` (default 60, 0 = never), and `diagLogKilobytes` (default 64, 0 = no log, range 0 to 4096; default in `src/diag-defaults.json`).
 These are defaults only (confirmed by the user 2026-12-12). Every one is a user setting: nothing in Rust or the interface may hard-code a
 timeout. Defaults live in one place (the settings defaults), values are read from settings at the moment they are used, and a change
 applies at once without a restart. Valid range 0 to 1440 minutes; an unload value below the suspend value (both non-zero) is
-raised to the suspend value. Settings page "Power" (T7) edits all three.
+raised to the suspend value. Settings page "Power" (T7) edits the three times and the wait; "Diagnostics" edits the log size.
 They apply to hidden pages: tabs behind the shown one and sessions that are closed. "Unload" frees the page from memory (its logins stay); it loads again when shown.
 Event `view://unloaded {label}`: the backend closed a hidden page; the interface creates it again when it is next shown.
 Events: `view://error {label, reason}` (stuck page), `view://crashed {label}` (renderer died; reloaded once automatically),
 `vault://status {ok}`, `storage://drive {present}` (portable data folder gone or back). Command `view_retry {label}`
 makes a failed page afresh. Command `diag_report` returns a text report with no URLs, titles or secrets.
+
+**Failed saves and the lock.** `lockWaitMinutes` is how long the idle lock waits while a save is failing (a drive pulled out,
+a full disk) before locking anyway; it retries the save every second meanwhile. Locking yourself, and quitting, are never
+delayed. A lock always drops the key and empties memory. If it had to discard changes the disk refused, the backend leaves a
+note (shown in the diagnostics) and emits `storage://lost {}` after the next unlock; the interface shows a message until it is dismissed.
+
+**Interface restarts.** When the interface reloads after a crash the backend hides every page first; the interface places the
+pages it wants again. **Portable mode** keeps the window's place in `ThreadixData/window.json` and opens it on a connected
+screen. The engine's working files are deleted when Threadix quits; after a crash they stay until the next start.
 
 ## Hardening (T8)
 The three `content_*` commands gain a per-view `token` argument. Event `permission://request {id, label, origin, kind}`.

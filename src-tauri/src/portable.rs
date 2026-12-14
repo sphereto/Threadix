@@ -1,6 +1,11 @@
 //! Portable mode. If a file named `portable.txt` sits next to the executable, ALL user data
-//! (settings, tabs, history, downloads list, and the webview profile: cookies/logins) is kept in a
-//! `ThreadixData/` folder beside it, so the whole app can live on a USB stick and leave nothing behind.
+//! (settings, tabs, history, downloads list, saved logins, window position) is kept in a
+//! `ThreadixData/` folder beside it, so the whole app can live on a USB stick.
+//!
+//! What it leaves on the computer: the web engine's own working files, in
+//! `%LOCALAPPDATA%\Threadix\work` (see `vault::prepare`). They are deleted when Threadix quits.
+//! If it is killed or the power fails they stay until the next start on that computer, which
+//! deletes them first. So "leaves nothing behind" holds after a normal exit, not after a crash.
 use std::{env, path::PathBuf};
 
 pub fn data_dir() -> Option<PathBuf> {

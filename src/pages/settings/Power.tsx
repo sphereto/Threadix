@@ -3,7 +3,7 @@ import { Row } from "../../components/Controls";
 import { patchSettings, useSettings } from "../../state/settings";
 
 const MAX = 1440;
-type Key = "autoLockMinutes" | "suspendAfterMinutes" | "unloadAfterMinutes";
+type Key = "autoLockMinutes" | "lockWaitMinutes" | "suspendAfterMinutes" | "unloadAfterMinutes";
 
 function Minutes({ name, title, hint }: { name: Key; title: string; hint: string }) {
   const saved = useSettings((s) => s[name]);
@@ -29,6 +29,7 @@ export default function Power() {
   return (
     <>
       <Minutes name="autoLockMinutes" title="Lock when idle" hint="Locks after this long without keyboard or mouse input anywhere on the computer. 0 means never" />
+      <Minutes name="lockWaitMinutes" title="Wait for saving before locking" hint="If saving is failing (a drive pulled out, a full disk) when the idle lock is due, Threadix waits this long for it to work again, so your latest changes are not lost, then locks anyway. Locking yourself is never delayed. 0 means lock at once" />
       <Minutes name="suspendAfterMinutes" title="Pause hidden pages" hint="Background tabs and closed sessions stop running after this long, and resume when shown. 0 means never" />
       <Minutes name="unloadAfterMinutes" title="Unload hidden pages" hint="Frees their memory. Logins are kept, and the page loads again when shown. Never sooner than pausing. 0 means never" />
     </>

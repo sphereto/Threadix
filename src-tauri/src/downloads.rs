@@ -182,8 +182,18 @@ impl Downloads {
     }
 
     /// The lock: save what is unsaved, then empty memory.
-    pub fn flush_and_forget(&self) {
-        self.list.flush_and_forget();
+    /// True if a failed save meant changes were lost.
+    pub fn flush_and_forget(&self) -> bool {
+        self.list.flush_and_forget()
+    }
+
+    pub fn saves_failing(&self) -> bool {
+        self.list.failing()
+    }
+
+    /// Writes what an earlier failed save left behind.
+    pub fn retry_save(&self) {
+        let _ = self.list.save();
     }
 
     pub fn take_notes(&self) -> Vec<String> {

@@ -236,11 +236,20 @@ impl WorkspaceState {
     }
 
     /// The lock: save what is unsaved, then empty memory. Runs while the vault key is still held.
-    pub fn flush_and_forget(&self) {
-        self.doc.flush_and_forget();
+    /// True if a failed save meant changes were lost.
+    pub fn flush_and_forget(&self) -> bool {
+        self.doc.flush_and_forget()
     }
 
-    #[allow(dead_code)] // for T07's diag_report, like `vault::take_notes`
+    pub fn saves_failing(&self) -> bool {
+        self.doc.failing()
+    }
+
+    /// Writes what an earlier failed save left behind.
+    pub fn retry_save(&self) {
+        let _ = self.doc.save();
+    }
+
     pub fn take_notes(&self) -> Vec<String> {
         self.doc.take_notes()
     }
@@ -378,7 +387,9 @@ fn on_lock(app: &AppHandle) {
     };
     // Wait for logins being put back, so the pages hand over complete cookies to the vault.
     let _restoring = guard(&st.restoring);
-    st.flush_and_forget();
+    if st.flush_and_forget() {
+        crate::diag::lost_on_lock();
+    }
     let retry = std::mem::take(&mut *guard(&st.pending_wipes));
     remove_profiles_later(app, retry);
 }

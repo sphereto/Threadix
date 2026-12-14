@@ -48,6 +48,32 @@ pub struct ViewRect {
     visible: bool,
 }
 
+/// Puts a page where the interface wants it, shown or hidden.
+fn place(wv: &tauri::Webview, x: f64, y: f64, w: f64, h: f64, visible: bool) {
+    if visible {
+        let _ = wv.set_bounds(Rect {
+            position: Position::Logical(LogicalPosition::new(x, y)),
+            size: Size::Logical(LogicalSize::new(w.max(1.0), h.max(1.0))),
+        });
+        let _ = wv.show();
+    } else {
+        let _ = wv.hide();
+    }
+}
+
+/// Hides every page. Used when the interface restarts after a crash: it has forgotten which pages
+/// exist, so a page that is no longer in its layout would otherwise stay drawn on top. The
+/// interface places the pages it wants again, and the others stay hidden until the idle timer
+/// unloads them.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows engine reports a crashed interface
+pub fn hide_all(app: &AppHandle) {
+    for (label, wv) in app.webviews() {
+        if is_content_label(&label) {
+            let _ = wv.hide();
+        }
+    }
+}
+
 fn web_url(raw: &str) -> Result<Url, String> {
     let url = Url::parse(raw).map_err(|e| format!("bad url: {e}"))?;
     match url.scheme() {
@@ -76,7 +102,10 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         return Err("invalid view label".into());
     }
     let target = workspace::target_for(&args.label, args.profile.as_deref())?;
-    if app.get_webview(&args.label).is_some() {
+    if let Some(existing) = app.get_webview(&args.label) {
+        // The interface asks again after it restarts and believes the page is new: put it where it
+        // says, shown or hidden, instead of leaving it wherever it was.
+        place(&existing, args.x, args.y, args.w, args.h, args.visible);
         return Ok(());
     }
     let window = app.get_window("main").ok_or("main window missing")?;
@@ -242,15 +271,7 @@ pub async fn view_layout(app: AppHandle, items: Vec<ViewRect>) -> Result<(), Str
         let Some(wv) = app.get_webview(&it.label) else {
             continue;
         };
-        if it.visible {
-            let _ = wv.set_bounds(Rect {
-                position: Position::Logical(LogicalPosition::new(it.x, it.y)),
-                size: Size::Logical(LogicalSize::new(it.w.max(1.0), it.h.max(1.0))),
-            });
-            let _ = wv.show();
-        } else {
-            let _ = wv.hide();
-        }
+        place(&wv, it.x, it.y, it.w, it.h, it.visible);
     }
     Ok(())
 }

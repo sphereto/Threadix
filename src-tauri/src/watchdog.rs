@@ -35,6 +35,7 @@ fn respond(failure: Failure, interface: bool, reloaded: bool) -> Action {
 #[cfg(windows)]
 pub fn watch(app: &AppHandle, wv: &Webview) {
     #![allow(unsafe_code)]
+    use crate::{diag, views};
     use serde_json::json;
     use std::cell::Cell;
     use webview2_com::{
@@ -67,13 +68,22 @@ pub fn watch(app: &AppHandle, wv: &Webview) {
             match respond(failure, label == "ui", reloaded.get()) {
                 Action::Reload => {
                     reloaded.set(true);
+                    if label == "ui" {
+                        diag::event("interface-reloaded");
+                        // The interface forgets its pages when it restarts (CONTRACT.md, Views).
+                        views::hide_all(&app);
+                    } else {
+                        diag::event("page-reloaded");
+                    }
                     // SAFETY: called on the thread that owns the view, inside its own event.
                     unsafe { core.Reload()? };
                 }
                 Action::ReportCrash => {
+                    diag::event("page-crashed");
                     util::emit_ui(&app, "view://crashed", json!({ "label": label }));
                 }
                 Action::ReportStuck => {
+                    diag::event("page-stuck");
                     let detail = json!({ "label": label, "reason": "unresponsive" });
                     util::emit_ui(&app, "view://error", detail);
                 }

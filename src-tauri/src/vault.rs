@@ -36,6 +36,7 @@ use crate::{
     security::{Reason, Security},
     store::Store,
     util::is_content_label,
+    workspace::WorkspaceState,
 };
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -214,7 +215,6 @@ pub fn forget_session(app: &AppHandle, jar: &str) {
 /// What the storage layer recovered or could not do since the last call (a damaged file used
 /// from its backup or set aside, a failed save). Plain sentences, no private data: for the
 /// diagnostics report (T07) and any banner.
-#[allow(dead_code)] // consumed by T07's diag_report
 pub fn take_notes(app: &AppHandle) -> Vec<String> {
     let mut notes = Vec::new();
     if let Some(s) = app.try_state::<Store>() {
@@ -393,12 +393,45 @@ fn on_lock(app: &AppHandle) {
         }
         let _ = vault.save();
     }
-    vault.jars.flush_and_forget();
-    store.flush_and_forget();
-    if let Some(d) = app.try_state::<Downloads>() {
-        d.flush_and_forget();
+    // Every document is flushed even if an earlier one lost changes.
+    let logins_lost = vault.jars.flush_and_forget();
+    let store_lost = store.flush_and_forget();
+    let downloads_lost = app
+        .try_state::<Downloads>()
+        .is_some_and(|d| d.flush_and_forget());
+    if logins_lost || store_lost || downloads_lost {
+        crate::diag::lost_on_lock();
     }
     vault.restore_pending.store(true, Ordering::SeqCst);
+}
+
+/// Is a save failing right now, in any of the encrypted documents (logins, settings, state,
+/// downloads, workspace)? Used to hold the idle lock back for a while (see `power::idle_lock_due`).
+pub fn saves_failing(app: &AppHandle) -> bool {
+    app.try_state::<Vault>().is_some_and(|v| v.jars.failing())
+        || app.try_state::<Store>().is_some_and(|s| s.saves_failing())
+        || app
+            .try_state::<Downloads>()
+            .is_some_and(|d| d.saves_failing())
+        || app
+            .try_state::<WorkspaceState>()
+            .is_some_and(|w| w.saves_failing())
+}
+
+/// Writes whatever an earlier failed save left behind, in every document.
+pub fn retry_saves(app: &AppHandle) {
+    if let Some(v) = app.try_state::<Vault>() {
+        let _ = v.save();
+    }
+    if let Some(s) = app.try_state::<Store>() {
+        s.retry_saves();
+    }
+    if let Some(d) = app.try_state::<Downloads>() {
+        d.retry_save();
+    }
+    if let Some(w) = app.try_state::<WorkspaceState>() {
+        w.retry_save();
+    }
 }
 
 /// Hooks the lock. Call once in `setup`, after `Store`, `Security` and `Downloads` are managed.
@@ -415,10 +448,25 @@ pub fn install(app: &AppHandle) {
     }
 }
 
+/// Deletes a folder and everything in it; whatever cannot be deleted right now is left alone.
+/// Returns whether the folder is gone.
+fn remove_quietly(dir: &Path) -> bool {
+    let _ = std::fs::remove_dir_all(dir);
+    !dir.exists()
+}
+
 /// Quitting does what locking does (save logins, clear the engine's data), then really quits.
 /// The work runs on its own thread because reading cookies must not happen on the main thread,
 /// which is where this event arrives. A watchdog quits anyway after a few seconds.
 pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
+    if matches!(event, RunEvent::Exit) {
+        // The pages are gone now. Delete the engine's working folder (best effort: a file the engine
+        // still holds stays until the next start, which deletes the folder first).
+        if let Some(dir) = work_dir() {
+            remove_quietly(dir);
+        }
+        return;
+    }
     let RunEvent::ExitRequested { api, .. } = event else {
         return;
     };
@@ -429,6 +477,7 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
     if EXIT_BEGUN.swap(true, Ordering::SeqCst) {
         return;
     }
+    crate::diag::event("exit");
     let worker = app.clone();
     std::thread::spawn(move || {
         finish(&worker);

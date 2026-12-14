@@ -314,6 +314,7 @@ export async function initNative() {
   await on<{ label: string }>("view://crashed", ({ label }) => problems.setPage(label, "crashed"));
   await on<{ label: string }>("view://error", ({ label }) => problems.setPage(label, "stuck"));
   await on<{ ok: boolean }>("vault://status", ({ ok }) => useProblems.setState({ saveFailed: !ok }));
+  await on("storage://lost", () => useProblems.setState({ lostOnLock: true }));
   await on<{ present: boolean }>("storage://drive", ({ present }) => useProblems.setState({ driveMissing: !present }));
   useProblems.subscribe(() => schedule());
 

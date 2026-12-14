@@ -77,6 +77,7 @@ impl Store {
         // The interface shows its "could not save" banner from this.
         let a = app.clone();
         let status: Status = Arc::new(move |ok| {
+            crate::diag::event(if ok { "save-ok" } else { "save-failed" });
             util::emit_ui(&a, "vault://status", &serde_json::json!({ "ok": ok }));
         });
         Self::open_with(dir, Arc::new(app.clone()), Some(status))
@@ -245,10 +246,17 @@ impl Store {
     }
 
     /// The lock: save what is unsaved, then empty memory. Runs while the vault key is still held.
-    pub fn flush_and_forget(&self) {
+    /// True if a failed save meant changes were lost.
+    pub fn flush_and_forget(&self) -> bool {
         self.forget_logins_on_exit(); // remember the switch before the settings are emptied
-        self.settings.flush_and_forget();
-        self.state.flush_and_forget();
+        let settings = self.settings.flush_and_forget();
+        let state = self.state.flush_and_forget();
+        settings || state
+    }
+
+    /// A save failed and its changes are still waiting.
+    pub fn saves_failing(&self) -> bool {
+        self.settings.failing() || self.state.failing()
     }
 
     /// Writes anything an earlier failed save left behind.

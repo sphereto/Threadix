@@ -1,7 +1,7 @@
 //! Locks when the computer is left alone, and suspends then unloads pages nobody can see.
 //! All three times are settings, read every second, so a change applies at once.
 
-use crate::{downloads::Downloads, idle, security, single, store::Store, util, vault};
+use crate::{diag, downloads::Downloads, idle, security, single, store::Store, util, vault};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::{
@@ -20,6 +20,7 @@ const MAX_MINUTES: f64 = 1440.0;
 #[serde(rename_all = "camelCase")]
 struct Minutes {
     auto_lock_minutes: f64,
+    lock_wait_minutes: f64,
     suspend_after_minutes: f64,
     unload_after_minutes: f64,
 }
@@ -33,6 +34,8 @@ fn defaults() -> Minutes {
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Limits {
     pub lock: Option<Duration>,
+    /// How long the idle lock waits for a failing save to work again. `None`: lock at once.
+    pub lock_wait: Option<Duration>,
     pub suspend: Option<Duration>,
     pub unload: Option<Duration>,
 }
@@ -55,8 +58,36 @@ pub fn limits(settings: &Map<String, Value>) -> Limits {
     }
     Limits {
         lock: read("autoLockMinutes", d.auto_lock_minutes),
+        lock_wait: read("lockWaitMinutes", d.lock_wait_minutes),
         suspend,
         unload,
+    }
+}
+
+/// Whether the idle lock happens now. While a save is failing the lock waits up to `lock_wait` for
+/// it to work again, so the latest changes are not thrown away; then it locks anyway, so an
+/// unattended computer never stays open. `held` remembers when the waiting began.
+fn idle_lock_due(
+    idle_for: Duration,
+    l: Limits,
+    failing: bool,
+    held: &mut Option<Instant>,
+    now: Instant,
+) -> bool {
+    let Some(limit) = l.lock else {
+        *held = None;
+        return false;
+    };
+    if idle_for < limit {
+        *held = None;
+        return false;
+    }
+    match (failing, l.lock_wait) {
+        (true, Some(wait)) => now.duration_since(*held.get_or_insert(now)) >= wait,
+        _ => {
+            *held = None;
+            true
+        }
     }
 }
 
@@ -137,10 +168,11 @@ pub(crate) fn unload(app: &AppHandle, label: &str) -> bool {
     }
     sec.forget_view(label);
     util::emit_ui(app, "view://unloaded", json!({ "label": label }));
+    diag::event("page-unloaded");
     true
 }
 
-fn step(app: &AppHandle, hidden: &mut Hidden, low: bool) {
+fn step(app: &AppHandle, hidden: &mut Hidden, held: &mut Option<Instant>, low: bool) {
     let (Some(sec), Some(store)) = (
         app.try_state::<security::Security>(),
         app.try_state::<Store>(),
@@ -152,12 +184,28 @@ fn step(app: &AppHandle, hidden: &mut Hidden, low: bool) {
         Ok(Value::Object(s)) if sec.is_unlocked() => s,
         _ => return hidden.0.clear(),
     };
+    diag::apply_settings(&settings);
     let l = limits(&settings);
     if let (Some(limit), Some(idle_for)) = (l.lock, idle::since_last_input()) {
-        if idle_for >= limit {
+        let mut failing = idle_for >= limit && vault::saves_failing(app);
+        if failing && l.lock_wait.is_some() {
+            vault::retry_saves(app); // it may work again now
+            failing = vault::saves_failing(app);
+        }
+        let was_held = held.is_some();
+        let due = idle_lock_due(idle_for, l, failing, held, Instant::now());
+        if held.is_some() && !was_held {
+            diag::event("lock-held");
+        }
+        if due {
+            if failing {
+                diag::event("lock-after-wait");
+            }
             let _ = security::lock(app, security::Reason::Idle);
             return;
         }
+    } else {
+        *held = None;
     }
     let due = hidden.check(&sec.view_states(), l, low, Instant::now());
     for label in due.suspend {
@@ -198,10 +246,9 @@ fn check_drive(app: &AppHandle, drive: &mut Drive) {
         return;
     };
     util::emit_ui(app, "storage://drive", json!({ "present": present }));
+    diag::event(if present { "drive-back" } else { "drive-gone" });
     if present {
-        if let Some(store) = app.try_state::<Store>() {
-            store.retry_saves();
-        }
+        vault::retry_saves(app);
     }
 }
 
@@ -215,6 +262,7 @@ pub fn start(app: &AppHandle) {
     };
     std::thread::spawn(move || {
         let mut hidden = Hidden::default();
+        let mut held = None;
         let mut sys = sysinfo::System::new().ok();
         let (mut tick, mut low) = (0u32, false);
         loop {
@@ -223,9 +271,10 @@ pub fn start(app: &AppHandle) {
             check_drive(&app, &mut drive);
             if tick.is_multiple_of(MEMORY_EVERY_TICKS) {
                 low = sys.as_mut().is_some_and(low_memory);
+                diag::collect_notes(&app); // so they do not pile up unseen
             }
             tick = tick.wrapping_add(1);
-            step(&app, &mut hidden, low);
+            step(&app, &mut hidden, &mut held, low);
         }
     });
 }
@@ -264,6 +313,7 @@ mod tests {
             limits(&Map::new()),
             Limits {
                 lock: mins(30),
+                lock_wait: mins(5),
                 suspend: mins(10),
                 unload: mins(60)
             }
@@ -279,6 +329,7 @@ mod tests {
             l,
             Limits {
                 lock: mins(5),
+                lock_wait: mins(5),
                 suspend: None,
                 unload: mins(2)
             }
@@ -292,6 +343,71 @@ mod tests {
             "autoLockMinutes": 99999, "suspendAfterMinutes": -3, "unloadAfterMinutes": "soon"
         })));
         assert_eq!((l.lock, l.suspend, l.unload), (mins(1440), None, mins(60)));
+    }
+
+    fn l(lock: u64, wait: u64) -> Limits {
+        limits(&settings(
+            json!({ "autoLockMinutes": lock, "lockWaitMinutes": wait }),
+        ))
+    }
+
+    #[test]
+    fn the_wait_setting_is_read_each_time() {
+        assert_eq!(l(30, 0).lock_wait, None);
+        assert_eq!(l(30, 12).lock_wait, mins(12));
+        assert_eq!(l(30, 99999).lock_wait, mins(1440));
+    }
+
+    #[test]
+    fn the_idle_lock_waits_for_a_failing_save_then_locks_anyway() {
+        let start = Instant::now();
+        let at = |m: u64| start + Duration::from_secs(m * 60);
+        let idle = |m: u64| Duration::from_secs(m * 60);
+        let mut held = None;
+        // Not idle long enough: nothing happens and nothing is held.
+        assert!(!idle_lock_due(idle(29), l(30, 5), true, &mut held, at(0)));
+        assert_eq!(held, None);
+        // Idle, saves fine: locks at once.
+        assert!(idle_lock_due(idle(30), l(30, 5), false, &mut held, at(0)));
+        // Idle, saving fails: held, then locked after the wait, counted from the first hold.
+        assert!(!idle_lock_due(idle(30), l(30, 5), true, &mut held, at(0)));
+        assert_eq!(held, Some(at(0)));
+        assert!(!idle_lock_due(idle(34), l(30, 5), true, &mut held, at(4)));
+        assert!(idle_lock_due(idle(35), l(30, 5), true, &mut held, at(5)));
+    }
+
+    #[test]
+    fn a_failing_save_does_not_delay_the_lock_when_waiting_is_off() {
+        let mut held = None;
+        let idle = Duration::from_secs(30 * 60);
+        assert!(idle_lock_due(
+            idle,
+            l(30, 0),
+            true,
+            &mut held,
+            Instant::now()
+        ));
+        assert_eq!(held, None);
+    }
+
+    #[test]
+    fn the_wait_starts_over_when_the_person_returns_or_saving_works_again() {
+        let start = Instant::now();
+        let at = |m: u64| start + Duration::from_secs(m * 60);
+        let idle = |m: u64| Duration::from_secs(m * 60);
+        let mut held = None;
+        assert!(!idle_lock_due(idle(30), l(30, 5), true, &mut held, at(0)));
+        // Input: idle time resets.
+        assert!(!idle_lock_due(idle(1), l(30, 5), true, &mut held, at(3)));
+        assert_eq!(held, None);
+        // Idle again and failing: a fresh wait.
+        assert!(!idle_lock_due(idle(30), l(30, 5), true, &mut held, at(10)));
+        assert!(!idle_lock_due(idle(34), l(30, 5), true, &mut held, at(14)));
+        // Saving works again: the lock goes ahead, nothing is held.
+        assert!(idle_lock_due(idle(35), l(30, 5), false, &mut held, at(15)));
+        assert_eq!(held, None);
+        // Auto-lock off: never.
+        assert!(!idle_lock_due(idle(9999), l(0, 5), true, &mut held, at(16)));
     }
 
     #[test]

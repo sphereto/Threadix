@@ -1,6 +1,7 @@
 import { createElement, type ComponentType } from "react";
 import { Row, Toggle } from "../../components/Controls";
 import { patchSettings, useSettings } from "../../state/settings";
+import Diagnostics from "./Diagnostics";
 import Power from "./Power";
 import Security from "./Security";
 
@@ -25,4 +26,5 @@ export const EXTRA_SECTIONS: { id: string; label: string; Component: ComponentTy
   { id: "security", label: "Lock", Component: Security }, // T02
   { id: "logins", label: "Saved logins", Component: Logins }, // T05
   { id: "power", label: "Power", Component: Power }, // T07
+  { id: "diagnostics", label: "Diagnostics", Component: Diagnostics }, // T07
 ];

@@ -247,3 +247,14 @@ fn the_interface_answers_for_shared_pages_only_when_none_is_loaded() {
     let some = with_shared_source(pick_sources(&labels(&["tab-a"])));
     assert_eq!(some, pick_sources(&labels(&["tab-a"])));
 }
+
+#[test]
+fn the_working_folder_is_removed_with_everything_in_it_and_a_missing_one_is_fine() {
+    let parent = tempfile::tempdir().unwrap();
+    let work = parent.path().join("work");
+    std::fs::create_dir_all(work.join("a/b")).unwrap();
+    std::fs::write(work.join("a/b/Local State"), b"x").unwrap();
+    assert!(remove_quietly(&work));
+    assert!(!work.exists());
+    assert!(remove_quietly(&work), "already gone is fine");
+}

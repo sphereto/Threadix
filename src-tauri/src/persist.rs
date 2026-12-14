@@ -221,6 +221,11 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq> Persisted<T>
         self.dirty.load(Ordering::SeqCst)
     }
 
+    /// The last save failed and what it was saving is still waiting.
+    pub fn failing(&self) -> bool {
+        self.dirty() && !self.last_ok.load(Ordering::SeqCst)
+    }
+
     /// Writes the data if there is something new to write.
     pub fn save(&self) -> Result<(), String> {
         let writing = guard(&self.saving);
@@ -263,16 +268,25 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq> Persisted<T>
     }
 
     /// For the lock: saves what is unsaved, then empties memory. Runs while the key is still held.
-    pub fn flush_and_forget(&self) {
+    /// Memory is emptied even if the save failed (a locked app holds no data), so this says whether
+    /// changes were lost that way, and leaves a note.
+    pub fn flush_and_forget(&self) -> bool {
         let mut loaded = guard(&self.loaded);
         if !*loaded {
-            return;
+            return false;
         }
-        let _ = self.save();
+        let lost = self.save().is_err() && self.dirty();
+        if lost {
+            self.note(format!(
+                "Changes to your {} could not be saved before locking, so they were lost.",
+                self.what
+            ));
+        }
         *guard(&self.data) = T::default();
         self.dirty.store(false, Ordering::SeqCst);
         self.blocked.store(false, Ordering::SeqCst);
         *loaded = false;
+        lost
     }
 
     /// "Forget everything": deletes the files and empties memory.

@@ -1,5 +1,6 @@
 mod app;
 mod content;
+mod diag; // T07: small log and "Copy diagnostics"
 mod downloads;
 mod idle;
 mod overlay;
@@ -14,6 +15,7 @@ mod util;
 mod vault; // T05: saved logins, engine data wipe, lock/exit hooks
 mod views;
 mod watchdog; // T07: crashed and stuck pages
+mod window_state; // T07: portable mode remembers the window and keeps it on a screen
 mod workspace; // T06: tabs, sessions, profiles, and one engine profile per isolated session
 
 use std::time::Duration;
@@ -29,11 +31,13 @@ const BG: Color = Color(8, 8, 10, 255);
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     let store = store::Store::init(&handle)?;
+    diag::init(&store.dir);
     app.manage(security::Security::open(&store.dir)); // T02: starts locked
     app.manage(downloads::Downloads::load(&store));
     app.manage(store);
     workspace::install(&handle); // T06: needs Store and Security; BEFORE vault so its lock hook runs first
     vault::install(&handle); // T05: needs Store, Security and Downloads managed
+    diag::install(&handle); // T07: logs lock and unlock
     app.manage(overlay::OverlayState::default());
     app.manage(app::Stats::default());
     app.manage(util::RateLimit::default());
@@ -50,6 +54,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .visible(false) // shown by `app_ready` after first paint → no white flash
         .background_color(BG)
         .build()?;
+    // Portable mode only (the plugin does it otherwise). Before anything is sized to the window.
+    if portable::is_portable() {
+        window_state::restore(&window);
+    }
 
     let size = window
         .inner_size()?
@@ -89,7 +97,10 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     let app = window.app_handle();
     match (window.label(), event) {
         ("main", WindowEvent::CloseRequested { .. }) => app.exit(0),
-        ("main", WindowEvent::Moved(_) | WindowEvent::Resized(_)) => overlay::hide(app, false),
+        ("main", WindowEvent::Moved(_) | WindowEvent::Resized(_)) => {
+            window_state::track(window);
+            overlay::hide(app, false);
+        }
         ("main", WindowEvent::Focused(f)) => util::emit_main(app, "win://focus", *f),
         ("overlay", WindowEvent::Focused(f)) => overlay::on_overlay_focus(app, *f),
         _ => {}
@@ -125,6 +136,7 @@ pub fn run() {
             views::view_navigate,
             views::view_reload,
             watchdog::view_retry,
+            diag::diag_report,
             views::view_stop,
             views::view_history,
             views::view_close,
@@ -186,5 +198,8 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Threadix")
         // T05: quitting saves logins and clears the engine's data first (see vault.rs).
-        .run(|app, event| vault::on_run_event(app, &event));
+        .run(|app, event| {
+            window_state::on_run_event(app, &event);
+            vault::on_run_event(app, &event);
+        });
 }

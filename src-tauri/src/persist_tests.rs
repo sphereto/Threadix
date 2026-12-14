@@ -102,6 +102,74 @@ fn lock_saves_then_forgets_and_unlock_loads_again() {
     assert_eq!(p.read(|d| d.items.clone()), Some(vec![1, 2, 3]));
 }
 
+/// A document in a folder of its own, which can then be pulled out from under it like a drive.
+fn doc_on_a_drive(d: &Path, keys: &Arc<TestKeys>) -> Persisted<Doc> {
+    let drive = d.join("drive");
+    fs::create_dir(&drive).unwrap();
+    Persisted::new(
+        TypedFile::<Doc>::new(drive.join("d.bin"), drive.join("d.bak"), b"t", "doc"),
+        "doc",
+        keys.clone(),
+    )
+}
+
+fn pull_out(d: &Path) {
+    fs::remove_dir_all(d.join("drive")).unwrap();
+    fs::write(d.join("drive"), "in the way").unwrap(); // nothing can be written there now
+}
+
+fn plug_in(d: &Path) {
+    fs::remove_file(d.join("drive")).unwrap();
+    fs::create_dir(d.join("drive")).unwrap();
+}
+
+#[test]
+fn locking_with_a_failed_save_says_the_changes_were_lost_and_leaves_a_note() {
+    let d = temp();
+    let keys = TestKeys::new(d.path());
+    let p = doc_on_a_drive(d.path(), &keys);
+    p.edit(|d| d.items.push(1));
+    assert!(p.save().is_ok());
+    pull_out(d.path());
+    p.edit(|d| d.items.push(7));
+    assert!(p.save().is_err());
+    assert!(p.failing(), "the failed save is waiting");
+    assert!(p.flush_and_forget(), "the change is lost");
+    assert!(!p.failing() && !p.dirty(), "nothing is held after the lock");
+    assert!(p
+        .take_notes()
+        .iter()
+        .any(|n| n.contains("could not be saved before locking")));
+}
+
+#[test]
+fn locking_with_everything_saved_loses_nothing() {
+    let d = temp();
+    let keys = TestKeys::new(d.path());
+    let p = doc(d.path(), &keys);
+    p.edit(|d| d.items.push(1));
+    assert!(!p.failing());
+    assert!(!p.flush_and_forget());
+    assert!(p.take_notes().is_empty());
+}
+
+#[test]
+fn a_disk_that_comes_back_saves_the_waiting_changes_and_stops_failing() {
+    let d = temp();
+    let keys = TestKeys::new(d.path());
+    let p = doc_on_a_drive(d.path(), &keys);
+    p.edit(|d| d.items.push(1));
+    assert!(p.save().is_ok());
+    pull_out(d.path());
+    p.edit(|d| d.items.push(2));
+    assert!(p.save().is_err());
+    assert!(p.failing());
+    plug_in(d.path());
+    assert!(p.save().is_ok());
+    assert!(!p.failing());
+    assert!(!p.flush_and_forget(), "saved in time: nothing lost");
+}
+
 #[test]
 fn the_file_is_ciphertext() {
     let d = temp();
