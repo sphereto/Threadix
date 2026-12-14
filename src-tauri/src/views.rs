@@ -12,6 +12,7 @@ use tauri::{
 };
 use url::Url;
 
+use crate::watchdog;
 use crate::{
     content, downloads,
     store::Store,
@@ -206,6 +207,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             LogicalSize::new(args.w.max(1.0), args.h.max(1.0)),
         )
         .map_err(|e| e.to_string())?;
+    watchdog::watch(&app, &webview);
     if let Target::Isolated(id) = &target {
         // Saved logins first (off the main thread: this is an async command), then the address.
         if priming {

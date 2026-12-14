@@ -14,6 +14,7 @@
  */
 import { call, on } from "../lib/tauri";
 import { toast } from "../features/panes/toast";
+import { useProblems } from "../features/status/problems";
 import { runCommand } from "./commands";
 import { togglePane } from "./sessions";
 import { useApp } from "./app-ref";
@@ -137,7 +138,8 @@ async function flushOnce() {
     const want = wanted.get(label);
     if (want === undefined) continue;
     const r = el.getBoundingClientRect();
-    const ok = !blocked && el.isConnected && r.width > 2 && r.height > 2;
+    // A failed page is hidden so that its error panel, drawn by the interface, can be seen.
+    const ok = !blocked && el.isConnected && r.width > 2 && r.height > 2 && !useProblems.getState().pages[label];
     const x = Math.round(r.left), y = Math.round(r.top), w = Math.round(r.width), h = Math.round(r.height);
     if (!created.has(label)) {
       if (ok && !creating.has(label) && !failed.has(label)) void createView(label, want, x, y, w, h);
@@ -307,6 +309,13 @@ export async function initNative() {
     if (r?.kind === "tab") app().patchTab(r.id, { canBack: false, canFwd: false, loading: false });
     schedule();
   });
+
+  const problems = useProblems.getState();
+  await on<{ label: string }>("view://crashed", ({ label }) => problems.setPage(label, "crashed"));
+  await on<{ label: string }>("view://error", ({ label }) => problems.setPage(label, "stuck"));
+  await on<{ ok: boolean }>("vault://status", ({ ok }) => useProblems.setState({ saveFailed: !ok }));
+  await on<{ present: boolean }>("storage://drive", ({ present }) => useProblems.setState({ driveMissing: !present }));
+  useProblems.subscribe(() => schedule());
 
   await on<boolean>("win://focus", (f) => useApp.setState({ online: f }));
 

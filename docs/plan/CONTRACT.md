@@ -86,7 +86,8 @@ raised to the suspend value. Settings page "Power" (T7) edits all three.
 They apply to hidden pages: tabs behind the shown one and sessions that are closed. "Unload" frees the page from memory (its logins stay); it loads again when shown.
 Event `view://unloaded {label}`: the backend closed a hidden page; the interface creates it again when it is next shown.
 Events: `view://error {label, reason}` (stuck page), `view://crashed {label}` (renderer died; reloaded once automatically),
-`vault://status {ok}`. Command `diag_report` returns a text report with no URLs, titles or secrets.
+`vault://status {ok}`, `storage://drive {present}` (portable data folder gone or back). Command `view_retry {label}`
+makes a failed page afresh. Command `diag_report` returns a text report with no URLs, titles or secrets.
 
 ## Hardening (T8)
 The three `content_*` commands gain a per-view `token` argument. Event `permission://request {id, label, origin, kind}`.

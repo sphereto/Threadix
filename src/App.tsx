@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { IS_TAURI, call } from "./lib/tauri";
 import { LockGate } from "./features/lock";
+import { StorageBanner } from "./features/status/StorageBanner";
 import { Content } from "./components/Content";
 import { Toolbar } from "./components/Toolbar";
 import { TitleBar } from "./components/TitleBar";
@@ -60,6 +61,7 @@ function Browser() {
     <div className="app" onPointerDown={() => mock && closeOverlay()}>
       <TitleBar />
       <Toolbar />
+      <StorageBanner />
       <div className="content">
         <Content />
       </div>

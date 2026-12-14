@@ -251,6 +251,12 @@ impl Store {
         self.state.flush_and_forget();
     }
 
+    /// Writes anything an earlier failed save left behind.
+    pub fn retry_saves(&self) {
+        let _ = self.settings.save();
+        let _ = self.state.save();
+    }
+
     /// Recoveries and failures worth telling the person about. Each is returned once.
     pub fn take_notes(&self) -> Vec<String> {
         let mut notes = self.settings.take_notes();

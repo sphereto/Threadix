@@ -124,8 +124,8 @@ fn suspend(wv: &Webview) {
 #[cfg(not(windows))]
 fn suspend(_: &Webview) {}
 
-/// Closes a hidden page. Its logins are saved first; if that is not possible it stays loaded.
-fn unload(app: &AppHandle, label: &str) -> bool {
+/// Closes a page that is not on screen (hidden, or behind the error panel). Its logins are saved first; if that is not possible it stays loaded.
+pub(crate) fn unload(app: &AppHandle, label: &str) -> bool {
     let (Some(wv), Some(sec)) = (
         app.get_webview(label),
         app.try_state::<security::Security>(),
@@ -176,9 +176,43 @@ fn step(app: &AppHandle, hidden: &mut Hidden, low: bool) {
     }
 }
 
+/// The portable data folder going away (a drive pulled out) and coming back.
+struct Drive {
+    folder: Option<std::path::PathBuf>,
+    present: bool,
+}
+
+impl Drive {
+    /// The new state, when it has just changed.
+    fn changed(&mut self) -> Option<bool> {
+        let present = self.folder.as_ref().is_none_or(|f| f.is_dir());
+        (present != self.present).then(|| {
+            self.present = present;
+            present
+        })
+    }
+}
+
+fn check_drive(app: &AppHandle, drive: &mut Drive) {
+    let Some(present) = drive.changed() else {
+        return;
+    };
+    util::emit_ui(app, "storage://drive", json!({ "present": present }));
+    if present {
+        if let Some(store) = app.try_state::<Store>() {
+            store.retry_saves();
+        }
+    }
+}
+
 /// Starts the once-a-second check. Call once in `setup`.
 pub fn start(app: &AppHandle) {
     let app = app.clone();
+    // Looked up once: with the drive gone, the portable marker is gone too.
+    let mut drive = Drive {
+        folder: crate::portable::data_dir(),
+        present: true,
+    };
     std::thread::spawn(move || {
         let mut hidden = Hidden::default();
         let mut sys = sysinfo::System::new().ok();
@@ -186,6 +220,7 @@ pub fn start(app: &AppHandle) {
         loop {
             std::thread::sleep(TICK);
             single::answer(&app);
+            check_drive(&app, &mut drive);
             if tick.is_multiple_of(MEMORY_EVERY_TICKS) {
                 low = sys.as_mut().is_some_and(low_memory);
             }
@@ -204,6 +239,23 @@ mod tests {
     }
     fn mins(m: u64) -> Option<Duration> {
         Some(Duration::from_secs(m * 60))
+    }
+
+    #[test]
+    fn a_data_folder_that_goes_and_returns_is_reported_once_each_way() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = parent.path().join("data");
+        std::fs::create_dir(&folder).unwrap();
+        let mut drive = Drive {
+            folder: Some(folder.clone()),
+            present: true,
+        };
+        assert_eq!(drive.changed(), None);
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(drive.changed(), Some(false));
+        assert_eq!(drive.changed(), None);
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(drive.changed(), Some(true));
     }
 
     #[test]

@@ -13,6 +13,7 @@ mod store;
 mod util;
 mod vault; // T05: saved logins, engine data wipe, lock/exit hooks
 mod views;
+mod watchdog; // T07: crashed and stuck pages
 mod workspace; // T06: tabs, sessions, profiles, and one engine profile per isolated session
 
 use std::time::Duration;
@@ -69,7 +70,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(dir) = vault::work_dir() {
         ui = ui.data_directory(dir.to_path_buf());
     }
-    window.add_child(ui, LogicalPosition::new(0.0, 0.0), size)?;
+    let ui = window.add_child(ui, LogicalPosition::new(0.0, 0.0), size)?;
+    watchdog::watch(&handle, &ui);
 
     overlay::create(app, &window)?;
     power::start(&handle);
@@ -122,6 +124,7 @@ pub fn run() {
             views::view_layout,
             views::view_navigate,
             views::view_reload,
+            watchdog::view_retry,
             views::view_stop,
             views::view_history,
             views::view_close,
