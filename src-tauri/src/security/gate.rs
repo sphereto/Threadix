@@ -55,6 +55,17 @@ impl Views {
     }
 
     /// Labels to show again after unlocking. Views that no longer exist are the caller's to skip.
+    pub fn states(&self) -> Vec<(String, bool)> {
+        self.0
+            .iter()
+            .map(|(l, shown)| (l.clone(), *shown))
+            .collect()
+    }
+
+    pub fn remove(&mut self, label: &str) {
+        self.0.remove(label);
+    }
+
     pub fn visible(&self) -> Vec<String> {
         let mut v: Vec<String> = self
             .0

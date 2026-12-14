@@ -298,6 +298,16 @@ export async function initNative() {
     runCommand(name);
   });
 
+  // The backend closed a hidden page to free memory. Forgetting it here makes the next layout pass create it
+  // again when it is shown; its back and forward history is gone.
+  await on<{ label: string }>("view://unloaded", ({ label }) => {
+    created.delete(label);
+    sent.delete(label);
+    const r = parse(label);
+    if (r?.kind === "tab") app().patchTab(r.id, { canBack: false, canFwd: false, loading: false });
+    schedule();
+  });
+
   await on<boolean>("win://focus", (f) => useApp.setState({ online: f }));
 
   // A navigation that turns into a download never produces a page-load event. Without this the tab

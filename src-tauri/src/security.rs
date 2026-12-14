@@ -157,6 +157,16 @@ impl Security {
         guard(&self.views).observe(command, payload);
     }
 
+    /// Every page view the interface has told us about, and whether it is meant to be on screen.
+    pub fn view_states(&self) -> Vec<(String, bool)> {
+        guard(&self.views).states()
+    }
+
+    /// For a page closed by the backend, so an unlock does not try to show it.
+    pub fn forget_view(&self, label: &str) {
+        guard(&self.views).remove(label);
+    }
+
     fn views_to_restore(&self) -> Vec<String> {
         guard(&self.views).visible()
     }

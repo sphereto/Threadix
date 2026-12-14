@@ -64,6 +64,15 @@ pub fn jar_for_label(label: &str) -> Option<String> {
     Some(SHARED_KEY.to_string())
 }
 
+/// The interface uses the same engine profile as the shared tabs, so it can answer for them when
+/// no shared page is loaded (all closed or unloaded).
+pub fn with_shared_source(mut sources: Vec<(String, String)>) -> Vec<(String, String)> {
+    if !sources.iter().any(|(_, jar)| jar == SHARED_KEY) {
+        sources.push(("ui".into(), SHARED_KEY.into()));
+    }
+    sources
+}
+
 /// Which page to ask for each jar: every isolated session for its own jar, and just one page for
 /// the shared jar (they all return the same cookies). Returns `(label, jar)`.
 pub fn pick_sources(labels: &[String]) -> Vec<(String, String)> {
@@ -234,11 +243,16 @@ fn content_labels(app: &AppHandle) -> Vec<String> {
 /// left as it was saved.
 fn read_cookies(app: &AppHandle) -> Vec<(String, Vec<StoredCookie>)> {
     let mut out = Vec::new();
-    for (label, jar) in pick_sources(&content_labels(app)) {
+    for (label, jar) in with_shared_source(pick_sources(&content_labels(app))) {
         let Some(wv) = app.get_webview(&label) else {
             continue;
         };
         if let Ok(list) = wv.cookies() {
+            // The interface only stands in for the shared pages. An empty answer from it keeps
+            // what was saved before.
+            if label == "ui" && list.is_empty() {
+                continue;
+            }
             out.push((jar, list.iter().map(to_stored).collect()));
         }
     }
@@ -250,6 +264,30 @@ fn wipe_engine(app: &AppHandle) {
     for (_, wv) in app.webviews() {
         let _ = wv.clear_all_browsing_data();
     }
+}
+
+/// Saves an isolated session's logins before its page is closed. False means they cannot be saved
+/// now, so the page must stay. Shared pages need nothing: their profile stays readable.
+pub fn keep_cookies(app: &AppHandle, wv: &Webview) -> bool {
+    let Some(jar) = jar_for_label(wv.label()) else {
+        return false;
+    };
+    if jar == SHARED_KEY {
+        return true;
+    }
+    let Some(v) = app.try_state::<Vault>() else {
+        return false;
+    };
+    let _op = guard(&v.ops); // a lock waits here, so it cannot wipe the engine mid-read
+    if !app.unlocked() || !v.cookies_valid.load(Ordering::SeqCst) {
+        return false;
+    }
+    let Ok(list) = wv.cookies() else {
+        return false;
+    };
+    v.set_jar(&jar, list.iter().map(to_stored).collect())
+        .is_some()
+        && v.save().is_ok()
 }
 
 /// For the workspace code (T06): after creating a page for `jar` and before it loads its address, put
@@ -316,6 +354,11 @@ pub fn on_unlocked(app: &AppHandle) {
 
 static EXIT_BEGUN: AtomicBool = AtomicBool::new(false);
 static EXIT_ALLOWED: AtomicBool = AtomicBool::new(false);
+
+/// Has the app begun to close?
+pub fn exiting() -> bool {
+    EXIT_BEGUN.load(Ordering::SeqCst)
+}
 
 /// Runs from `Security::lock` while the key is still held.
 fn on_lock(app: &AppHandle) {

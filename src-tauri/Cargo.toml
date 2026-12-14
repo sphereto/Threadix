@@ -33,6 +33,12 @@ zeroize = "1"
 # T05: atomic writes and the shared-cookie-jar key. A workspace crate: nothing new is downloaded.
 threadix-storage = { path = "../crates/storage" }
 
+# T07: the Windows idle timer and page suspending. Already in the lockfile through Tauri.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation"] }
+windows-core = "0.62"
+
 [dev-dependencies]
 tempfile.workspace = true
 

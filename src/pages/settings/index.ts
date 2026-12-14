@@ -1,6 +1,7 @@
 import { createElement, type ComponentType } from "react";
 import { Row, Toggle } from "../../components/Controls";
 import { patchSettings, useSettings } from "../../state/settings";
+import Power from "./Power";
 import Security from "./Security";
 
 /** Settings → Saved logins (T05). One row, so it lives here instead of in a file of its own. */
@@ -23,4 +24,5 @@ function Logins() {
 export const EXTRA_SECTIONS: { id: string; label: string; Component: ComponentType }[] = [
   { id: "security", label: "Lock", Component: Security }, // T02
   { id: "logins", label: "Saved logins", Component: Logins }, // T05
+  { id: "power", label: "Power", Component: Power }, // T07
 ];

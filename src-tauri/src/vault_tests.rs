@@ -239,3 +239,11 @@ fn the_identifier_matches_the_app_config() {
     let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
     assert_eq!(conf["identifier"], IDENTIFIER);
 }
+
+#[test]
+fn the_interface_answers_for_shared_pages_only_when_none_is_loaded() {
+    let none = with_shared_source(pick_sources(&labels(&["pane-iso-x", "ui"])));
+    assert!(none.contains(&("ui".into(), "@shared".into())));
+    let some = with_shared_source(pick_sources(&labels(&["tab-a"])));
+    assert_eq!(some, pick_sources(&labels(&["tab-a"])));
+}

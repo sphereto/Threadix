@@ -98,6 +98,11 @@ fn finish_in(
 }
 
 impl Downloads {
+    /// Is a transfer still running?
+    pub fn busy(&self) -> bool {
+        self.active.lock().is_ok_and(|a| !a.is_empty())
+    }
+
     /// Nothing is read here: the list opens on the first use after an unlock. The old plain
     /// `downloads.json` is imported then and deleted.
     pub fn load(store: &Store) -> Self {

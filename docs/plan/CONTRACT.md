@@ -84,6 +84,7 @@ timeout. Defaults live in one place (the settings defaults), values are read fro
 applies at once without a restart. Valid range 0 to 1440 minutes; an unload value below the suspend value (both non-zero) is
 raised to the suspend value. Settings page "Power" (T7) edits all three.
 They apply to hidden pages: tabs behind the shown one and sessions that are closed. "Unload" frees the page from memory (its logins stay); it loads again when shown.
+Event `view://unloaded {label}`: the backend closed a hidden page; the interface creates it again when it is next shown.
 Events: `view://error {label, reason}` (stuck page), `view://crashed {label}` (renderer died; reloaded once automatically),
 `vault://status {ok}`. Command `diag_report` returns a text report with no URLs, titles or secrets.
 

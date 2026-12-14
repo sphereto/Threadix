@@ -1,11 +1,14 @@
 mod app;
 mod content;
 mod downloads;
+mod idle;
 mod overlay;
 mod persist; // T05: encrypted, lazily loaded documents
 mod portable;
-// T02 (lock): `pub` so T5/T7 can call `security::lock` and `Security::with_key`.
+mod power; // T07: idle lock, suspending and unloading hidden pages
+           // T02 (lock): `pub` so T5/T7 can call `security::lock` and `Security::with_key`.
 pub mod security;
+mod single; // T07: one running copy per data folder
 mod store;
 mod util;
 mod vault; // T05: saved logins, engine data wipe, lock/exit hooks
@@ -69,6 +72,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     window.add_child(ui, LogicalPosition::new(0.0, 0.0), size)?;
 
     overlay::create(app, &window)?;
+    power::start(&handle);
 
     // Safety net: never leave the user without a window if the UI fails to boot.
     let w = window.clone();
@@ -92,6 +96,9 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if !single::first_instance() {
+        return; // before anything below, which deletes the running copy's engine folder
+    }
     portable::prepare();
     vault::prepare(); // T05: engine working folder outside the data folder (after portable)
 

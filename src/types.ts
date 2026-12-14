@@ -1,3 +1,4 @@
+import powerDefaults from "./power-defaults.json";
 export type Theme = "oled" | "dim" | "light";
 export type Density = "comfortable" | "compact";
 export type EngineId = "duckduckgo" | "brave" | "google" | "bing";
@@ -9,6 +10,9 @@ export interface Settings {
   blockTrackers: boolean;
   clearOnExit: boolean;
   forgetLoginsOnExit: boolean; // T05
+  autoLockMinutes: number; // T07: 0 = never, as for the two below
+  suspendAfterMinutes: number;
+  unloadAfterMinutes: number;
   sendDnt: boolean;
   paneCount: 2 | 3 | 4;
   syncScroll: boolean;
@@ -29,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blockTrackers: true,
   clearOnExit: false,
   forgetLoginsOnExit: false,
+  ...powerDefaults,
   sendDnt: true,
   paneCount: 3,
   syncScroll: false,
