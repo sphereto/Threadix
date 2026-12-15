@@ -62,6 +62,7 @@ pub fn init_script(app: &AppHandle, label: &str) -> String {
     let token = app.state::<Tokens>().issue(label);
     let cfg = json!({
         "token": token,
+        "trackers": crate::trackers::hosts(),
         "block": store.flag("blockTrackers", true),
         "gpc":   store.flag("sendDnt", true),
         "sync":  store.flag("syncScroll", false),

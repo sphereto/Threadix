@@ -245,6 +245,11 @@ export async function initNative() {
     }
   });
 
+  // Requests stopped at the network (T8): counted like the ones the page script stops.
+  await on<{ label: string; count: number }>("view://blocked", ({ count }) => {
+    if (count > 0) app().addUsage(0, count);
+  });
+
   await on<{ label: string; url: string; title: string; favicon: string | null; canBack: boolean; canFwd: boolean; blocked: number }>(
     "view://report",
     (rep) => {

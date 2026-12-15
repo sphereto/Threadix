@@ -68,19 +68,7 @@
 
   /* ── 2. Tracker blocking (third-party analytics / ad hosts) ─────────── */
   // Conservative: only hosts whose sole purpose is tracking or advertising.
-  var BLOCKED = (
-    'google-analytics.com,analytics.google.com,googletagmanager.com,googletagservices.com,googlesyndication.com,' +
-    'doubleclick.net,googleadservices.com,adservice.google.com,connect.facebook.net,hotjar.com,hotjar.io,' +
-    'mixpanel.com,mxpnl.com,segment.io,segment.com,amplitude.com,fullstory.com,mouseflow.com,crazyegg.com,' +
-    'clarity.ms,criteo.com,criteo.net,outbrain.com,taboola.com,scorecardresearch.com,quantserve.com,adnxs.com,' +
-    'rubiconproject.com,pubmatic.com,openx.net,casalemedia.com,33across.com,adsrvr.org,bluekai.com,krxd.net,' +
-    'demdex.net,everesttech.net,omtrdc.net,2o7.net,chartbeat.com,chartbeat.net,analytics.tiktok.com,' +
-    'static.ads-twitter.com,analytics.twitter.com,sc-static.net,ct.pinterest.com,px.ads.linkedin.com,' +
-    'snap.licdn.com,bat.bing.com,mc.yandex.ru,hs-analytics.net,js.hs-scripts.com,track.hubspot.com,' +
-    'heapanalytics.com,luckyorange.com,smartlook.com,inspectlet.com,statcounter.com,adform.net,smaato.net,' +
-    'moatads.com,adsafeprotected.com,ml314.com,tapad.com,exelator.com,agkn.com,rlcdn.com,bidswitch.net,' +
-    'media.net,yieldmo.com,sharethrough.com,teads.tv'
-  ).split(',');
+  var BLOCKED = Array.isArray(CFG.trackers) ? CFG.trackers : []; // the list lives in scripts/trackers.txt
   var blockedSet = {};
   BLOCKED.forEach(function (h) { blockedSet[h] = 1; });
 

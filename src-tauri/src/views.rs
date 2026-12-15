@@ -18,6 +18,7 @@ use crate::{
     persist::guard,
     security,
     store::Store,
+    trackers,
     util::{self, is_content_label},
     vault,
     workspace::{self, Target, WorkspaceState},
@@ -173,6 +174,9 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
                 if *hide_blank && payload.url().as_str() == "about:blank" {
                     return;
                 }
+                if matches!(payload.event(), PageLoadEvent::Finished) {
+                    trackers::flush(&app, &label); // the count of blocked requests so far
+                }
                 util::emit_main(
                     &app,
                     "view://load",
@@ -238,6 +242,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         .map_err(|e| e.to_string())?;
     watchdog::watch(&app, &webview);
     permissions::attach(&app, &webview); // T08
+    trackers::attach(&app, &webview); // T08
     if let Target::Isolated(id) = &target {
         // Saved logins first (off the main thread: this is an async command), then the address.
         if priming {

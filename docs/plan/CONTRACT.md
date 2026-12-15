@@ -113,6 +113,12 @@ denied that once). At most 8 questions wait at once; more are denied. `site_sett
 `site_settings_reset {origin?}` forgets one site or all. The choices are kept in the encrypted state under the key
 `sitePermissions`, up to 300 sites. On Windows the question is held with the engine's own deferral, so the page waits for it.
 
+**Tracker blocking at the network (T8, part 3).** Requests a page makes to a host on `src-tauri/scripts/trackers.txt` (and its
+subdomains) are stopped by the engine when the setting `blockTrackers` is on and the host is not the page's own site. Never
+stopped: page loads themselves, pages on sign-in and challenge hosts, AI panes. The same list feeds the page script's own
+blocking. `view://blocked {label, count}` tells the interface how many were stopped (at most once a second per page, and once more
+when the page finishes loading); it adds to the usage count like `blocked` in a report.
+
 **Interface restarts.** When the interface reloads after a crash the backend hides every page first; the interface places the
 pages it wants again. **Portable mode** keeps the window's place in `ThreadixData/window.json` and opens it on a connected
 screen. The engine's working files are deleted when Threadix quits; after a crash they stay until the next start.

@@ -13,6 +13,7 @@ mod power; // T07: idle lock, suspending and unloading hidden pages
 pub mod security;
 mod single; // T07: one running copy per data folder
 mod store;
+mod trackers; // T08: blocks requests to tracking hosts at the network
 mod util;
 mod vault; // T05: saved logins, engine data wipe, lock/exit hooks
 mod views;
@@ -46,6 +47,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(util::RateLimit::default());
     app.manage(content::Tokens::default()); // T08: one secret per page view
     app.manage(permissions::Pending::default()); // T08: requests waiting for an answer
+    app.manage(trackers::Counts::default()); // T08: blocked requests not yet reported
 
     // One frameless window. The React UI is a webview filling it; every tab and
     // AI pane is a further child webview layered on top (multiwebview).
