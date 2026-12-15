@@ -3,6 +3,7 @@ mod content;
 mod diag; // T07: small log and "Copy diagnostics"
 mod downloads;
 mod idle;
+mod navigation; // T08: which addresses a page may go to and which windows it may open
 mod overlay;
 mod persist; // T05: encrypted, lazily loaded documents
 mod portable;
@@ -41,6 +42,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(overlay::OverlayState::default());
     app.manage(app::Stats::default());
     app.manage(util::RateLimit::default());
+    app.manage(content::Tokens::default()); // T08: one secret per page view
 
     // One frameless window. The React UI is a webview filling it; every tab and
     // AI pane is a further child webview layered on top (multiwebview).

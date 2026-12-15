@@ -95,6 +95,13 @@ a full disk) before locking anyway; it retries the save every second meanwhile. 
 delayed. A lock always drops the key and empties memory. If it had to discard changes the disk refused, the backend leaves a
 note (shown in the diagnostics) and emits `storage://lost {}` after the next unlock; the interface shows a message until it is dismissed.
 
+**Page hardening (T8, part 1).** Each page view gets a random secret when it is created (written into its script, kept in a closure
+no page script can read). `content_report`, `content_shortcut` and `content_scroll` take it as an extra argument `token` and refuse
+(quietly, with no error) a call without the right one for that view. Windows the page asks for: plain links and `window.open()`
+become tabs; a window opened with a size, or whose address is a known sign-in step (`navigation.rs`), stays a popup. On lock, pages
+whose developer tools this app opened are closed (the interface makes them again on unlock, as after an unload) and each page closes
+the popups it opened.
+
 **Interface restarts.** When the interface reloads after a crash the backend hides every page first; the interface places the
 pages it wants again. **Portable mode** keeps the window's place in `ThreadixData/window.json` and opens it on a connected
 screen. The engine's working files are deleted when Threadix quits; after a crash they stay until the next start.

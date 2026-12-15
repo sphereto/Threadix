@@ -4,7 +4,7 @@
 //! they refuse to be iframed.
 use serde::Deserialize;
 use serde_json::json;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{
     webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder},
     window::Color,
@@ -14,7 +14,9 @@ use url::Url;
 
 use crate::watchdog;
 use crate::{
-    content, downloads,
+    content, diag, downloads, navigation,
+    persist::guard,
+    security,
     store::Store,
     util::{self, is_content_label},
     vault,
@@ -145,8 +147,8 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         .devtools(true)
         .on_navigation({
             let (app, label, hide_blank) = (app.clone(), label.clone(), hide_blank.clone());
-            move |url| match url.scheme() {
-                "http" | "https" | "about" | "blob" | "data" => {
+            move |url| match navigation::navigation(url) {
+                navigation::Navigation::Allow => {
                     if !(*hide_blank && url.as_str() == "about:blank") {
                         util::emit_main(
                             &app,
@@ -157,11 +159,11 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
                     true
                 }
                 // Hand app-protocol links (mailto:, tel:) to the OS, block everything else.
-                "mailto" | "tel" | "sms" => {
+                navigation::Navigation::External => {
                     let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
                     false
                 }
-                _ => false,
+                navigation::Navigation::Block => false,
             }
         })
         .on_page_load({
@@ -197,22 +199,19 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         })
         .on_new_window({
             let (app, label) = (app.clone(), label.clone());
-            move |url, features| {
-                if !matches!(url.scheme(), "http" | "https") {
-                    return NewWindowResponse::Deny;
+            move |url, features| match navigation::new_window(&url, features.size().is_some()) {
+                // An auth/payment popup runs natively so window.opener keeps working.
+                navigation::NewWindow::Popup => NewWindowResponse::Allow,
+                // Everything else (target=_blank, plain window.open) becomes a new tab.
+                navigation::NewWindow::Tab => {
+                    util::emit_main(
+                        &app,
+                        "view://new-window",
+                        json!({ "label": label, "url": url.as_str() }),
+                    );
+                    NewWindowResponse::Deny
                 }
-                // window.open() with explicit dimensions is an auth/payment popup:
-                // let it run natively so window.opener keeps working. Everything
-                // else (target=_blank, plain window.open) becomes a new tab.
-                if features.size().is_some() {
-                    return NewWindowResponse::Allow;
-                }
-                util::emit_main(
-                    &app,
-                    "view://new-window",
-                    json!({ "label": label, "url": url.as_str() }),
-                );
-                NewWindowResponse::Deny
+                navigation::NewWindow::Deny => NewWindowResponse::Deny,
             }
         })
         .on_download({
@@ -345,7 +344,42 @@ pub async fn view_focus(app: AppHandle, label: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn view_devtools(app: AppHandle, label: String) -> Result<(), String> {
     content_view(&app, &label)?.open_devtools();
+    let mut open = guard(&DEVTOOLS);
+    if !open.contains(&label) {
+        open.push(label);
+    }
     Ok(())
+}
+
+/// Pages whose developer tools this app opened. The engine gives no way to close that window on
+/// Windows, and it would stay on screen, showing the page, while the app is locked.
+static DEVTOOLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// What a page's own script runs to close the popups it opened (see `init.js`).
+const CLOSE_POPUPS: &str = "window.__tx&&window.__tx.closePopups&&window.__tx.closePopups()";
+
+/// Part of the lock: nothing of a page may stay on screen. Pages that had developer tools open are
+/// closed (the tools go with them; the interface makes the page again on unlock, as after an
+/// unload), and every page is asked to close the sign-in popups it opened.
+pub fn lock_cleanup(app: &AppHandle) {
+    let with_tools: Vec<String> = guard(&DEVTOOLS).drain(..).collect();
+    for label in with_tools {
+        let Some(wv) = app.get_webview(&label) else {
+            continue;
+        };
+        if wv.close().is_ok() {
+            if let Some(sec) = app.try_state::<security::Security>() {
+                sec.forget_view(&label);
+            }
+            util::emit_ui(app, "view://unloaded", json!({ "label": label }));
+            diag::event("devtools-closed");
+        }
+    }
+    for (label, wv) in app.webviews() {
+        if is_content_label(&label) {
+            let _ = wv.eval(CLOSE_POPUPS);
+        }
+    }
 }
 
 #[tauri::command]

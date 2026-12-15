@@ -12,15 +12,50 @@
   if (window.__tx) return;
   var CFG = window.__TX_CFG || {};
   try { delete window.__TX_CFG; } catch (e) { window.__TX_CFG = undefined; }
+  /* The secret of this page view. It lives only in this closure: a call to one of the commands
+   * without it is refused by Rust, so page scripts cannot report for us. */
+  var TOKEN = typeof CFG.token === 'string' ? CFG.token : '';
+  /* Take hold of the engine's invoke now, before page scripts can replace it with one that reads
+   * the arguments. If it is not there yet it is taken at the first call. */
+  var TI = window.__TAURI_INTERNALS__;
+  var INVOKE = TI && typeof TI.invoke === 'function' ? TI.invoke : null;
 
   var state = { block: !!CFG.block, gpc: !!CFG.gpc, sync: !!CFG.sync };
   var isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
 
   function ipc(cmd, args) {
     try {
-      var i = window.__TAURI_INTERNALS__;
-      if (i && typeof i.invoke === 'function') { var p = i.invoke(cmd, args); if (p && p.catch) p.catch(function () {}); }
+      if (!TOKEN) return;
+      if (!INVOKE) {
+        TI = window.__TAURI_INTERNALS__;
+        if (TI && typeof TI.invoke === 'function') INVOKE = TI.invoke;
+      }
+      if (!INVOKE) return;
+      args.token = TOKEN;
+      var p = INVOKE.call(TI, cmd, args);
+      if (p && p.catch) p.catch(function () {});
     } catch (e) {}
+  }
+
+  /* ── 0. Popups this page opens ──────────────────────────────────────────
+   * Remembered, so the lock can close them: a sign-in popup is a window of its own and would
+   * stay on screen. */
+  var popups = [];
+  try {
+    var realOpen = window.open;
+    if (typeof realOpen === 'function') {
+      window.open = new Proxy(realOpen, {
+        apply: function (target, self, args) {
+          var w = Reflect.apply(target, self, args);
+          if (w && popups.length < 20) popups.push(w);
+          return w;
+        }
+      });
+    }
+  } catch (e) {}
+  function closePopups() {
+    var list = popups; popups = [];
+    for (var i = 0; i < list.length; i++) { try { list[i].close(); } catch (e) {} }
   }
 
   /* ── 1. Privacy signals ─────────────────────────────────────────────── */
@@ -244,6 +279,7 @@
   /* ── API used by Rust via webview.eval() ────────────────────────────── */
   window.__tx = Object.freeze({
     config: function (c) { if (!c) return; if ('block' in c) { state.block = !!c.block; maybeInstallBlocking(); } if ('gpc' in c) state.gpc = !!c.gpc; if ('sync' in c) state.sync = !!c.sync; },
+    closePopups: closePopups,
     scrollTo: function (ratio) {
       var el = findScroller(); if (!el) return;
       var max = el.scrollHeight - el.clientHeight; if (max <= 0) return;
