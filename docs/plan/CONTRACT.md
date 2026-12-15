@@ -131,5 +131,9 @@ Commands `permission_respond {id, decision: "allow" | "deny", remember}`, `site_
 ## Site data (T10)
 `site_data_list`, `site_data_clear {origin?, range: "hour" | "day" | "week" | "all"}`.
 
+Clarifications (T10): `site_data_list` returns `{origin, jar, localItems, databases, skipped: string[], bytes, cookies,
+updatedAt}[]` (`jar` is `"@shared"` or a session id; no keys or values ever reach the interface). `range` selects the
+sites whose storage or cookies changed in that time, and each is cleared whole. `origin` clears that site in every jar.
+
 ## Chrome-like (T9)
 No commands fixed yet. T9 proposes them as Contract requests before building the Rust side.

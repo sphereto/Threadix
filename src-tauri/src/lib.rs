@@ -12,6 +12,7 @@ mod power; // T07: idle lock, suspending and unloading hidden pages
            // T02 (lock): `pub` so T5/T7 can call `security::lock` and `Security::with_key`.
 pub mod security;
 mod single; // T07: one running copy per data folder
+mod sitedata; // T10: localStorage and IndexedDB kept across a lock, listed and cleared
 mod store;
 mod trackers; // T08: blocks requests to tracking hosts at the network
 mod util;
@@ -39,6 +40,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(downloads::Downloads::load(&store));
     app.manage(store);
     workspace::install(&handle); // T06: needs Store and Security; BEFORE vault so its lock hook runs first
+    sitedata::install(&handle); // T10: BEFORE vault so its lock hook reads pages before the wipe
     vault::install(&handle); // T05: needs Store, Security and Downloads managed
     diag::install(&handle); // T07: logs lock and unlock
     permissions::install(&handle); // T08: a lock denies what is waiting
@@ -202,6 +204,9 @@ pub fn run() {
             workspace::profile_rename,
             workspace::profile_remove,
             workspace::profile_switch,
+            // site data (T10)
+            sitedata::site_data_list,
+            sitedata::site_data_clear,
             content::content_report,
             content::content_shortcut,
             content::content_scroll,
@@ -211,6 +216,7 @@ pub fn run() {
         // T05: quitting saves logins and clears the engine's data first (see vault.rs).
         .run(|app, event| {
             window_state::on_run_event(app, &event);
+            sitedata::on_run_event(app, &event); // T10: "forget logins on exit"
             vault::on_run_event(app, &event);
         });
 }

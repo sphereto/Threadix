@@ -5,6 +5,7 @@ import Diagnostics from "./Diagnostics";
 import Power from "./Power";
 import SiteSettings from "./SiteSettings";
 import Security from "./Security";
+import SiteData from "./SiteData";
 
 /** Settings → Saved logins (T05). One row, so it lives here instead of in a file of its own. */
 function Logins() {
@@ -26,6 +27,7 @@ function Logins() {
 export const EXTRA_SECTIONS: { id: string; label: string; Component: ComponentType }[] = [
   { id: "security", label: "Lock", Component: Security }, // T02
   { id: "logins", label: "Saved logins", Component: Logins }, // T05
+  { id: "sitedata", label: "Site data", Component: SiteData }, // T10
   { id: "power", label: "Power", Component: Power }, // T07
   { id: "diagnostics", label: "Diagnostics", Component: Diagnostics }, // T07
   { id: "permissions", label: "Site permissions", Component: SiteSettings }, // T08

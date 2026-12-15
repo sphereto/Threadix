@@ -321,8 +321,16 @@ H.site_settings_reset = ({ origin }: any = {}) => {
 };
 
 // site data (T10)
-H.site_data_list = () => [];
-H.site_data_clear = () => undefined;
+const siteRow = (origin: string, localItems: number, age: number) =>
+  ({ origin, jar: "@shared", localItems, databases: 0, skipped: [] as string[], bytes: localItems * 120, cookies: 2, updatedAt: Date.now() - age });
+let siteRows = [siteRow("https://example.com", 3, 60_000), siteRow("https://news.example.org", 1, 3 * 86_400_000)];
+const SITE_RANGES: Record<string, number> = { hour: 3_600_000, day: 86_400_000, week: 7 * 86_400_000, all: Infinity };
+H.site_data_list = () => siteRows.map((r) => ({ ...r }));
+H.site_data_clear = (a: { origin?: string; range: string }) => {
+  const span = SITE_RANGES[a.range];
+  if (span === undefined) throw "unknown time range";
+  siteRows = siteRows.filter((r) => (a.origin && r.origin !== a.origin) || Date.now() - r.updatedAt > span);
+};
 
 // ---- T02: keep this block LAST. While locked, the real backend fails every command except these
 // with "locked"; wrap every handler defined above so the interface sees the same thing.

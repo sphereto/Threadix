@@ -33,6 +33,8 @@ const COMMANDS: &[&str] = &[
     "ws_get", "tab_open", "tab_close", "tab_activate", "tab_move", "tab_update",
     "isolated_add", "isolated_edit", "isolated_remove", "isolated_move", "pane_toggle", "pane_weights_set",
     "profile_add", "profile_rename", "profile_remove", "profile_switch",
+    // site data (T10)
+    "site_data_list", "site_data_clear",
     // callable by web content (see capabilities/content.json)
     "content_report", "content_shortcut", "content_scroll",
 ];

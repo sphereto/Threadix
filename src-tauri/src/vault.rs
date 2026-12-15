@@ -226,6 +226,7 @@ pub fn take_notes(app: &AppHandle) -> Vec<String> {
     if let Some(v) = app.try_state::<Vault>() {
         notes.extend(v.take_notes());
     }
+    notes.extend(crate::sitedata::take_notes(app));
     notes
 }
 
@@ -416,6 +417,7 @@ pub fn saves_failing(app: &AppHandle) -> bool {
         || app
             .try_state::<WorkspaceState>()
             .is_some_and(|w| w.saves_failing())
+        || crate::sitedata::saves_failing(app)
 }
 
 /// Writes whatever an earlier failed save left behind, in every document.
@@ -432,6 +434,7 @@ pub fn retry_saves(app: &AppHandle) {
     if let Some(w) = app.try_state::<WorkspaceState>() {
         w.retry_save();
     }
+    crate::sitedata::retry_save(app);
 }
 
 /// Hooks the lock. Call once in `setup`, after `Store`, `Security` and `Downloads` are managed.
