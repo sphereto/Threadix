@@ -306,10 +306,19 @@ H.security_change_secret = async ({ old, new: next }: any) => {
 H.diag_report = () => "Threadix preview: no diagnostics in a browser.";
 
 // hardening (T8)
+const siteChoices = new Map<string, "allow" | "deny">(); // "origin kind" -> choice, for the preview
 H.permission_respond = () => undefined;
-H.site_settings_get = () => [];
-H.site_settings_set = () => undefined;
-H.site_settings_reset = () => undefined;
+H.site_settings_get = () => [...siteChoices].map(([key, decision]) => {
+  const [origin, kind] = key.split(" ");
+  return { origin, kind, decision };
+});
+H.site_settings_set = ({ origin, kind, decision }: any) => {
+  if (decision === "ask") siteChoices.delete(`${origin} ${kind}`);
+  else siteChoices.set(`${origin} ${kind}`, decision);
+};
+H.site_settings_reset = ({ origin }: any = {}) => {
+  for (const key of [...siteChoices.keys()]) if (!origin || key.startsWith(`${origin} `)) siteChoices.delete(key);
+};
 
 // site data (T10)
 H.site_data_list = () => [];

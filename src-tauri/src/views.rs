@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::watchdog;
 use crate::{
-    content, diag, downloads, navigation,
+    content, diag, downloads, navigation, permissions,
     persist::guard,
     security,
     store::Store,
@@ -149,6 +149,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             let (app, label, hide_blank) = (app.clone(), label.clone(), hide_blank.clone());
             move |url| match navigation::navigation(url) {
                 navigation::Navigation::Allow => {
+                    permissions::withdraw(&app, &label); // a question about the page left behind is over
                     if !(*hide_blank && url.as_str() == "about:blank") {
                         util::emit_main(
                             &app,
@@ -236,6 +237,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         )
         .map_err(|e| e.to_string())?;
     watchdog::watch(&app, &webview);
+    permissions::attach(&app, &webview); // T08
     if let Target::Isolated(id) = &target {
         // Saved logins first (off the main thread: this is an async command), then the address.
         if priming {
@@ -315,6 +317,7 @@ pub async fn view_history(app: AppHandle, label: String, delta: i32) -> Result<(
 #[tauri::command]
 pub async fn view_close(app: AppHandle, label: String) -> Result<(), String> {
     if let Ok(wv) = content_view(&app, &label) {
+        permissions::withdraw(&app, &label);
         let _ = wv.close();
     }
     Ok(())
@@ -328,6 +331,7 @@ pub async fn view_close_prefix(app: AppHandle, prefix: String) -> Result<(), Str
     }
     for (label, wv) in app.webviews() {
         if label.starts_with(&prefix) && is_content_label(&label) {
+            permissions::withdraw(&app, &label);
             let _ = wv.close();
         }
     }

@@ -11,6 +11,11 @@ const COMMANDS: &[&str] = &[
     "view_retry",
     // diagnostics (T07)
     "diag_report",
+    // site permissions (T08)
+    "permission_respond",
+    "site_settings_get",
+    "site_settings_set",
+    "site_settings_reset",
     // popout overlay
     "overlay_open", "overlay_ready", "overlay_close",
     // downloads

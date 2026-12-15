@@ -5,6 +5,7 @@ mod downloads;
 mod idle;
 mod navigation; // T08: which addresses a page may go to and which windows it may open
 mod overlay;
+mod permissions; // T08: what sites may use
 mod persist; // T05: encrypted, lazily loaded documents
 mod portable;
 mod power; // T07: idle lock, suspending and unloading hidden pages
@@ -39,10 +40,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     workspace::install(&handle); // T06: needs Store and Security; BEFORE vault so its lock hook runs first
     vault::install(&handle); // T05: needs Store, Security and Downloads managed
     diag::install(&handle); // T07: logs lock and unlock
+    permissions::install(&handle); // T08: a lock denies what is waiting
     app.manage(overlay::OverlayState::default());
     app.manage(app::Stats::default());
     app.manage(util::RateLimit::default());
     app.manage(content::Tokens::default()); // T08: one secret per page view
+    app.manage(permissions::Pending::default()); // T08: requests waiting for an answer
 
     // One frameless window. The React UI is a webview filling it; every tab and
     // AI pane is a further child webview layered on top (multiwebview).
@@ -139,6 +142,10 @@ pub fn run() {
             views::view_reload,
             watchdog::view_retry,
             diag::diag_report,
+            permissions::permission_respond,
+            permissions::site_settings_get,
+            permissions::site_settings_set,
+            permissions::site_settings_reset,
             views::view_stop,
             views::view_history,
             views::view_close,

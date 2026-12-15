@@ -3,6 +3,7 @@ import { Row, Toggle } from "../../components/Controls";
 import { patchSettings, useSettings } from "../../state/settings";
 import Diagnostics from "./Diagnostics";
 import Power from "./Power";
+import SiteSettings from "./SiteSettings";
 import Security from "./Security";
 
 /** Settings → Saved logins (T05). One row, so it lives here instead of in a file of its own. */
@@ -27,4 +28,5 @@ export const EXTRA_SECTIONS: { id: string; label: string; Component: ComponentTy
   { id: "logins", label: "Saved logins", Component: Logins }, // T05
   { id: "power", label: "Power", Component: Power }, // T07
   { id: "diagnostics", label: "Diagnostics", Component: Diagnostics }, // T07
+  { id: "permissions", label: "Site permissions", Component: SiteSettings }, // T08
 ];

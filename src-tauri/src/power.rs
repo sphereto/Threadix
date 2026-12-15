@@ -163,7 +163,11 @@ pub(crate) fn unload(app: &AppHandle, label: &str) -> bool {
     ) else {
         return false;
     };
-    if !vault::keep_cookies(app, &wv) || wv.close().is_err() {
+    if !vault::keep_cookies(app, &wv) {
+        return false;
+    }
+    crate::permissions::withdraw(app, label);
+    if wv.close().is_err() {
         return false;
     }
     sec.forget_view(label);

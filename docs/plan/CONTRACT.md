@@ -102,6 +102,17 @@ become tabs; a window opened with a size, or whose address is a known sign-in st
 whose developer tools this app opened are closed (the interface makes them again on unlock, as after an unload) and each page closes
 the popups it opened.
 
+**Site permissions (T8, part 2).** Kinds are `camera`, `microphone`, `geolocation`, `notifications`, `clipboard` (reading), `autoplay`;
+anything else the engine asks for is refused. A request is decided from the choice remembered for the site (its origin:
+scheme, host and port), then the built-in rule: autoplay is allowed; the others are refused on sites that are not https (this
+computer's own address excepted) and otherwise asked about. `permission://request {id, label, origin, kind}` is emitted for a
+question; the interface answers with `permission_respond {id, decision, remember}`, where `remember` is false for "not now".
+`permission://closed {id}` ends a question without an answer (the page left or was closed, or the app locked: the request is
+denied that once). At most 8 questions wait at once; more are denied. `site_settings_get` returns `[{origin, kind, decision}]`
+(`"allow"` or `"deny"`); `site_settings_set {origin, kind, decision}` takes `"allow"`, `"deny"` or `"ask"` (forget the choice);
+`site_settings_reset {origin?}` forgets one site or all. The choices are kept in the encrypted state under the key
+`sitePermissions`, up to 300 sites. On Windows the question is held with the engine's own deferral, so the page waits for it.
+
 **Interface restarts.** When the interface reloads after a crash the backend hides every page first; the interface places the
 pages it wants again. **Portable mode** keeps the window's place in `ThreadixData/window.json` and opens it on a connected
 screen. The engine's working files are deleted when Threadix quits; after a crash they stay until the next start.
