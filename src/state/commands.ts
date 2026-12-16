@@ -1,3 +1,4 @@
+import { useFind } from "./find";
 import { call } from "../lib/tauri";
 import { useApp } from "./app-ref";
 import { getSettings, patchSettings } from "./settings";
@@ -31,6 +32,7 @@ export function runCommand(name: string, arg?: unknown) {
     case "zoom.reset": return zoomActive(0);
     case "tab.duplicate": case "tab.close": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight":
       return void tabAction(name, String(arg));
+    case "page.find": return void (tab.kind === "web" && useFind.setState({ tabId: tab.id }));
     case "ws.open": return void s.openWorkstation();
     case "devtools": return void (tab.kind === "web" && call("view_devtools", { label: tabLabel(tab.id) }));
     case "print": return void (tab.kind === "web" && call("view_print", { label: tabLabel(tab.id) }));
@@ -55,6 +57,7 @@ export function matchShortcut(e: KeyboardEvent): string | null {
       if (k === ",") return "page.settings";
       if (k === "j") return "page.downloads";
       if (k === "h") return "page.history";
+      if (k === "f") return "page.find";
       if (k === "=" || k === "+") return "zoom.in";
       if (k === "-") return "zoom.out";
       if (k === "0") return "zoom.reset";
@@ -96,6 +99,7 @@ export const SHORTCUT_LIST: { label: string; keys: string[] }[] = [
   { label: "Send prompt to all open panes", keys: [M, "↵"] },
   { label: "Downloads", keys: [M, "J"] },
   { label: "Zoom in, out, reset", keys: [M, "+ / - / 0"] },
+  { label: "Find in page", keys: [M, "F"] },
   { label: "History", keys: [M, "H"] },
   { label: "Show or hide bookmarks bar", keys: [M, S, "B"] },
   { label: "Settings", keys: [M, ","] },

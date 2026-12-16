@@ -8,7 +8,20 @@ export function BookmarksBar() {
   if (!on || !items.length) return null;
   return (
     <div className="bmbar" role="toolbar" aria-label="Bookmarks">
-      {items.map((b) => (
+      {[...new Set(items.flatMap((b) => (b.folder ? [b.folder] : [])))].map((folder) => (
+        // a native list, because it draws above the page where the interface's own menus cannot
+        <select key={folder} aria-label={`Folder ${folder}`} value="" onChange={(e) => useApp.getState().go(e.target.value, true)}>
+          <option value="" disabled>
+            📁 {folder}
+          </option>
+          {items.filter((b) => b.folder === folder).map((b) => (
+            <option key={b.id} value={b.url}>
+              {b.title}
+            </option>
+          ))}
+        </select>
+      ))}
+      {items.filter((b) => !b.folder).map((b) => (
         <button
           key={b.id}
           title={b.url}

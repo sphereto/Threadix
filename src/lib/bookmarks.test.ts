@@ -1,0 +1,15 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseBookmarks } from "./bookmarks.ts";
+
+test("reads folders and web links from an exported file", () => {
+  const file = `<DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bar</H3><DL><p>
+    <DT><A HREF="https://a.example/?x=1&amp;y=2">A &amp; B</A>
+    <DT><H3>Work</H3><DL><p><DT><A HREF="https://w.example">W</A></DL><p>
+    <DT><A HREF="javascript:alert(1)">bad</A></DL><p><DT><A HREF="http://c.example">C</A></DL>`;
+  assert.deepEqual(parseBookmarks(file), [
+    { url: "https://a.example/?x=1&y=2", title: "A & B" },
+    { url: "https://w.example", title: "W", folder: "Work" },
+    { url: "http://c.example", title: "C" },
+  ]);
+});

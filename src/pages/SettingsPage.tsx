@@ -96,7 +96,8 @@ export function SettingsPage({ section }: { section?: string }) {
               <Segmented<EngineId> label="Search engine" value={s.searchEngine} onChange={(v) => set("searchEngine", v)} options={(Object.keys(ENGINES) as EngineId[]).map((k) => ({ value: k, label: ENGINES[k].name.replace(" Search", "") }))} />
             </Row>
             <Row title="On startup" hint="What opens when you launch Threadix">
-              <Segmented label="On startup" value={s.startup} onChange={(v) => set("startup", v)} options={[{ value: "restore", label: "Last session" }, { value: "newtab", label: "New tab" }]} />
+              <Segmented label="On startup" value={s.startup} onChange={(v) => set("startup", v)} options={[{ value: "restore", label: "Last session" }, { value: "newtab", label: "New tab" }, { value: "page", label: "A page" }]} />
+              {s.startup === "page" && <input aria-label="Start page address" placeholder="https://example.com" value={s.startUrl} onChange={(e) => set("startUrl", e.target.value)} />}
             </Row>
             <Row title="Your name" hint="Shown in the New Tab greeting">
               <input className="field" value={s.userName} placeholder="Optional" aria-label="Your name" onChange={(e) => set("userName", e.target.value)} />

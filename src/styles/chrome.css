@@ -95,7 +95,7 @@
 @media (max-width: 720px) { .tab { flex-basis: 120px; } .brand span { display: none; } .brand i { width: 16px; height: 16px; } }
 
 .insecure { font-size: 11px; color: var(--tx2); white-space: nowrap; }
-.bmbar { display: flex; gap: 2px; padding: 0 12px 4px; overflow: hidden; flex: none; }
+.bmbar { display: flex; gap: 2px; padding: 0 12px 4px; overflow-x: auto; flex: none; }
 .bmbar button, .hist-row button { background: none; border: 0; color: var(--tx2); cursor: pointer; padding: 3px 8px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bmbar button:hover, .hist-row button:hover { background: var(--s3); color: var(--tx); }
 .hist { padding: 24px; overflow: auto; height: 100%; box-sizing: border-box; }
@@ -105,3 +105,5 @@
 .tab.pinned { flex: 0 0 auto; }
 .tab.pinned span, .tab.pinned .tab-x { display: none; }
 .tab em { font-style: normal; font-size: 11px; }
+.bmbar select { background: var(--s1); color: var(--tx2); border: 0; border-radius: 6px; max-width: 160px; flex: none; }
+.bmbar button { flex: none; max-width: 180px; }

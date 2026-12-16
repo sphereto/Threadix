@@ -24,7 +24,8 @@ export interface Settings {
   paneCount: 2 | 3 | 4;
   syncScroll: boolean;
   searchEngine: EngineId;
-  startup: "restore" | "newtab";
+  startup: "restore" | "newtab" | "page";
+  startUrl: string;
   userName: string;
   weather: { city: string; lat: number; lon: number; unit: "c" | "f" } | null;
   tiles: { mail: string; calendar: string; docs: string; repos: string };
@@ -51,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
   syncScroll: false,
   searchEngine: "duckduckgo",
   startup: "restore",
+  startUrl: "",
   userName: "",
   weather: null,
   tiles: {
@@ -111,6 +113,7 @@ export interface Bookmark {
   url: string;
   /** brand colour used when no favicon has loaded */
   color?: string;
+  folder?: string;
 }
 
 export interface HistoryEntry {

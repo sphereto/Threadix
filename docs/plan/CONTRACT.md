@@ -138,3 +138,4 @@ sites whose storage or cookies changed in that time, and each is cleared whole. 
 ## Chrome-like (T9)
 Part 1 adds settings `recordHistory`, `bookmarksBar`, `weatherOk`, page `threadix://history` and shortcuts `page.history`, `bookmarks.toggle`.
 Part 2 adds `view_mute(label, muted)`, setting `zoom`, tab fields `pinned` and `muted`, shortcuts `zoom.in/out/reset`. T9 proposes them as Contract requests before building the Rust side.
+Part 3 adds setting `startUrl`, startup value `page`, `Bookmark.folder`, settings section `bookmarks`, shortcut `page.find` (app focus only).

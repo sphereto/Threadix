@@ -39,10 +39,10 @@ import { tryWs } from "./state/wsrun";
  * Once, the first time the sessions interface starts: bring over the tabs and workstation providers of the M1
  * interface (kv `app`), then honour "start on a new tab". Never touches a workspace that is already in use.
  */
-async function firstRun(saved: Partial<Persisted> | null, ws: Workspace, startup: "restore" | "newtab") {
+async function firstRun(saved: Partial<Persisted> | null, ws: Workspace, startup: "restore" | "newtab" | "page") {
   const app = useApp.getState();
   if (!app.legacyImported) {
-    const plan = planLegacyImport(saved, ws, { tabs: startup !== "newtab" });
+    const plan = planLegacyImport(saved, ws, { tabs: startup === "restore" });
     if (plan) {
       const ids: string[] = [];
       for (const url of plan.tabs) {
@@ -60,7 +60,9 @@ async function firstRun(saved: Partial<Persisted> | null, ws: Workspace, startup
     }
     useApp.setState({ legacyImported: true });
   }
-  if (startup === "newtab" && !useApp.getState().tabs.every((t) => t.kind === "newtab")) await useApp.getState().startFresh();
+  if (startup !== "restore" && !useApp.getState().tabs.every((t) => t.kind === "newtab")) await useApp.getState().startFresh();
+  const home = useSettings.getState().startUrl.trim();
+  if (startup === "page" && home) useApp.getState().go(home, true);
 }
 
 async function boot() {

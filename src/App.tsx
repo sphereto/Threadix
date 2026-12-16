@@ -1,3 +1,4 @@
+import { FindBar } from "./components/FindBar";
 import { useEffect } from "react";
 import { IS_TAURI, call } from "./lib/tauri";
 import { LockGate } from "./features/lock";
@@ -64,6 +65,7 @@ function Browser() {
       <TitleBar />
       <Toolbar />
       <BookmarksBar />
+      <FindBar />
       <StorageBanner />
       <PermissionPrompt />
       <div className="content">
