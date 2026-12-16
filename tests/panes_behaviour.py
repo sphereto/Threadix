@@ -52,7 +52,7 @@ with sync_playwright() as p:
     pg.get_by_role("button", name="Profiles and sessions").click()
     check("menu lists the profile and 'Add session'", pg.get_by_role("menuitemradio", name="Profile 1").get_attribute("aria-checked") == "true" and pg.get_by_role("menuitem", name="Add session…").count() == 1)
     pg.get_by_role("menuitem", name="Add session…").click()
-    pg.get_by_role("button", name="Claude").click(); pg.wait_for_timeout(500)
+    pg.get_by_role("button", name="Claude", exact=True).click(); pg.wait_for_timeout(500)
     check("a session opens ALONE, without the tab page", panes() == 1 and pg.locator(".tabcell").count() == 0 and pg.locator(".split > .cell").count() == 1)
     check("order is: v, chips, search bar", x(".profile-btn") < x(".chip-list .chip") < x(".pill"))
     check("no tab looks current and the address bar is empty", on_tab() is None and pg.input_value(OMNI) == "" and pg.get_by_role("button", name="Back").is_disabled())
