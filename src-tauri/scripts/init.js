@@ -193,6 +193,9 @@
         else if (k === ',') name = 'page.settings';
         else if (k === 'j') name = 'page.downloads';
         else if (k === 'h') name = 'page.history';
+        else if (k === '=' || k === '+') name = 'zoom.in';
+        else if (k === '-') name = 'zoom.out';
+        else if (k === '0') name = 'zoom.reset';
         else if (k === 'tab' || k === 'pagedown') name = 'tab.next';
         else if (k === 'pageup') name = 'tab.prev';
         else if (/^[1-9]$/.test(k)) name = 'tab.select.' + k;

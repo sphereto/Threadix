@@ -1,6 +1,7 @@
 import { call } from "../lib/tauri";
 import { useApp } from "./app-ref";
 import { getSettings, patchSettings } from "./settings";
+import { tabAction, zoomActive } from "./tabview";
 import { tabLabel } from "./native";
 import { IS_MAC } from "../lib/tauri";
 
@@ -25,6 +26,11 @@ export function runCommand(name: string, arg?: unknown) {
     case "page.downloads": return s.openInternal("downloads");
     case "page.history": return s.openInternal("history");
     case "bookmarks.toggle": return void patchSettings({ bookmarksBar: !getSettings().bookmarksBar });
+    case "zoom.in": return zoomActive(1);
+    case "zoom.out": return zoomActive(-1);
+    case "zoom.reset": return zoomActive(0);
+    case "tab.duplicate": case "tab.close": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight":
+      return void tabAction(name, String(arg));
     case "ws.open": return void s.openWorkstation();
     case "devtools": return void (tab.kind === "web" && call("view_devtools", { label: tabLabel(tab.id) }));
     case "print": return void (tab.kind === "web" && call("view_print", { label: tabLabel(tab.id) }));
@@ -49,6 +55,9 @@ export function matchShortcut(e: KeyboardEvent): string | null {
       if (k === ",") return "page.settings";
       if (k === "j") return "page.downloads";
       if (k === "h") return "page.history";
+      if (k === "=" || k === "+") return "zoom.in";
+      if (k === "-") return "zoom.out";
+      if (k === "0") return "zoom.reset";
       if (k === "tab" || k === "pagedown") return "tab.next";
       if (k === "pageup") return "tab.prev";
       if (/^[1-9]$/.test(k)) return `tab.select.${k}`;
@@ -86,6 +95,7 @@ export const SHORTCUT_LIST: { label: string; keys: string[] }[] = [
   { label: "Open AI panes and focus the prompt", keys: [M, S, "A"] },
   { label: "Send prompt to all open panes", keys: [M, "↵"] },
   { label: "Downloads", keys: [M, "J"] },
+  { label: "Zoom in, out, reset", keys: [M, "+ / - / 0"] },
   { label: "History", keys: [M, "H"] },
   { label: "Show or hide bookmarks bar", keys: [M, S, "B"] },
   { label: "Settings", keys: [M, ","] },

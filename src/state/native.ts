@@ -12,6 +12,7 @@
  *  • while a DOM overlay (omnibox suggestions, modal) is open, every native view is
  *    hidden — native views always paint above DOM, so this is the only way to show it.
  */
+import { applyTabView } from "./tabview";
 import { call, on } from "../lib/tauri";
 import { toast } from "../features/panes/toast";
 import { useProblems } from "../features/status/problems";
@@ -229,6 +230,7 @@ export async function initNative() {
     if (r.kind === "pane") return app().patchPane(r.id, { url });
     app().patchTab(r.id, loading ? { url, loading } : { url, loading, settledUrl: url });
     if (!loading) {
+      applyTabView(r.id, url);
       const t = app().tabs.find((x) => x.id === r.id);
       if (t) app().recordVisit(url, t.title);
     }

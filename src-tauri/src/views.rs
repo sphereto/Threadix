@@ -350,6 +350,29 @@ pub async fn view_focus(app: AppHandle, label: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Silence a page, or let it play again.
+#[tauri::command]
+pub async fn view_mute(app: AppHandle, label: String, muted: bool) -> Result<(), String> {
+    let wv = content_view(&app, &label)?;
+    #[cfg(windows)]
+    wv.with_webview(move |platform| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+        use windows_core::Interface;
+        // SAFETY: `with_webview` runs this on the thread that owns the controller.
+        unsafe {
+            if let Ok(core) = platform.controller().CoreWebView2() {
+                if let Ok(core) = core.cast::<ICoreWebView2_8>() {
+                    let _ = core.SetIsMuted(muted);
+                }
+            }
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    let _ = (wv, muted);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn view_devtools(app: AppHandle, label: String) -> Result<(), String> {
     content_view(&app, &label)?.open_devtools();

@@ -19,6 +19,7 @@ export interface Settings {
   sendDnt: boolean;
   recordHistory: boolean;
   bookmarksBar: boolean;
+  zoom: Record<string, number>; // page zoom by host
   weatherOk: boolean; // asked once before the first weather or place search
   paneCount: 2 | 3 | 4;
   syncScroll: boolean;
@@ -45,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   recordHistory: true,
   bookmarksBar: true,
   weatherOk: false,
+  zoom: {},
   paneCount: 3,
   syncScroll: false,
   searchEngine: "duckduckgo",
@@ -79,6 +81,8 @@ export interface WorkstationState {
 }
 
 export interface Tab {
+  pinned?: boolean;
+  muted?: boolean;
   id: string;
   kind: TabKind;
   url: string;

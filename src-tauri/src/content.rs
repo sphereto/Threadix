@@ -186,6 +186,9 @@ fn shortcut_allowed(name: &str) -> bool {
             | "page.settings"
             | "page.downloads"
             | "page.history"
+            | "zoom.in"
+            | "zoom.out"
+            | "zoom.reset"
             | "bookmarks.toggle"
             | "ws.open"
     ) || (name.len() == 12

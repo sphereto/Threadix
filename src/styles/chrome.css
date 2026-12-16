@@ -102,3 +102,6 @@
 .hist-tools, .hist-row { display: flex; gap: 10px; align-items: center; }
 .hist-row time { width: 170px; flex: none; font-size: 12px; opacity: 0.6; }
 .hist-row button:first-of-type { flex: 1; text-align: left; }
+.tab.pinned { flex: 0 0 auto; }
+.tab.pinned span, .tab.pinned .tab-x { display: none; }
+.tab em { font-style: normal; font-size: 11px; }

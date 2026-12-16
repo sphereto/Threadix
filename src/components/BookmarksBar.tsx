@@ -16,7 +16,7 @@ export function BookmarksBar() {
           onAuxClick={(e) => e.button === 1 && useApp.getState().openUrl(b.url, { newTab: true })}
           onContextMenu={(e) => {
             e.preventDefault();
-            void openOverlay("bookmark", e.currentTarget, { data: b });
+            void openOverlay("bookmark", e.currentTarget, { rows: 3, data: b });
           }}
         >
           {b.title}

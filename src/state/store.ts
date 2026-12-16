@@ -182,6 +182,9 @@ export const useApp = create<AppState>((set, get) => ({
       ready: true,
     });
     get().applyWorkspace(w);
+    // Tabs are rebuilt from the workspace, which doesn't store pins or mutes: put them back.
+    const saved = new Map((base.tabs ?? []).map((t) => [t.id, t]));
+    set((s) => ({ tabs: s.tabs.map((t) => ({ ...t, pinned: saved.get(t.id)?.pinned, muted: saved.get(t.id)?.muted })) }));
   },
 
   applyWorkspace(w) {

@@ -1,3 +1,4 @@
+import { openOverlay } from "../state/overlay";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useReorder } from "../features/panes/useReorder";
 import { call } from "../lib/tauri";
@@ -35,9 +36,14 @@ const TabItem = memo(function TabItem({
       role="tab"
       aria-selected={active}
       tabIndex={active ? 0 : -1}
-      className={`tab${active ? " on" : ""}${dragging ? " dragging" : ""}`}
+      className={`tab${active ? " on" : ""}${dragging ? " dragging" : ""}${tab.pinned ? " pinned" : ""}`}
       title={tab.title}
       {...bind}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        const web = tab.kind === "web";
+        void openOverlay("menu", e.currentTarget, { rows: web ? 6 : 5, data: { id: tab.id, pinned: tab.pinned, muted: tab.muted, web } });
+      }}
       onClick={() => !wasDrag() && activate(tab.id)}
       onAuxClick={(e) => {
         if (e.button === 1) {
@@ -56,6 +62,7 @@ const TabItem = memo(function TabItem({
     >
       {tab.loading ? <i className="spin" role="status" aria-label="Loading" /> : kind === "web" ? <Favicon src={tab.favicon} /> : <Favicon accent />}
       <span>{tab.title || "New Tab"}</span>
+      {tab.muted && <em role="img" aria-label="Muted">🔇</em>}
       <button
         className="tab-x"
         tabIndex={-1}

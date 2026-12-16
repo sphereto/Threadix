@@ -157,6 +157,7 @@ pub fn run() {
             views::view_focus,
             views::view_devtools,
             views::view_print,
+            views::view_mute,
             views::view_eval,
             views::ui_focus,
             overlay::overlay_open,

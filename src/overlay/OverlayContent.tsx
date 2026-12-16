@@ -85,6 +85,28 @@ function SettingsPopout() {
   );
 }
 
+function TabMenu({ data }: { data: { id: string; pinned?: boolean; muted?: boolean; web: boolean } }) {
+  const items = [
+    ["tab.duplicate", "Duplicate tab"],
+    ["tab.pin", data.pinned ? "Unpin tab" : "Pin tab"],
+    ...(data.web ? [["tab.mute", data.muted ? "Unmute tab" : "Mute tab"]] : []),
+    ["tab.close", "Close tab"],
+    ["tab.closeOthers", "Close other tabs"],
+    ["tab.closeRight", "Close tabs to the right"],
+  ];
+  return (
+    <div className="pp">
+      <div className="mn" role="menu">
+        {items.map(([action, label]) => (
+          <button key={action} className="mi" role="menuitem" onClick={() => sendAction("menu", action, data.id)}>
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function BookmarkMenu({ data }: { data: { id: string; url: string; title: string } }) {
   return (
     <div className="pp">
@@ -109,6 +131,8 @@ export function OverlayContent({ view, payload }: { view: OverlayView; payload?:
       return <DownloadsPopout />;
     case "settings":
       return <SettingsPopout />;
+    case "menu":
+      return <TabMenu data={payload?.data} />;
     case "bookmark":
       return <BookmarkMenu data={payload?.data} />;
     default:
