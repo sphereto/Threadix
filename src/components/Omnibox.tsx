@@ -171,6 +171,7 @@ export function Omnibox() {
   return (
     <div className={`pill${omni.focused ? " focus" : ""}`} role="search">
       <Icon name={secure ? "lock" : "search"} className={`i${secure ? " secure" : ""}`} />
+      {!omni.focused && !away && tab.kind === "web" && tab.url.startsWith("http://") && <span className="insecure">Not secure</span>}
       <input
         ref={inputRef}
         type="text"

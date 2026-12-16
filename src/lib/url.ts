@@ -10,6 +10,7 @@ export const ENGINES: Record<EngineId, { name: string; url: string }> = {
 export const INTERNAL: Record<string, TabKind> = {
   "threadix://settings": "settings",
   "threadix://downloads": "downloads",
+  "threadix://history": "history",
   "threadix://workstation": "workstation",
   "threadix://newtab": "newtab",
 };

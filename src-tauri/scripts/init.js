@@ -192,6 +192,7 @@
         else if (k === 'd') name = 'bookmark.toggle';
         else if (k === ',') name = 'page.settings';
         else if (k === 'j') name = 'page.downloads';
+        else if (k === 'h') name = 'page.history';
         else if (k === 'tab' || k === 'pagedown') name = 'tab.next';
         else if (k === 'pageup') name = 'tab.prev';
         else if (/^[1-9]$/.test(k)) name = 'tab.select.' + k;
@@ -199,6 +200,7 @@
         if (k === 't') name = 'tab.reopen';
         else if (k === 'tab') name = 'tab.prev';
         else if (k === 'a') name = 'ws.open';
+        else if (k === 'b') name = 'bookmarks.toggle';
       }
     } else if (e.altKey && !mod && !e.shiftKey) {
       if (e.key === 'ArrowLeft') name = 'nav.back';

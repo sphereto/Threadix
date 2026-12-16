@@ -136,4 +136,5 @@ updatedAt}[]` (`jar` is `"@shared"` or a session id; no keys or values ever reac
 sites whose storage or cookies changed in that time, and each is cleared whole. `origin` clears that site in every jar.
 
 ## Chrome-like (T9)
+Part 1 adds settings `recordHistory`, `bookmarksBar`, `weatherOk`, page `threadix://history` and shortcuts `page.history`, `bookmarks.toggle`.
 No commands fixed yet. T9 proposes them as Contract requests before building the Rust side.

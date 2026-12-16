@@ -185,6 +185,8 @@ fn shortcut_allowed(name: &str) -> bool {
             | "bookmark.toggle"
             | "page.settings"
             | "page.downloads"
+            | "page.history"
+            | "bookmarks.toggle"
             | "ws.open"
     ) || (name.len() == 12
         && name.starts_with("tab.select.")

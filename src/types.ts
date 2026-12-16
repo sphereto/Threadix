@@ -17,6 +17,9 @@ export interface Settings {
   unloadAfterMinutes: number;
   diagLogKilobytes: number; // T07: size limit of the event log, 0 = no log
   sendDnt: boolean;
+  recordHistory: boolean;
+  bookmarksBar: boolean;
+  weatherOk: boolean; // asked once before the first weather or place search
   paneCount: 2 | 3 | 4;
   syncScroll: boolean;
   searchEngine: EngineId;
@@ -39,6 +42,9 @@ export const DEFAULT_SETTINGS: Settings = {
   ...powerDefaults,
   ...diagDefaults,
   sendDnt: true,
+  recordHistory: true,
+  bookmarksBar: true,
+  weatherOk: false,
   paneCount: 3,
   syncScroll: false,
   searchEngine: "duckduckgo",
@@ -54,7 +60,7 @@ export const DEFAULT_SETTINGS: Settings = {
   downloadDir: null,
 };
 
-export type TabKind = "newtab" | "web" | "settings" | "downloads" | "workstation";
+export type TabKind = "newtab" | "web" | "settings" | "downloads" | "history" | "workstation";
 
 export interface Pane {
   id: string;

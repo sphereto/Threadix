@@ -1,5 +1,6 @@
 import { call } from "../lib/tauri";
 import { useApp } from "./app-ref";
+import { getSettings, patchSettings } from "./settings";
 import { tabLabel } from "./native";
 import { IS_MAC } from "../lib/tauri";
 
@@ -22,6 +23,8 @@ export function runCommand(name: string, arg?: unknown) {
     case "bookmark.toggle": return s.toggleBookmark();
     case "page.settings": return s.openInternal("settings", typeof arg === "string" ? arg : undefined);
     case "page.downloads": return s.openInternal("downloads");
+    case "page.history": return s.openInternal("history");
+    case "bookmarks.toggle": return void patchSettings({ bookmarksBar: !getSettings().bookmarksBar });
     case "ws.open": return void s.openWorkstation();
     case "devtools": return void (tab.kind === "web" && call("view_devtools", { label: tabLabel(tab.id) }));
     case "print": return void (tab.kind === "web" && call("view_print", { label: tabLabel(tab.id) }));
@@ -45,6 +48,7 @@ export function matchShortcut(e: KeyboardEvent): string | null {
       if (k === "d") return "bookmark.toggle";
       if (k === ",") return "page.settings";
       if (k === "j") return "page.downloads";
+      if (k === "h") return "page.history";
       if (k === "tab" || k === "pagedown") return "tab.next";
       if (k === "pageup") return "tab.prev";
       if (/^[1-9]$/.test(k)) return `tab.select.${k}`;
@@ -52,6 +56,7 @@ export function matchShortcut(e: KeyboardEvent): string | null {
       if (k === "t") return "tab.reopen";
       if (k === "tab") return "tab.prev";
       if (k === "a") return "ws.open";
+      if (k === "b") return "bookmarks.toggle";
     }
   } else if (e.altKey && !mod && !e.shiftKey) {
     if (e.key === "ArrowLeft") return "nav.back";
@@ -81,6 +86,8 @@ export const SHORTCUT_LIST: { label: string; keys: string[] }[] = [
   { label: "Open AI panes and focus the prompt", keys: [M, S, "A"] },
   { label: "Send prompt to all open panes", keys: [M, "↵"] },
   { label: "Downloads", keys: [M, "J"] },
+  { label: "History", keys: [M, "H"] },
+  { label: "Show or hide bookmarks bar", keys: [M, S, "B"] },
   { label: "Settings", keys: [M, ","] },
   { label: "Developer tools", keys: ["F12"] },
 ];

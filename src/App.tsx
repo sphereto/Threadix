@@ -4,6 +4,7 @@ import { LockGate } from "./features/lock";
 import { StorageBanner } from "./features/status/StorageBanner";
 import { PermissionPrompt } from "./overlay/PermissionPrompt";
 import { Content } from "./components/Content";
+import { BookmarksBar } from "./components/BookmarksBar";
 import { Toolbar } from "./components/Toolbar";
 import { TitleBar } from "./components/TitleBar";
 import { OverlayContent } from "./overlay/OverlayContent";
@@ -62,6 +63,7 @@ function Browser() {
     <div className="app" onPointerDown={() => mock && closeOverlay()}>
       <TitleBar />
       <Toolbar />
+      <BookmarksBar />
       <StorageBanner />
       <PermissionPrompt />
       <div className="content">

@@ -23,7 +23,17 @@ export async function geocode(q: string): Promise<{ city: string; lat: number; l
 
 export const defaultUnit = (): "c" | "f" => (/^en-US/i.test(navigator.language) ? "f" : "c");
 
+export function WeatherConsent() {
+  return (
+    <div className="hint">
+      The forecast and place search send the city to Open-Meteo.{" "}
+      <button type="button" className="btn" onClick={() => patchSettings({ weatherOk: true })}>Allow</button>
+    </div>
+  );
+}
+
 export function WeatherWidget() {
+  const ok = useSettings((s) => s.weatherOk);
   const w = useSettings((s) => s.weather);
   const [data, setData] = useState<Wx | null>(null);
   const [err, setErr] = useState(false);
@@ -33,7 +43,7 @@ export function WeatherWidget() {
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
-    if (!w) return;
+    if (!w || !ok) return;
     const key = `${w.lat},${w.lon},${w.unit}`;
     const hit = cache.get(key);
     if (hit) setData(hit);
@@ -69,7 +79,7 @@ export function WeatherWidget() {
       alive = false;
       clearInterval(id);
     };
-  }, [w]);
+  }, [w, ok]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,7 +110,9 @@ export function WeatherWidget() {
           </button>
         )}
       </div>
-      {showForm ? (
+      {!ok ? (
+        <WeatherConsent />
+      ) : showForm ? (
         <div>
           <form onSubmit={submit}>
             <input autoFocus={editing} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Add your city for the forecast" aria-label="City" disabled={busy} />

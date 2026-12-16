@@ -10,13 +10,13 @@ export const NEWTAB_URL = "threadix://newtab";
 /** Limits from crates/storage (CONTRACT.md). The backend enforces them; the interface only explains them. */
 export const LIMITS = { tabs: 60, isolated: 12, panes: 6 } as const;
 
-/** The interface's page kind for a workspace URL. `threadix://history` has no page yet and shows the New Tab page. */
+/** The interface's page kind for a workspace URL. */
 export function kindFromWsUrl(url: string): TabKind {
   switch (url) {
     case "threadix://settings": return "settings";
     case "threadix://downloads": return "downloads";
-    case "threadix://newtab":
-    case "threadix://history": return "newtab";
+    case "threadix://history": return "history";
+    case "threadix://newtab": return "newtab";
     default: return /^https?:\/\//i.test(url) || url === "about:blank" ? "web" : url.startsWith("threadix://") ? "newtab" : "web";
   }
 }
@@ -26,6 +26,7 @@ export function wsUrlFor(kind: TabKind, url: string): string {
   switch (kind) {
     case "settings": return "threadix://settings";
     case "downloads": return "threadix://downloads";
+    case "history": return "threadix://history";
     case "web": return url || NEWTAB_URL;
     default: return NEWTAB_URL;
   }
@@ -36,6 +37,7 @@ export function defaultTitleFor(kind: TabKind, url: string): string {
     case "newtab": return "New Tab";
     case "settings": return "Settings";
     case "downloads": return "Downloads";
+    case "history": return "History";
     default: return titleFromUrl(url) || "New Tab";
   }
 }

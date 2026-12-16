@@ -23,7 +23,7 @@ test("workspace URLs map to page kinds", () => {
   assert.equal(kindFromWsUrl("threadix://newtab"), "newtab");
   assert.equal(kindFromWsUrl("threadix://settings"), "settings");
   assert.equal(kindFromWsUrl("threadix://downloads"), "downloads");
-  assert.equal(kindFromWsUrl("threadix://history"), "newtab");
+  assert.equal(kindFromWsUrl("threadix://history"), "history");
   assert.equal(kindFromWsUrl("threadix://something-new"), "newtab");
   assert.equal(kindFromWsUrl("https://example.com/a"), "web");
   assert.equal(kindFromWsUrl("http://localhost:3000"), "web");

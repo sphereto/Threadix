@@ -303,7 +303,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (r.type === "internal") {
       if (r.kind === "workstation") void get().openWorkstation();
       else if (r.kind === "newtab") get().patchTab(tabId, { kind: "newtab", url: "", title: "New Tab", loading: false });
-      else get().openInternal(r.kind as "settings" | "downloads");
+      else get().openInternal(r.kind as "settings" | "downloads" | "history");
       return;
     }
     const url = r.url;
@@ -335,7 +335,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (r.type === "internal") {
       if (r.kind === "workstation") void get().openWorkstation();
       else if (r.kind === "newtab") void get().newTab();
-      else get().openInternal(r.kind as "settings" | "downloads");
+      else get().openInternal(r.kind as "settings" | "downloads" | "history");
       return;
     }
     get().go(r.url, here);
@@ -421,7 +421,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   recordVisit(url, title) {
-    if (!isWebUrl(url)) return;
+    if (!isWebUrl(url) || !getSettings().recordHistory) return;
     set((s) => {
       const now = Date.now();
       const i = s.history.findIndex((h) => h.url === url);

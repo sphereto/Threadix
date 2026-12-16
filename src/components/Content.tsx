@@ -2,6 +2,7 @@ import { useApp } from "../state/store";
 import { tabLabel } from "../state/native";
 import { SplitView } from "../features/panes/SplitView";
 import { DownloadsPage } from "../pages/DownloadsPage";
+import { HistoryPage } from "../pages/HistoryPage";
 import { NewTab } from "../pages/NewTab";
 import { SettingsPage } from "../pages/SettingsPage";
 import { NativeSlot } from "./NativeSlot";
@@ -16,6 +17,8 @@ function TabPage({ tab }: { tab: Tab }) {
       return <SettingsPage section={tab.section} />;
     case "downloads":
       return <DownloadsPage />;
+    case "history":
+      return <HistoryPage />;
     default:
       return <NativeSlot key={tab.id} label={tabLabel(tab.id)} note={tab.url} />;
   }
