@@ -117,6 +117,8 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
 
     let mut profile = None;
     let mut priming = false;
+    // Matches `threadix_storage`'s private tab ids.
+    let private = label.starts_with("tab-p");
     if let Target::Isolated(id) = &target {
         // Without this check an old engine would quietly put the page in the shared profile.
         workspace::isolation_available()?;
@@ -146,6 +148,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         .background_color(page_background(&app))
         .zoom_hotkeys_enabled(true)
         .devtools(true)
+        .incognito(private) // the engine's InPrivate mode
         .on_navigation({
             let (app, label, hide_blank) = (app.clone(), label.clone(), hide_blank.clone());
             move |url| match navigation::navigation(url) {
@@ -221,7 +224,8 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         })
         .on_download({
             let app = app.clone();
-            move |_wv, event| downloads::handle(&app, event)
+            // a private download is saved by the engine and not listed by the app
+            move |_wv, event| private || downloads::handle(&app, event)
         });
     // Every page, the interface and the popout included, is given the engine's working folder in
     // code: an administrator run ignores the environment variable that names it, and the folders
@@ -241,7 +245,10 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         )
         .map_err(|e| e.to_string())?;
     watchdog::watch(&app, &webview);
-    permissions::attach(&app, &webview); // T08
+    // Site decisions are saved to disk, so a private page gets the engine's own prompts.
+    if !private {
+        permissions::attach(&app, &webview); // T08
+    }
     trackers::attach(&app, &webview); // T08
     if let Target::Isolated(id) = &target {
         // Saved logins first (off the main thread: this is an async command), then the address.

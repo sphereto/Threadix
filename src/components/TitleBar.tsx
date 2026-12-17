@@ -1,3 +1,4 @@
+import { isPrivate } from "../lib/private";
 import { openOverlay } from "../state/overlay";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useReorder } from "../features/panes/useReorder";
@@ -36,7 +37,7 @@ const TabItem = memo(function TabItem({
       role="tab"
       aria-selected={active}
       tabIndex={active ? 0 : -1}
-      className={`tab${active ? " on" : ""}${dragging ? " dragging" : ""}${tab.pinned ? " pinned" : ""}`}
+      className={`tab${active ? " on" : ""}${dragging ? " dragging" : ""}${tab.pinned ? " pinned" : ""}${isPrivate(tab.id) ? " private" : ""}`}
       title={tab.title}
       {...bind}
       onContextMenu={(e) => {
@@ -61,6 +62,7 @@ const TabItem = memo(function TabItem({
       }}
     >
       {tab.loading ? <i className="spin" role="status" aria-label="Loading" /> : kind === "web" ? <Favicon src={tab.favicon} /> : <Favicon accent />}
+      {isPrivate(tab.id) && <em role="img" aria-label="Private">🕶</em>}
       <span>{tab.title || "New Tab"}</span>
       {tab.muted && <em role="img" aria-label="Muted">🔇</em>}
       <button

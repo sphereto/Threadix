@@ -204,6 +204,7 @@
         else if (k === 'tab') name = 'tab.prev';
         else if (k === 'a') name = 'ws.open';
         else if (k === 'b') name = 'bookmarks.toggle';
+        else if (k === 'n') name = 'tab.private';
       }
     } else if (e.altKey && !mod && !e.shiftKey) {
       if (e.key === 'ArrowLeft') name = 'nav.back';

@@ -458,13 +458,18 @@ pub async fn tab_open(
     input: String,
     activate: Option<bool>,
     after: Option<String>,
+    private: Option<bool>,
 ) -> Result<WsView, String> {
     check_len(&input)?;
     Ok(run(&app, &st, |w, engine| {
         let url = resolve_tab_input(&input, engine).map_err(text)?;
-        w.open_tab(&url, activate.unwrap_or(false), after.as_deref())
-            .map(|_| ())
-            .map_err(text)
+        let tab = w
+            .open_tab(&url, activate.unwrap_or(false), after.as_deref())
+            .map_err(text)?;
+        if private.unwrap_or(false) {
+            w.make_private(&tab.id).map_err(text)?;
+        }
+        Ok(())
     })?
     .1)
 }

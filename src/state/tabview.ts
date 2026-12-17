@@ -1,3 +1,4 @@
+import { isPrivate } from "../lib/private";
 import { call } from "../lib/tauri";
 import { hostOf } from "../lib/url";
 import { nextZoom } from "../lib/zoom";
@@ -23,7 +24,7 @@ export function applyTabView(id: string, url: string) {
 /** Zoom the active page in, out, or back to 100% (0), and remember it for the site. */
 export function zoomActive(dir: 1 | -1 | 0) {
   const tab = useApp.getState().activeTab();
-  if (tab.kind !== "web") return;
+  if (tab.kind !== "web" || isPrivate(tab.id)) return; // a saved zoom would name the site
   const host = hostOf(tab.url);
   const zoom = { ...getSettings().zoom };
   const next = dir ? nextZoom(zoom[host] ?? 1, dir) : 1;
@@ -38,7 +39,7 @@ export async function tabAction(action: string, id: string) {
   const from = s.tabs.findIndex((t) => t.id === id);
   const tab = s.tabs[from];
   if (!tab) return;
-  if (action === "tab.duplicate") void s.newTab({ kind: tab.kind, url: tab.url, title: tab.title, after: id });
+  if (action === "tab.duplicate") void s.newTab({ kind: tab.kind, url: tab.url, title: tab.title, after: id, private: isPrivate(id) });
   else if (action === "tab.close") void s.closeTab(id);
   else if (action === "tab.mute") {
     s.patchTab(id, { muted: !tab.muted });

@@ -77,6 +77,7 @@ function SettingsPopout() {
       <div className="ft">
         <button className="lk" onClick={() => sendAction("settings", "page.downloads")}>Downloads</button>
         <button className="lk" onClick={() => sendAction("settings", "page.history")}>History</button>
+        <button className="lk" onClick={() => sendAction("settings", "tab.private")}>Private tab</button>
         <button className="lk a" onClick={() => sendAction("settings", "page.settings")}>
           All settings <Icon name="arrowRight" />
         </button>

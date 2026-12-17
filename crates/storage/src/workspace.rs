@@ -45,6 +45,16 @@ pub fn valid_id(id: &str) -> bool {
     (1..=15).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
+/// A private tab is known by its id alone, so every layer can tell without asking.
+pub fn is_private_id(id: &str) -> bool {
+    id.starts_with('p')
+}
+
+/// Private tabs are never written to disk.
+fn saved_tabs<S: serde::Serializer>(tabs: &[Tab], out: S) -> std::result::Result<S::Ok, S::Error> {
+    out.collect_seq(tabs.iter().filter(|t| !is_private_id(&t.id)))
+}
+
 /// A fresh id: one letter for the kind plus 12 hex characters.
 fn fresh_id(prefix: char, taken: &dyn Fn(&str) -> bool) -> Result<String> {
     for _ in 0..8 {
@@ -153,6 +163,7 @@ pub struct Workspace {
     pub version: u32,
     /// Every profile's sessions.
     pub isolated: Vec<IsolatedSession>,
+    #[serde(serialize_with = "saved_tabs")]
     pub tabs: Vec<Tab>,
     #[serde(alias = "active_tab")]
     pub active_tab: Option<String>,
@@ -213,6 +224,18 @@ impl Workspace {
     // ---- tabs
     /// Opens a tab at the end, or right after `after` (a link or popup next to its opener).
     /// Showing a tab closes the sessions: `activate` empties `panes`.
+    /// Turns a tab that was just opened into a private one, and returns its new id.
+    pub fn make_private(&mut self, id: &str) -> Result<String> {
+        let fresh = fresh_id('p', &|id| self.tabs.iter().any(|t| t.id == id))?;
+        for tab in self.tabs.iter_mut().filter(|t| t.id == id) {
+            tab.id.clone_from(&fresh);
+        }
+        if self.active_tab.as_deref() == Some(id) {
+            self.active_tab = Some(fresh.clone());
+        }
+        Ok(fresh)
+    }
+
     pub fn open_tab(&mut self, url: &str, activate: bool, after: Option<&str>) -> Result<Tab> {
         if self.tabs.len() >= MAX_TABS {
             return Err(Error::InvalidInput("Too many tabs are open"));
@@ -1360,5 +1383,22 @@ mod tests {
             .add_isolated("", "https://me:hunter2@example.com/x", None)
             .unwrap();
         assert_eq!(s.name, "example.com");
+    }
+}
+
+#[cfg(test)]
+mod private_tab_tests {
+    use super::*;
+
+    #[test]
+    fn a_private_tab_is_never_saved() {
+        let mut w = Workspace::default();
+        let tab = w.open_tab("https://secret.example", true, None).unwrap();
+        let id = w.make_private(&tab.id).unwrap();
+        assert!(is_private_id(&id));
+        assert_eq!(w.active_tab.as_deref(), Some(id.as_str()));
+        assert!(w.tabs.iter().any(|t| t.id == id));
+        let saved = serde_json::to_value(&w).unwrap();
+        assert!(!saved["tabs"].to_string().contains("secret.example"));
     }
 }

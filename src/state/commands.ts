@@ -14,6 +14,7 @@ export function runCommand(name: string, arg?: unknown) {
   if (s.ws.panes.length && ["tab.close", "devtools", "print"].includes(name)) return;
   switch (name) {
     case "tab.new": return void s.newTab();
+    case "tab.private": return void s.newTab({ private: true, focusOmni: true });
     case "tab.close": return void s.closeTab(s.activeId);
     case "tab.next": return s.cycle(1);
     case "tab.prev": return s.cycle(-1);
@@ -69,6 +70,7 @@ export function matchShortcut(e: KeyboardEvent): string | null {
       if (k === "tab") return "tab.prev";
       if (k === "a") return "ws.open";
       if (k === "b") return "bookmarks.toggle";
+      if (k === "n") return "tab.private";
     }
   } else if (e.altKey && !mod && !e.shiftKey) {
     if (e.key === "ArrowLeft") return "nav.back";
@@ -100,6 +102,7 @@ export const SHORTCUT_LIST: { label: string; keys: string[] }[] = [
   { label: "Downloads", keys: [M, "J"] },
   { label: "Zoom in, out, reset", keys: [M, "+ / - / 0"] },
   { label: "Find in page", keys: [M, "F"] },
+  { label: "New private tab", keys: [M, S, "N"] },
   { label: "History", keys: [M, "H"] },
   { label: "Show or hide bookmarks bar", keys: [M, S, "B"] },
   { label: "Settings", keys: [M, ","] },

@@ -1,3 +1,4 @@
+import { isPrivate } from "../lib/private";
 import { create } from "zustand";
 import { call } from "../lib/tauri";
 import { dayKey, uid } from "../lib/format";
@@ -106,7 +107,7 @@ export interface AppState extends Persisted {
   /** M3 startup choice "new tab": one blank tab, the sessions and panes stay */
   startFresh(): Promise<void>;
 
-  newTab(o?: { kind?: TabKind; url?: string; background?: boolean; focusOmni?: boolean; title?: string; after?: string }): Promise<string>;
+  newTab(o?: { kind?: TabKind; url?: string; background?: boolean; focusOmni?: boolean; title?: string; after?: string; private?: boolean }): Promise<string>;
   activate(id: string): void;
   closeTab(id: string): Promise<void>;
   reopenClosed(): void;
@@ -218,7 +219,7 @@ export const useApp = create<AppState>((set, get) => ({
     const kind = o.kind ?? (o.url ? "web" : "newtab");
     const input = o.url ?? (kind === "web" || kind === "newtab" ? "" : wsUrlFor(kind, ""));
     const before = new Set(get().ws.tabs.map((t) => t.id));
-    const w = await tryWs("tab_open", { input, activate: !o.background });
+    const w = await tryWs("tab_open", { input, activate: !o.background, private: o.private });
     if (!w) return "";
     const fresh = w.tabs.filter((t) => !before.has(t.id));
     const id = fresh[fresh.length - 1]?.id ?? "";
@@ -246,7 +247,7 @@ export const useApp = create<AppState>((set, get) => ({
   async closeTab(id) {
     const tab = get().tabs.find((t) => t.id === id);
     if (!tab) return;
-    if (tab.kind !== "newtab") set((s) => ({ closed: [{ kind: tab.kind, url: tab.url, title: tab.title } as ClosedTab, ...s.closed].slice(0, MAX_CLOSED) }));
+    if (tab.kind !== "newtab" && !isPrivate(id)) set((s) => ({ closed: [{ kind: tab.kind, url: tab.url, title: tab.title } as ClosedTab, ...s.closed].slice(0, MAX_CLOSED) }));
     clearTimeout(syncTimers.get(id));
     syncTimers.delete(id);
     // The page's native view is closed by the view manager once the tab has left the workspace.
@@ -477,7 +478,7 @@ export const useApp = create<AppState>((set, get) => ({
 
 export function selectPersisted(s: AppState): Persisted {
   return {
-    tabs: s.tabs.map((t) => ({ ...t, loading: false })),
+    tabs: s.tabs.filter((t) => !isPrivate(t.id)).map((t) => ({ ...t, loading: false })),
     activeId: s.activeId,
     closed: s.closed,
     bookmarks: s.bookmarks,

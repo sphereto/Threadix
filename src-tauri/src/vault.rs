@@ -56,7 +56,8 @@ const READ_TIMEOUT: Duration = Duration::from_secs(8);
 /// (`pane-<tab>-<pane>`) use the shared jar. An isolated session's pane, `pane-iso-<id>`, uses a jar named
 /// by its id. Anything else (the interface, the popout) has none.
 pub fn jar_for_label(label: &str) -> Option<String> {
-    if !is_content_label(label) {
+    // A private page belongs to no jar: nothing of it is read or kept.
+    if !is_content_label(label) || label.starts_with("tab-p") {
         return None;
     }
     if let Some(id) = label.strip_prefix("pane-iso-") {

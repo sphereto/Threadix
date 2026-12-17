@@ -12,6 +12,7 @@
  *  • while a DOM overlay (omnibox suggestions, modal) is open, every native view is
  *    hidden — native views always paint above DOM, so this is the only way to show it.
  */
+import { isPrivate } from "../lib/private";
 import { applyTabView } from "./tabview";
 import { call, on } from "../lib/tauri";
 import { toast } from "../features/panes/toast";
@@ -232,7 +233,7 @@ export async function initNative() {
     if (!loading) {
       applyTabView(r.id, url);
       const t = app().tabs.find((x) => x.id === r.id);
-      if (t) app().recordVisit(url, t.title);
+      if (t && !isPrivate(t.id)) app().recordVisit(url, t.title);
     }
   });
 
@@ -243,7 +244,7 @@ export async function initNative() {
     else {
       app().patchTab(r.id, { title });
       const t = app().tabs.find((x) => x.id === r.id);
-      if (t) app().recordVisit(t.url, title);
+      if (t && !isPrivate(t.id)) app().recordVisit(t.url, title);
     }
   });
 
@@ -282,7 +283,7 @@ export async function initNative() {
     const now = Date.now();
     if (!r || r.kind !== "tab" || r.id !== app().activeId || app().ws.panes.length || now - lastNewWindow < 500) return;
     lastNewWindow = now;
-    void app().newTab({ url, after: r.id });
+    void app().newTab({ private: isPrivate(r.id), url, after: r.id });
   });
 
   await on<{ label: string; name: string; url?: string; background?: boolean }>("view://shortcut", ({ label, name, url, background }) => {
