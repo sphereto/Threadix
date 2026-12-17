@@ -1,11 +1,10 @@
+import { WebPage } from "./WebPage";
 import { useApp } from "../state/store";
-import { tabLabel } from "../state/native";
 import { SplitView } from "../features/panes/SplitView";
 import { DownloadsPage } from "../pages/DownloadsPage";
 import { HistoryPage } from "../pages/HistoryPage";
 import { NewTab } from "../pages/NewTab";
 import { SettingsPage } from "../pages/SettingsPage";
-import { NativeSlot } from "./NativeSlot";
 import type { Tab } from "../types";
 
 /** The active tab's page: an internal page drawn by the interface, or a slot for a native web view. */
@@ -20,7 +19,7 @@ function TabPage({ tab }: { tab: Tab }) {
     case "history":
       return <HistoryPage />;
     default:
-      return <NativeSlot key={tab.id} label={tabLabel(tab.id)} note={tab.url} />;
+      return <WebPage key={tab.id} tab={tab} />;
   }
 }
 

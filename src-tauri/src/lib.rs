@@ -4,6 +4,7 @@ mod context_menu;
 mod diag; // T07: small log and "Copy diagnostics"
 mod downloads;
 mod idle;
+mod load_errors;
 mod navigation; // T08: which addresses a page may go to and which windows it may open
 mod overlay;
 mod page_dialogs;

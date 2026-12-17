@@ -12,6 +12,7 @@
  *  • while a DOM overlay (omnibox suggestions, modal) is open, every native view is
  *    hidden — native views always paint above DOM, so this is the only way to show it.
  */
+import { clearLoadError, showLoadError } from "./loaderror";
 import { showPageDialog, type PageDialog } from "./pagedialog";
 import { showPageMenu, type PageMenu } from "./pagemenu";
 import { isPrivate } from "../lib/private";
@@ -228,6 +229,7 @@ export async function initNative() {
   });
 
   await on<{ label: string; url: string; loading: boolean }>("view://load", ({ label, url, loading }) => {
+    if (loading) clearLoadError(label);
     const r = parse(label);
     if (!r) return;
     if (r.kind === "pane") return app().patchPane(r.id, { url });
@@ -280,6 +282,7 @@ export async function initNative() {
   );
 
   // A page opening a window becomes a tab next to it. Only the page you are looking at may do that, and not in a flood.
+  await on<Parameters<typeof showLoadError>[0]>("view://load-error", showLoadError);
   await on<PageDialog>("view://page-dialog", (d) => void showPageDialog(d));
   await on<PageMenu>("view://context-menu", (m) => void showPageMenu(m));
   await on<{ label: string; url: string }>("view://new-window", ({ label, url }) => {

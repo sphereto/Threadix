@@ -253,6 +253,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
     trackers::attach(&app, &webview); // T08
     crate::context_menu::attach(&app, &webview); // UI stage 1
     crate::page_dialogs::attach(&app, &webview); // UI stage 2
+    crate::load_errors::attach(&app, &webview); // UI stage 3
     if let Target::Isolated(id) = &target {
         // Saved logins first (off the main thread: this is an async command), then the address.
         if priming {

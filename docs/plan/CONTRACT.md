@@ -143,3 +143,4 @@ Part 3 adds setting `startUrl`, startup value `page`, `Bookmark.folder`, setting
 T9 part 4: `tab_open` takes `private?`. Private tab ids start with `p`; they are never saved.
 UI stage 1: event `view://context-menu`, command `context_menu_choose(label, command)`.
 UI stage 2: event `view://page-dialog`, command `page_dialog_answer(id, ok, text, secret)`. Mail and phone links ask first.
+UI stage 3: event `view://load-error` (tabs only). Certificate errors cancel the load, with no way past.
