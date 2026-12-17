@@ -117,6 +117,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
 
     let mut profile = None;
     let mut priming = false;
+    let asker = app.clone();
     // Matches `threadix_storage`'s private tab ids.
     let private = label.starts_with("tab-p");
     if let Target::Isolated(id) = &target {
@@ -165,7 +166,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
                 }
                 // Hand app-protocol links (mailto:, tel:) to the OS, block everything else.
                 navigation::Navigation::External => {
-                    let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+                    crate::page_dialogs::ask_external(&asker, url);
                     false
                 }
                 navigation::Navigation::Block => false,
@@ -251,6 +252,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
     }
     trackers::attach(&app, &webview); // T08
     crate::context_menu::attach(&app, &webview); // UI stage 1
+    crate::page_dialogs::attach(&app, &webview); // UI stage 2
     if let Target::Isolated(id) = &target {
         // Saved logins first (off the main thread: this is an async command), then the address.
         if priming {

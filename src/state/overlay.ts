@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { IS_TAURI, call, emitApp, on } from "../lib/tauri";
 import { useApp } from "./app-ref";
 
-export type OverlayView = "downloads" | "settings" | "menu" | "bookmark" | "context";
+export type OverlayView = "downloads" | "settings" | "menu" | "bookmark" | "context" | "dialog";
 
 /** Panel sizes; the window adds a 16px shadow margin on the sides and 28px at the bottom. */
 const SIZE: Record<OverlayView, { w: number; h: number }> = {
@@ -11,6 +11,7 @@ const SIZE: Record<OverlayView, { w: number; h: number }> = {
   menu: { w: 268, h: 0 }, // height computed from item count
   bookmark: { w: 232, h: 0 },
   context: { w: 268, h: 0 },
+  dialog: { w: 400, h: 0 },
 };
 
 export const useOverlay = create<{ open: OverlayView | null }>(() => ({ open: null }));

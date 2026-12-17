@@ -1,3 +1,5 @@
+import { DialogView } from "./DialogView";
+import type { PageDialog } from "../state/pagedialog";
 import type { MenuRow } from "../state/pagemenu";
 import { call } from "../lib/tauri";
 import { DownloadRow } from "../components/DownloadRow";
@@ -135,6 +137,10 @@ export function OverlayContent({ view, payload }: { view: OverlayView; payload?:
       return <SettingsPopout />;
     case "menu":
       return <TabMenu data={payload?.data} />;
+    case "dialog": {
+      const d = payload?.data as PageDialog;
+      return <DialogView key={d.id} d={d} />;
+    }
     case "context":
       return (
         <div className="pp">

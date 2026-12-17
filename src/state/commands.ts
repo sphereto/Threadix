@@ -1,3 +1,4 @@
+import { answerDialog } from "./pagedialog";
 import { pickPageMenu, type MenuRow } from "./pagemenu";
 import { useFind } from "./find";
 import { call } from "../lib/tauri";
@@ -36,6 +37,7 @@ export function runCommand(name: string, arg?: unknown) {
       return void tabAction(name, String(arg));
     case "page.find": return void (tab.kind === "web" && useFind.setState({ tabId: tab.id }));
     case "ctx.pick": return void pickPageMenu(arg as MenuRow["pick"]);
+    case "dialog.answer": return answerDialog(arg as Parameters<typeof answerDialog>[0]);
     case "ws.open": return void s.openWorkstation();
     case "devtools": return void (tab.kind === "web" && call("view_devtools", { label: tabLabel(tab.id) }));
     case "print": return void (tab.kind === "web" && call("view_print", { label: tabLabel(tab.id) }));

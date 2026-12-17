@@ -6,6 +6,7 @@ mod downloads;
 mod idle;
 mod navigation; // T08: which addresses a page may go to and which windows it may open
 mod overlay;
+mod page_dialogs;
 mod permissions; // T08: what sites may use
 mod persist; // T05: encrypted, lazily loaded documents
 mod portable;
@@ -160,6 +161,7 @@ pub fn run() {
             views::view_print,
             views::view_mute,
             context_menu::context_menu_choose,
+            page_dialogs::page_dialog_answer,
             views::view_eval,
             views::ui_focus,
             overlay::overlay_open,

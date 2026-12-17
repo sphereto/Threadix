@@ -111,3 +111,6 @@
 .mn.ctx { max-height: calc(100vh - 46px); overflow-y: auto; }
 .mn.ctx hr { border: 0; border-top: 1px solid var(--s3); margin: 5px 0; }
 .mn.ctx .mi:disabled { opacity: 0.4; }
+.dlg { display: flex; flex-direction: column; gap: 8px; padding: 14px; max-height: 100%; box-sizing: border-box; }
+.dlg p { margin: 0; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.dlg div { display: flex; justify-content: flex-end; gap: 8px; }
