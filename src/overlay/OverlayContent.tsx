@@ -1,3 +1,4 @@
+import type { MenuRow } from "../state/pagemenu";
 import { call } from "../lib/tauri";
 import { DownloadRow } from "../components/DownloadRow";
 import { Row, Segmented, Swatches, Toggle } from "../components/Controls";
@@ -134,6 +135,22 @@ export function OverlayContent({ view, payload }: { view: OverlayView; payload?:
       return <SettingsPopout />;
     case "menu":
       return <TabMenu data={payload?.data} />;
+    case "context":
+      return (
+        <div className="pp">
+          <div className="mn ctx" role="menu">
+            {(payload?.data as MenuRow[]).map((row, i) =>
+              row.sep ? (
+                <hr key={i} />
+              ) : (
+                <button key={i} autoFocus={i === 0} className="mi" role="menuitem" disabled={!row.enabled} onClick={() => sendAction("context", "ctx.pick", row.pick)}>
+                  <span>{row.label}</span>
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+      );
     case "bookmark":
       return <BookmarkMenu data={payload?.data} />;
     default:

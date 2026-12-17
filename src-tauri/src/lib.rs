@@ -1,5 +1,6 @@
 mod app;
 mod content;
+mod context_menu;
 mod diag; // T07: small log and "Copy diagnostics"
 mod downloads;
 mod idle;
@@ -158,6 +159,7 @@ pub fn run() {
             views::view_devtools,
             views::view_print,
             views::view_mute,
+            context_menu::context_menu_choose,
             views::view_eval,
             views::ui_focus,
             overlay::overlay_open,

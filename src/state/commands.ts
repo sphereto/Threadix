@@ -1,3 +1,4 @@
+import { pickPageMenu, type MenuRow } from "./pagemenu";
 import { useFind } from "./find";
 import { call } from "../lib/tauri";
 import { useApp } from "./app-ref";
@@ -34,6 +35,7 @@ export function runCommand(name: string, arg?: unknown) {
     case "tab.duplicate": case "tab.close": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight":
       return void tabAction(name, String(arg));
     case "page.find": return void (tab.kind === "web" && useFind.setState({ tabId: tab.id }));
+    case "ctx.pick": return void pickPageMenu(arg as MenuRow["pick"]);
     case "ws.open": return void s.openWorkstation();
     case "devtools": return void (tab.kind === "web" && call("view_devtools", { label: tabLabel(tab.id) }));
     case "print": return void (tab.kind === "web" && call("view_print", { label: tabLabel(tab.id) }));

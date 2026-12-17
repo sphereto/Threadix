@@ -141,3 +141,4 @@ Part 2 adds `view_mute(label, muted)`, setting `zoom`, tab fields `pinned` and `
 Part 3 adds setting `startUrl`, startup value `page`, `Bookmark.folder`, settings section `bookmarks`, shortcut `page.find` (app focus only).
 
 T9 part 4: `tab_open` takes `private?`. Private tab ids start with `p`; they are never saved.
+UI stage 1: event `view://context-menu`, command `context_menu_choose(label, command)`.

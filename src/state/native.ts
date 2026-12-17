@@ -12,6 +12,7 @@
  *  • while a DOM overlay (omnibox suggestions, modal) is open, every native view is
  *    hidden — native views always paint above DOM, so this is the only way to show it.
  */
+import { showPageMenu, type PageMenu } from "./pagemenu";
 import { isPrivate } from "../lib/private";
 import { applyTabView } from "./tabview";
 import { call, on } from "../lib/tauri";
@@ -278,6 +279,7 @@ export async function initNative() {
   );
 
   // A page opening a window becomes a tab next to it. Only the page you are looking at may do that, and not in a flood.
+  await on<PageMenu>("view://context-menu", (m) => void showPageMenu(m));
   await on<{ label: string; url: string }>("view://new-window", ({ label, url }) => {
     const r = parse(label);
     const now = Date.now();
@@ -340,4 +342,10 @@ export async function initNative() {
       }
     }
   });
+}
+
+/** Where a page sits in the window, for menus that open at a point inside it. */
+export function viewOrigin(label: string) {
+  const [x = 0, y = 0] = (sent.get(label) ?? "").split(",").map(Number);
+  return { x, y };
 }

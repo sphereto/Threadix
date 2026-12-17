@@ -108,3 +108,6 @@
 .bmbar select { background: var(--s1); color: var(--tx2); border: 0; border-radius: 6px; max-width: 160px; flex: none; }
 .bmbar button { flex: none; max-width: 180px; }
 .tab.private { outline: 1px dashed var(--tx2); outline-offset: -3px; }
+.mn.ctx { max-height: calc(100vh - 46px); overflow-y: auto; }
+.mn.ctx hr { border: 0; border-top: 1px solid var(--s3); margin: 5px 0; }
+.mn.ctx .mi:disabled { opacity: 0.4; }
