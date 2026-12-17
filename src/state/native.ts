@@ -12,6 +12,7 @@
  *  • while a DOM overlay (omnibox suggestions, modal) is open, every native view is
  *    hidden — native views always paint above DOM, so this is the only way to show it.
  */
+import { findReport, openFind } from "./find";
 import { clearLoadError, showLoadError } from "./loaderror";
 import { showPageDialog, type PageDialog } from "./pagedialog";
 import { showPageMenu, type PageMenu } from "./pagemenu";
@@ -283,6 +284,7 @@ export async function initNative() {
 
   // A page opening a window becomes a tab next to it. Only the page you are looking at may do that, and not in a flood.
   await on<Parameters<typeof showLoadError>[0]>("view://load-error", showLoadError);
+  await on<Parameters<typeof findReport>[0]>("view://find", findReport);
   await on<PageDialog>("view://page-dialog", (d) => void showPageDialog(d));
   await on<PageMenu>("view://context-menu", (m) => void showPageMenu(m));
   await on<{ label: string; url: string }>("view://new-window", ({ label, url }) => {
@@ -299,6 +301,7 @@ export async function initNative() {
     // the visible page may send shortcuts: the active tab, or a pane that is open
     const panes = app().ws.panes;
     if (r.kind === "tab" ? r.id !== app().activeId || panes.length : !panes.includes(r.id)) return;
+    if (name === "page.find") return openFind(label);
     if (r.kind === "pane") {
       // these act on the pane they came from, not on the hidden tab
       if (name === "tab.close") return void togglePane(r.id);

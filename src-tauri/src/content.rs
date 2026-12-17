@@ -186,6 +186,7 @@ fn shortcut_allowed(name: &str) -> bool {
             | "page.settings"
             | "page.downloads"
             | "page.history"
+            | "page.find"
             | "tab.private"
             | "zoom.in"
             | "zoom.out"

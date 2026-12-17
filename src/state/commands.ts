@@ -1,6 +1,6 @@
 import { answerDialog } from "./pagedialog";
 import { pickPageMenu, type MenuRow } from "./pagemenu";
-import { useFind } from "./find";
+import { openFind } from "./find";
 import { call } from "../lib/tauri";
 import { useApp } from "./app-ref";
 import { getSettings, patchSettings } from "./settings";
@@ -35,7 +35,7 @@ export function runCommand(name: string, arg?: unknown) {
     case "zoom.reset": return zoomActive(0);
     case "tab.duplicate": case "tab.close": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight":
       return void tabAction(name, String(arg));
-    case "page.find": return void (tab.kind === "web" && useFind.setState({ tabId: tab.id }));
+    case "page.find": return void (tab.kind === "web" && openFind(tabLabel(tab.id)));
     case "ctx.pick": return void pickPageMenu(arg as MenuRow["pick"]);
     case "dialog.answer": return answerDialog(arg as Parameters<typeof answerDialog>[0]);
     case "ws.open": return void s.openWorkstation();

@@ -3,6 +3,7 @@ mod content;
 mod context_menu;
 mod diag; // T07: small log and "Copy diagnostics"
 mod downloads;
+mod find;
 mod idle;
 mod load_errors;
 mod navigation; // T08: which addresses a page may go to and which windows it may open
@@ -92,6 +93,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let ui = window.add_child(ui, LogicalPosition::new(0.0, 0.0), size)?;
     watchdog::watch(&handle, &ui);
+    context_menu::attach(&handle, &ui); // our menu for the app's own text boxes
 
     overlay::create(app, &window)?;
     power::start(&handle);
@@ -163,6 +165,7 @@ pub fn run() {
             views::view_mute,
             context_menu::context_menu_choose,
             page_dialogs::page_dialog_answer,
+            find::view_find,
             views::view_eval,
             views::ui_focus,
             overlay::overlay_open,

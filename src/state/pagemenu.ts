@@ -69,7 +69,8 @@ useOverlay.subscribe((s) => {
 
 export async function pickPageMenu(pick: MenuRow["pick"]) {
   waiting = null;
-  await call("view_focus", { label: pick.label });
+  if (pick.label === "ui") await call("ui_focus");
+  else await call("view_focus", { label: pick.label });
   await finish(pick.label, pick.cmd ?? -1);
   const s = useApp.getState();
   if (pick.extra === "open") void s.newTab({ url: pick.value });

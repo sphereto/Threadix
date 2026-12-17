@@ -144,3 +144,4 @@ T9 part 4: `tab_open` takes `private?`. Private tab ids start with `p`; they are
 UI stage 1: event `view://context-menu`, command `context_menu_choose(label, command)`.
 UI stage 2: event `view://page-dialog`, command `page_dialog_answer(id, ok, text, secret)`. Mail and phone links ask first.
 UI stage 3: event `view://load-error` (tabs only). Certificate errors cancel the load, with no way past.
+UI stage 4: event `view://find`, command `view_find(label, term, step)`; page Ctrl+F opens our bar. The app view uses our context menu.

@@ -9,6 +9,7 @@
     "allow-view-mute",
     "allow-context-menu-choose",
     "allow-page-dialog-answer",
+    "allow-view-find",
     "core:window:allow-start-dragging",
     "core:window:allow-toggle-maximize",
     "core:window:allow-internal-toggle-maximize",

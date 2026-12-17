@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-view-find"
+description = "Enables the view_find command without any pre-configured scope."
+commands.allow = ["view_find"]
+
+[[permission]]
+identifier = "deny-view-find"
+description = "Denies the view_find command without any pre-configured scope."
+commands.deny = ["view_find"]

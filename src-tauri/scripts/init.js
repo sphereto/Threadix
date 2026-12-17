@@ -193,6 +193,7 @@
         else if (k === ',') name = 'page.settings';
         else if (k === 'j') name = 'page.downloads';
         else if (k === 'h') name = 'page.history';
+        else if (k === 'f') name = 'page.find';
         else if (k === '=' || k === '+') name = 'zoom.in';
         else if (k === '-') name = 'zoom.out';
         else if (k === '0') name = 'zoom.reset';
