@@ -12,6 +12,7 @@
  *  • while a DOM overlay (omnibox suggestions, modal) is open, every native view is
  *    hidden — native views always paint above DOM, so this is the only way to show it.
  */
+import { record, timed } from "../lib/timing";
 import { findReport, openFind } from "./find";
 import { clearLoadError, showLoadError } from "./loaderror";
 import { showPageDialog, type PageDialog } from "./pagedialog";
@@ -85,10 +86,13 @@ function wantedViews(tabs: Tab[], isolated: Isolated[]): Map<string, Wanted> {
   return m;
 }
 
+const createdAt = new Map<string, number>(); // when each page view was asked for, to time its first load
+
 async function createView(label: string, want: Wanted, x: number, y: number, w: number, h: number) {
   creating.add(label);
   try {
-    await call("view_create", { args: { label, url: want.url, x, y, w, h, visible: true, profile: want.profile } });
+    createdAt.set(label, performance.now());
+    await timed("Page view created", () => call("view_create", { args: { label, url: want.url, x, y, w, h, visible: true, profile: want.profile } }));
     created.add(label);
     sent.set(label, `${x},${y},${w},${h}`);
   } catch (e) {
@@ -170,7 +174,7 @@ async function flushOnce() {
   }
   if (items.length) {
     try {
-      await call("view_layout", { items });
+      await timed("Pages laid out", () => call("view_layout", { items }));
       for (const [label, key] of marks) if (created.has(label)) sent.set(label, key);
     } catch (e) {
       console.warn("view_layout failed; it will be sent again", e);
@@ -231,6 +235,10 @@ export async function initNative() {
 
   await on<{ label: string; url: string; loading: boolean }>("view://load", ({ label, url, loading }) => {
     if (loading) clearLoadError(label);
+    else if (createdAt.has(label)) {
+      record("First page load", performance.now() - createdAt.get(label)!);
+      createdAt.delete(label);
+    }
     const r = parse(label);
     if (!r) return;
     if (r.kind === "pane") return app().patchPane(r.id, { url });

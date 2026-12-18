@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { BookmarkRow } from "../components/BookmarksBar";
+import { useEffect, useMemo, useState } from "react";
 import { call } from "../lib/tauri";
 import { ago, dayKey, duration, greeting, memory } from "../lib/format";
 import { hostOf } from "../lib/url";
 import { Favicon } from "../components/Favicon";
-import { Icon, type IconName } from "../components/Icon";
+import { Icon } from "../components/Icon";
 import { useApp } from "../state/store";
 import { useSettings } from "../state/settings";
 import { WeatherWidget } from "./Weather";
@@ -70,8 +71,6 @@ function FanRow<T extends { id: string }>({ x, render, onOpen }: { x: T; render:
   );
 }
 
-const QA_ICONS: Record<string, IconName> = { "s-news": "news", "s-videos": "video", "s-maps": "map" };
-
 export function NewTab() {
   const now = useClock();
   const name = useSettings((s) => s.userName);
@@ -81,10 +80,7 @@ export function NewTab() {
   const notices = useApp((s) => s.notices);
   const usage = useApp((s) => s.usage);
   const tabsN = useApp((s) => s.tabs.length);
-  const shortcuts = useApp((s) => s.shortcuts);
   const mem = useMemoryStat();
-  const [adding, setAdding] = useState(false);
-  const [ctx, setCtx] = useState<{ id: string; x: number; y: number } | null>(null);
   const [q, setQ] = useState("");
 
   const recent = useMemo(() => history.slice(0, 3).map((h) => ({ ...h, id: h.url })), [history]);
@@ -104,13 +100,6 @@ export function NewTab() {
   const open = (url: string) => useApp.getState().openUrl(url);
   const host = (u: string) => hostOf(u);
 
-  useEffect(() => {
-    if (!ctx) return;
-    const close = () => setCtx(null);
-    window.addEventListener("pointerdown", close);
-    return () => window.removeEventListener("pointerdown", close);
-  }, [ctx]);
-
   const go = (e: React.FormEvent) => {
     e.preventDefault();
     if (q.trim()) useApp.getState().navigate(useApp.getState().activeId, q);
@@ -118,9 +107,23 @@ export function NewTab() {
 
   return (
     <main className="nt">
+      <div className="nt-in">
       <section className="l">
         <div className="time" aria-label="Current time">{time}</div>
-        <div className="hi-t">{greeting(name, now.getHours())}</div>
+        <div className="hi-t">
+            {(() => {
+              // "Good morning, Alex" reads as two tones: the greeting, then the name set back
+              const [hello, who] = greeting(name, now.getHours()).split(/,\s*(.*)/);
+              return who ? (
+                <>
+                  {hello},<br />
+                  <span>{who}</span>
+                </>
+              ) : (
+                hello
+              );
+            })()}
+          </div>
         <div className="sub">What’s next? Pick up where you left off or start something new.</div>
 
         <div className="k sec">Recent activity</div>
@@ -186,7 +189,7 @@ export function NewTab() {
                 <i key={week.days[i].key} className={i === 5 ? "today" : ""} style={{ height: `${Math.max(6, (h / week.max) * 100)}%` }} title={`${week.days[i].label} · ${duration(h * 3600)}`} />
               ))}
             </div>
-            <span className="mono" style={{ fontSize: 11, color: "var(--tx3)" }}>{week.total < 10 ? week.total.toFixed(1) : Math.round(week.total)}h total</span>
+            <span style={{ fontSize: 12, color: "var(--tx3)" }}>{week.total < 10 ? week.total.toFixed(1) : Math.round(week.total)}h total</span>
           </div>
 
           <button className="w" style={{ gridColumn: "span 7" }} onClick={() => open(tiles.calendar)} title={tiles.calendar}>
@@ -209,66 +212,10 @@ export function NewTab() {
           <Icon name="search" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search or enter address" aria-label={`Search ${engine} or enter address`} spellCheck={false} />
         </form>
-
-        <div className="qa">
-          {shortcuts.map((s) => (
-            <button
-              key={s.id}
-              className="ib"
-              title={`${s.title} — ${host(s.url)}`}
-              aria-label={s.title}
-              onClick={() => open(s.url)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setCtx({ id: s.id, x: e.clientX, y: e.clientY });
-              }}
-            >
-              {QA_ICONS[s.id] ? <Icon name={QA_ICONS[s.id]} /> : <span className="glyph">{(s.title[0] ?? "•").toUpperCase()}</span>}
-            </button>
-          ))}
-          <button className="ib" title="AI workstation (Ctrl+Shift+A)" aria-label="AI workstation" onClick={() => useApp.getState().openWorkstation()}>
-            <Icon name="split" />
-          </button>
-          <button className="ib" title="Add shortcut" aria-label="Add shortcut" onClick={() => setAdding(true)}>
-            <Icon name="plus" />
-          </button>
-        </div>
+        <BookmarkRow />
       </section>
+      </div>
 
-      {ctx && (
-        <div className="menu-pop" style={{ position: "fixed", left: ctx.x, top: ctx.y }} onPointerDown={(e) => e.stopPropagation()}>
-          <button className="danger" onClick={() => { useApp.getState().removeShortcut(ctx.id); setCtx(null); }}>
-            <Icon name="trash" /> Remove shortcut
-          </button>
-        </div>
-      )}
-      {adding && <AddShortcut onClose={() => setAdding(false)} />}
     </main>
-  );
-}
-
-function AddShortcut({ onClose }: { onClose: () => void }) {
-  const [title, setTitle] = useState("");
-  const [url, setUrl] = useState("");
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => ref.current?.focus(), []);
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!url.trim()) return;
-    useApp.getState().addShortcut(title, url);
-    onClose();
-  };
-  return (
-    <div className="modal-back" onMouseDown={onClose} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-      <form className="modal" onMouseDown={(e) => e.stopPropagation()} onSubmit={submit} role="dialog" aria-label="Add shortcut">
-        <h3>Add shortcut</h3>
-        <label><span className="k">Address</span><input ref={ref} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="example.com" spellCheck={false} /></label>
-        <label><span className="k">Name (optional)</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Example" /></label>
-        <div className="btns">
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn pri" disabled={!url.trim()}>Add</button>
-        </div>
-      </form>
-    </div>
   );
 }

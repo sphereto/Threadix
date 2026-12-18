@@ -44,7 +44,7 @@ with sync_playwright() as p:
     # 1. First run: locked, nothing but the lock screen, and nothing asked of the backend yet
     pg.goto(BASE + "?lock"); pg.wait_for_timeout(700)
     check("first run shows the setup screen", pg.locator(".lk-h").inner_text() == "Lock Threadix")
-    check("no tabs are on screen", pg.locator(".tab").count() == 0)
+    check("no tabs are on screen", pg.locator(".tab:not([aria-hidden])").count() == 0)
     check("no settings, state or view command was sent before unlocking", not unsafe(calls()), calls())
 
     # 2. Setup: a mismatch starts again, a match opens the app
@@ -53,17 +53,17 @@ with sync_playwright() as p:
     pin(pg, "654321")
     check("a mismatch is reported", "didn" in pg.locator(".lk-err").inner_text(), pg.locator(".lk-status").inner_text())
     pin(pg, "123456"); pin(pg, "123456"); pg.wait_for_timeout(500)
-    check("setup opens the app", pg.locator(".lk-root").count() == 0 and pg.locator(".tab").count() >= 1)
+    check("setup opens the app", pg.locator(".lk-root").count() == 0 and pg.locator(".tab:not([aria-hidden])").count() >= 1)
 
     # 3. Lock from Settings: covered, inert, shortcuts dead, no commands that matter
     open_lock_settings(pg)
     pg.locator("#sec-security").get_by_role("button", name="Lock", exact=True).click(); pg.wait_for_timeout(400)
     check("lock screen is showing", pg.locator(".lk-root").count() == 1 and pg.locator(".lk-h").inner_text() == "Locked")
     check("the app underneath is inert", pg.evaluate("document.getElementById('root').inert") is True)
-    tabs = pg.locator(".tab").count()
+    tabs = pg.locator(".tab:not([aria-hidden])").count()
     pg.evaluate("window.__txCalls.length = 0")
     pg.keyboard.press("Control+t"); pg.keyboard.press("Control+Shift+t"); pg.keyboard.press("Control+,"); pg.wait_for_timeout(300)
-    check("shortcuts do nothing while locked", pg.locator(".tab").count() == tabs and not unsafe(calls()), calls())
+    check("shortcuts do nothing while locked", pg.locator(".tab:not([aria-hidden])").count() == tabs and not unsafe(calls()), calls())
 
     # 4. Wrong PINs: the count, then the delay, which survives a restart
     pin(pg, "000000")
@@ -73,13 +73,13 @@ with sync_playwright() as p:
     check("delay is shown with a countdown", "Try again in" in pg.locator(".lk-err").inner_text() and ":" in pg.locator(".lk-clock").inner_text(), pg.locator(".lk-status").inner_text())
     check("the PIN pad is disabled during the delay", pg.locator(".lk-key").first.is_disabled())
     pg.reload(); pg.wait_for_timeout(700)
-    check("after a restart it is still locked with the delay", pg.locator(".lk-clock").count() == 1 and pg.locator(".tab").count() == 0)
+    check("after a restart it is still locked with the delay", pg.locator(".lk-clock").count() == 1 and pg.locator(".tab:not([aria-hidden])").count() == 0)
     pin(pg, "123456")
     check("the right PIN is refused during the delay", pg.locator(".lk-root").count() == 1)
     pg.clock.fast_forward(31_000); pg.wait_for_timeout(600)
     check("delay counts down to zero and re-enables the pad", pg.locator(".lk-clock").count() == 0 and not pg.locator(".lk-key").first.is_disabled())
     pin(pg, "123456"); pg.wait_for_timeout(600)
-    check("the right PIN unlocks", pg.locator(".lk-root").count() == 0 and pg.locator(".tab").count() >= 1)
+    check("the right PIN unlocks", pg.locator(".lk-root").count() == 0 and pg.locator(".tab:not([aria-hidden])").count() >= 1)
     check("settings and state were read only after unlocking", "settings_get" in calls())
 
     # 5. Change secret to a passphrase: wrong current, then right
@@ -110,7 +110,7 @@ with sync_playwright() as p:
     pg.get_by_label("Passphrase").fill("123456"); pg.keyboard.press("Enter"); pg.wait_for_timeout(400)
     check("the old PIN is refused", pg.locator(".lk-root").count() == 1 and "Wrong" in pg.locator(".lk-err").inner_text())
     pg.get_by_label("Passphrase").fill("a long passphrase here"); pg.keyboard.press("Enter"); pg.wait_for_timeout(600)
-    check("the new passphrase unlocks", pg.locator(".lk-root").count() == 0 and pg.locator(".tab").count() >= 1)
+    check("the new passphrase unlocks", pg.locator(".lk-root").count() == 0 and pg.locator(".tab:not([aria-hidden])").count() >= 1)
     check("the secret never reached the page text", "passphrase here" not in pg.inner_text("body"))
 
     # 7. The locked backend itself: a stray "locked" error flips the interface to the lock screen

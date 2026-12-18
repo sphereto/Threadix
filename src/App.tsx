@@ -1,11 +1,11 @@
 import { FindBar } from "./components/FindBar";
 import { useEffect } from "react";
+import { MotionRoot } from "./lib/motion";
 import { IS_TAURI, call } from "./lib/tauri";
 import { LockGate } from "./features/lock";
 import { StorageBanner } from "./features/status/StorageBanner";
 import { PermissionPrompt } from "./overlay/PermissionPrompt";
 import { Content } from "./components/Content";
-import { BookmarksBar } from "./components/BookmarksBar";
 import { Toolbar } from "./components/Toolbar";
 import { TitleBar } from "./components/TitleBar";
 import { OverlayContent } from "./overlay/OverlayContent";
@@ -16,9 +16,11 @@ import { useApp } from "./state/store";
 /** T02: the lock wraps the whole app. */
 export default function App() {
   return (
-    <LockGate>
-      <Browser />
-    </LockGate>
+    <MotionRoot>
+      <LockGate>
+        <Browser />
+      </LockGate>
+    </MotionRoot>
   );
 }
 
@@ -64,7 +66,6 @@ function Browser() {
     <div className="app" onPointerDown={() => mock && closeOverlay()}>
       <TitleBar />
       <Toolbar />
-      <BookmarksBar />
       <FindBar />
       <StorageBanner />
       <PermissionPrompt />

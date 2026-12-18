@@ -11,7 +11,7 @@
 .chip { position: relative; }
 .chip .fv { opacity: .7; transition: opacity .12s; }
 .chip.on .fv { opacity: 1; }
-.chip.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 2px; height: 2px; border-radius: 2px; background: var(--ac); }
+.chip.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 2px; height: 2px; border-radius: 2px; background: var(--ac-hi); }
 .chip.dragging { z-index: 6; box-shadow: var(--shadow-pop); background: var(--s3); cursor: grabbing; }
 .chip-add { width: 32px; height: 32px; }
 .chip-add-wide { color: var(--tx3); }
@@ -36,13 +36,13 @@
 .pn .pb .native-slot { inset: 0 6px 6px; border-radius: 6px; background: var(--s2); }
 .dv { flex: none; display: flex; align-items: center; justify-content: center; cursor: col-resize; touch-action: none; }
 .dv i { width: 3px; height: 44px; border-radius: 2px; background: var(--s4); transition: height .15s, background .15s; }
-.dv:hover i, .dv.drag i, .dv:focus-visible i { height: 72px; background: var(--ac); }
+.dv:hover i, .dv.drag i, .dv:focus-visible i { height: 72px; background: var(--ac-hi); }
 .dv:focus-visible { outline: none; }
 
 /* ── Broadcast prompt ──────────────────────────────────── */
 .bc-wrap { align-self: center; width: 100%; max-width: 680px; flex: none; }
 .bc { width: 100%; min-height: 44px; border-radius: 22px; background: var(--s1); border: 1px solid var(--line); display: flex; align-items: flex-end; gap: 10px; padding: 7px 8px 7px 18px; color: var(--tx3); font-size: 14px; transition: border-color .15s, box-shadow .15s; }
-.bc:focus-within { border-color: color-mix(in srgb, var(--ac) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac) 16%, transparent); }
+.bc:focus-within { border-color: color-mix(in srgb, var(--ac-hi) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac-hi) 16%, transparent); }
 .bc > .i { margin-bottom: 8px; }
 .bc textarea { flex: 1; min-width: 0; resize: none; background: transparent; border: 0; outline: none; color: var(--tx); font-size: 14px; line-height: 20px; padding: 4px 0; max-height: 120px; }
 .bc textarea::placeholder { color: var(--tx3); opacity: 1; }
@@ -61,7 +61,7 @@
 .ed { padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 10px; }
 .ed-h { font-weight: 500; font-size: 14px; }
 .ed-note { margin: -4px 0 0; font-size: 12px; color: var(--tx2); }
-.ed-l { display: flex; flex-direction: column; gap: 6px; font: 500 10px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tx3); }
+.ed-l { display: flex; flex-direction: column; gap: 6px; font: 500 12px/1.2 var(--font-ui); color: var(--tx3); }
 .ed .field.wide { width: 100%; text-transform: none; letter-spacing: 0; font-family: var(--font-ui); color: var(--tx); }
 .ed .sw { flex-wrap: wrap; gap: 8px; text-transform: none; }
 .ed .sw button.none { background: var(--s3); position: relative; }
@@ -76,10 +76,10 @@
 .pop .mn { padding: 6px; }
 
 /* ── Toast ─────────────────────────────────────────────── */
-.toast { position: absolute; right: 12px; top: calc(100% + 6px); z-index: 45; max-width: min(420px, calc(100vw - 24px)); padding: 10px 14px; border-radius: 12px; background: var(--s3); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); font-size: 12px; animation: pop-in .14s var(--ease); cursor: default; }
+.toast { position: absolute; left: 50%; top: 50%; z-index: 45; max-width: min(420px, calc(100vw - 24px)); padding: 10px 14px; border-radius: 12px; background: var(--s3); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); font-size: 12px; cursor: default; }
 
 /* the profile menu's `v`, before the chips */
 .profile-btn { flex: none; width: 32px; height: 32px; }
-.mn-h { padding: 8px 12px 4px; font: 500 10px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tx3); }
+.mn-h { padding: 10px 12px 4px; font: 500 12px/1.2 var(--font-ui); color: var(--tx3); }
 .mn hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .mi:disabled { opacity: .4; cursor: default; }

@@ -71,7 +71,7 @@ export function SettingsPage({ section }: { section?: string }) {
   };
 
   const tileField = (key: keyof Settings["tiles"], label: string) => (
-    <Row title={label} hint="Address opened by the New Tab tile">
+    <Row title={label} hint="">
       <input className="field wide" value={s.tiles[key]} spellCheck={false} aria-label={`${label} address`} onChange={(e) => set("tiles", { ...s.tiles, [key]: e.target.value })} />
     </Row>
   );

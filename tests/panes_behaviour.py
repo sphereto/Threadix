@@ -25,7 +25,7 @@ with sync_playwright() as p:
     pg.add_init_script("window.__txCalls=[]")
     pg.goto(BASE); pg.wait_for_timeout(900)
     calls = lambda c: [x for x in pg.evaluate("window.__txCalls") if x["cmd"] == c]
-    titles = lambda: pg.locator(".tab > span").all_inner_texts()
+    titles = lambda: pg.locator(".tab:not([aria-hidden]) > span").all_inner_texts()
     # Workspace commands are answered by ws-local.ts, which saves the workspace with kv_set: that is what we can observe.
     import json
     saves = lambda: [json.loads(c["args"]["value"]) for c in calls("kv_set") if c["args"]["key"] == "workspace"]
@@ -83,7 +83,7 @@ with sync_playwright() as p:
     check("Ctrl+Enter sends to every open session", len(calls("view_eval")) == 3)
 
     # 5. clicking a tab shows it and closes the sessions
-    pg.locator(".tab").nth(1).click(); pg.wait_for_timeout(500)
+    pg.locator(".tab:not([aria-hidden])").nth(1).click(); pg.wait_for_timeout(500)
     check("clicking a tab shows only that tab", tabview() and pg.locator('.chip[aria-pressed="true"]').count() == 0 and on_tab() == titles()[1], (panes(), on_tab()))
     check("session pages are hidden, not closed", not any(c["args"]["label"].startswith("pane-iso-") for c in calls("view_close")))
 
@@ -97,12 +97,12 @@ with sync_playwright() as p:
     pg.keyboard.press("Control+Shift+Tab"); pg.wait_for_timeout(300)
     check("Ctrl+Shift+Tab moves back", on_tab() == titles()[1], on_tab())
     chips().nth(0).click(); pg.wait_for_timeout(300)
-    n = pg.locator(".tab").count(); pg.keyboard.press("Control+w"); pg.wait_for_timeout(300)
-    check("Ctrl+W never closes a hidden tab", pg.locator(".tab").count() == n)
+    n = pg.locator(".tab:not([aria-hidden])").count(); pg.keyboard.press("Control+w"); pg.wait_for_timeout(300)
+    check("Ctrl+W never closes a hidden tab", pg.locator(".tab:not([aria-hidden])").count() == n)
 
     # 7. searching from the sessions opens a tab
     pg.click(OMNI); pg.keyboard.type("example.net/page"); pg.keyboard.press("Enter"); pg.wait_for_timeout(500)
-    check("a search from the sessions opens a new tab and shows it", pg.locator(".tab").count() == n + 1 and tabview() and on_tab() == "example.net", (titles(), panes()))
+    check("a search from the sessions opens a new tab and shows it", pg.locator(".tab:not([aria-hidden])").count() == n + 1 and tabview() and on_tab() == "example.net", (titles(), panes()))
     chips().nth(0).click(); pg.wait_for_timeout(300)
     pg.keyboard.press("Control+,"); pg.wait_for_timeout(500)
     check("Settings opens on its own", tabview() and "Settings" in pg.locator(".tabcell").inner_text())

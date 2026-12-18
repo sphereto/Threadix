@@ -3,12 +3,12 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Threadix \u2014 a fast, private browser with a multi-pane AI workstation, built on Tauri 2.",
+  "description": "Threadix — a fast, private browser with a multi-pane AI workstation, built on Tauri 2.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:ui": "node --experimental-strip-types --test src/features/panes/*.test.ts src/lib/zoom.test.ts src/lib/bookmarks.test.ts src/state/*.test.ts src/features/lock/rules.test.mjs src-tauri/scripts/init.test.mjs",
+    "test:ui": "node --experimental-strip-types --test src/features/panes/*.test.ts src/lib/zoom.test.ts src/lib/timing.test.ts src/lib/bookmarks.test.ts src/state/*.test.ts src/features/lock/rules.test.mjs src-tauri/scripts/init.test.mjs",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "app": "tauri dev",
@@ -18,8 +18,8 @@
   "dependencies": {
     "@fontsource/geist-mono": "^5.2.0",
     "@fontsource/geist-sans": "^5.2.0",
-    "@fontsource/instrument-serif": "^5.2.0",
     "@tauri-apps/api": "^2.9.0",
+    "motion": "^15.0.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^5.0.0"

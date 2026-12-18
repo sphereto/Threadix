@@ -32,7 +32,7 @@ export interface Settings {
   downloadDir: string | null;
 }
 
-export const ACCENTS = ["#a9b4ff", "#d4a27f", "#7fd1b0", "#e6a1c0", "#e0cf8a"] as const;
+export const ACCENTS = ["#7f1d2d", "#a9b4ff", "#d4a27f", "#7fd1b0", "#e6a1c0", "#e0cf8a"] as const;
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "oled",

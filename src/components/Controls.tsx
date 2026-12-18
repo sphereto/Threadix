@@ -40,7 +40,7 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
 }
 
 const ACCENT_NAMES: Record<string, string> = {
-  "#a9b4ff": "Periwinkle", "#d4a27f": "Clay", "#7fd1b0": "Mint", "#e6a1c0": "Rose", "#e0cf8a": "Sand",
+  "#7f1d2d": "Maroon", "#a9b4ff": "Periwinkle", "#d4a27f": "Clay", "#7fd1b0": "Mint", "#e6a1c0": "Rose", "#e0cf8a": "Sand",
 };
 
 export function Swatches({ value, onChange }: { value: string; onChange: (c: string) => void }) {

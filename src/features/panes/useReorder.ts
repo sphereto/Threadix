@@ -62,7 +62,15 @@ export function useReorder<E extends HTMLElement>(o: {
     if (d.active) {
       justDragged.current = true;
       setTimeout(() => (justDragged.current = false), 0);
-      if (elRef.current) elRef.current.style.transform = "";
+      const el = elRef.current;
+      if (el) {
+        // glide the last few pixels into the slot instead of snapping
+        const from = el.style.transform;
+        el.style.transform = "";
+        if (from && !matchMedia("(prefers-reduced-motion: reduce)").matches && document.documentElement.dataset.motion !== "off") {
+          el.animate([{ transform: from }, { transform: "translateX(0)" }], { duration: 180, easing: "cubic-bezier(.16, 1, .3, 1)" });
+        }
+      }
       setDragging(false);
     }
     o.onEnd(d.from, d.active);

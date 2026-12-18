@@ -1,3 +1,4 @@
+import { record } from "../lib/timing";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { call } from "../lib/tauri";
 import { ENGINES, displayUrl, hostOf, internalUrlFor, resolveInput } from "../lib/url";
@@ -90,6 +91,26 @@ function fullValue(tab: ReturnType<typeof useApp.getState>["tabs"][number]): str
   return internalUrlFor(tab.kind);
 }
 
+/** Typed text stands out inside a suggestion, so you can see why it matched. */
+function Hl({ text, q }: { text: string; q: string }) {
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return <>{text}</>;
+  const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "ig");
+  return (
+    <>
+      {text.split(re).map((part, i) =>
+        i % 2 ? (
+          <span key={i} className="m">
+            {part}
+          </span>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
 export function Omnibox() {
   const tab = useApp((s) => s.tabs.find((t) => t.id === s.activeId) ?? s.tabs[0]);
   // while sessions are shown the tab is hidden: the bar is empty and ready for a new search
@@ -106,7 +127,13 @@ export function Omnibox() {
 
   const open = omni.focused && omni.dirty && omni.value.trim().length > 0;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const items = useMemo(() => (open ? buildSuggestions(omni.value) : []), [open, omni.value, history, bookmarks, tabs, engine]);
+  const items = useMemo(() => {
+    if (!open) return [];
+    const start = performance.now();
+    const list = buildSuggestions(omni.value);
+    queueMicrotask(() => record("Address suggestions", performance.now() - start)); // not during drawing
+    return list;
+  }, [open, omni.value, history, bookmarks, tabs, engine]);
   const showPanel = open && items.length > 0;
 
   useEffect(() => {
@@ -206,10 +233,10 @@ export function Omnibox() {
                 inputRef.current?.blur();
               }}
             >
-              <span className="gi">{it.icon ? <Icon name={it.icon} /> : <Favicon />}</span>
+              <span className="gi">{it.icon ? <Icon name={it.icon} /> : <Favicon letter={it.title} />}</span>
               <span className="t">
-                <b>{it.title}</b>
-                {it.sub && <small>{it.sub}</small>}
+                <b>{it.kind === "tab" || it.kind === "history" || it.kind === "bookmark" ? <Hl text={it.title} q={omni.value} /> : it.title}</b>
+                {it.sub && <small>{it.kind === "tab" || it.kind === "history" || it.kind === "bookmark" ? <Hl text={it.sub} q={omni.value} /> : it.sub}</small>}
               </span>
               <span className="tag">{it.tag}</span>
             </div>

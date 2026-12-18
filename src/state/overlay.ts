@@ -1,3 +1,4 @@
+import { timed } from "../lib/timing";
 import { create } from "zustand";
 import { IS_TAURI, call, emitApp, on } from "../lib/tauri";
 import { useApp } from "./app-ref";
@@ -33,7 +34,7 @@ export async function openOverlay(view: OverlayView, anchor: HTMLElement, payloa
     useOverlay.setState({ open: open ? null : view });
     return !open;
   }
-  const shown = await call<boolean>("overlay_open", { args: { view, x, y, w, h, payload } });
+  const shown = await timed("Menu opened", () => call<boolean>("overlay_open", { args: { view, x, y, w, h, payload } }));
   useOverlay.setState({ open: shown ? view : null });
   return shown;
 }

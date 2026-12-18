@@ -1,11 +1,10 @@
 // Latin subsets only: keeps the installer small. Other scripts fall back to system fonts.
+import { record } from "./lib/timing";
 import "@fontsource/geist-sans/latin-400.css";
 import "@fontsource/geist-sans/latin-500.css";
 import "@fontsource/geist-sans/latin-600.css";
 import "@fontsource/geist-mono/latin-400.css";
 import "@fontsource/geist-mono/latin-500.css";
-import "@fontsource/instrument-serif/latin-400.css";
-import "@fontsource/instrument-serif/latin-ext-400.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/chrome.css";
@@ -94,6 +93,7 @@ async function boot() {
   await firstRun(saved, ws, useSettings.getState().startup);
 
   // popout actions that need the browser (tabs, navigation) come back as events
+  record("App ready", performance.now()); // since the page began to load
   await initOverlayEvents((action, data) => {
     const s = useApp.getState();
     switch (action) {

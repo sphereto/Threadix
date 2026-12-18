@@ -14,9 +14,9 @@ body {
 input, textarea { user-select: text; -webkit-user-select: text; font: inherit; color: inherit; }
 button { font: inherit; color: inherit; cursor: pointer; }
 a { color: inherit; }
-::selection { background: color-mix(in srgb, var(--ac) 35%, transparent); }
+::selection { background: color-mix(in srgb, var(--ac-hi) 35%, transparent); }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; border-radius: 8px; }
+:focus-visible { outline: 2px solid var(--ac-hi); outline-offset: 2px; border-radius: 8px; }
 
 /* quiet, themed scrollbars */
 * { scrollbar-width: thin; scrollbar-color: var(--s4) transparent; }
@@ -27,12 +27,7 @@ a { color: inherit; }
 
 .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .mono { font-family: var(--font-mono); }
-.k {
-  font: 500 10px/1 var(--font-mono);
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  color: var(--tx3);
-}
+.k { font: 500 11px/1.2 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tx3); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .ib {
@@ -52,3 +47,7 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }
+
+/* press feedback: the control answers the same frame it is pressed */
+.ib { transition: background var(--dur-1), color var(--dur-1), opacity var(--dur-1), transform var(--dur-1) var(--ease-out); }
+.ib:active:not(:disabled) { transform: scale(.9); }

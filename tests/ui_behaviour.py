@@ -50,17 +50,17 @@ with sync_playwright() as p:
     urls=[c["args"]["args"]["url"] for c in calls("view_create")]
     check("text query → DuckDuckGo search url", any("duckduckgo.com/?q=best%20pasta%20recipe" in u for u in urls), urls)
     # 4. keyboard: ctrl+w closes, ctrl+shift+t reopens
-    n0=pg.locator(".tab").count()
+    n0=pg.locator(".tab:not([aria-hidden])").count()
     pg.keyboard.press("Control+w"); pg.wait_for_timeout(250)
-    n1=pg.locator(".tab").count()
+    n1=pg.locator(".tab:not([aria-hidden])").count()
     pg.keyboard.press("Control+Shift+t"); pg.wait_for_timeout(250)
-    n2=pg.locator(".tab").count()
+    n2=pg.locator(".tab:not([aria-hidden])").count()
     check("ctrl+w closes tab, ctrl+shift+t reopens", n1==n0-1 and n2==n0, (n0,n1,n2))
     check("closing a tab destroyed its native view", len(calls("view_close"))>=1)
     # 5. tab reorder by dragging
-    titles=lambda: pg.locator(".tab > span").all_inner_texts()
+    titles=lambda: pg.locator(".tab:not([aria-hidden]) > span").all_inner_texts()
     before=titles()
-    box=pg.locator(".tab").nth(0).bounding_box(); box2=pg.locator(".tab").nth(2).bounding_box()
+    box=pg.locator(".tab:not([aria-hidden])").nth(0).bounding_box(); box2=pg.locator(".tab:not([aria-hidden])").nth(2).bounding_box()
     pg.mouse.move(box["x"]+60, box["y"]+16); pg.mouse.down(); pg.mouse.move(box["x"]+120, box["y"]+16, steps=4); pg.mouse.move(box2["x"]+90, box2["y"]+16, steps=8); pg.mouse.up(); pg.wait_for_timeout(250)
     after=titles()
     check("drag reorders tabs", before!=after and sorted(before)==sorted(after), (before, after))
