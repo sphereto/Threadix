@@ -21,3 +21,4 @@ kbd { font: 500 11px var(--font-mono); color: var(--tx2); border: 1px solid var(
 .speed th, .speed td { padding: 3px 12px; text-align: right; }
 .speed th:first-child, .speed td:first-child { text-align: left; }
 .speed th { color: var(--tx3); font-weight: 400; }
+.bk-ctl { display: flex; align-items: center; gap: 10px; }

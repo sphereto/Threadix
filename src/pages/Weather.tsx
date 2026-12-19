@@ -26,8 +26,8 @@ export const defaultUnit = (): "c" | "f" => (/^en-US/i.test(navigator.language) 
 export function WeatherConsent() {
   return (
     <div className="hint">
-      The forecast and place search send the city to Open-Meteo.{" "}
-      <button type="button" className="btn" onClick={() => patchSettings({ weatherOk: true })}>Allow</button>
+      Show a forecast for your city. The city you enter is sent to Open-Meteo.{" "}
+      <button type="button" className="btn pri" onClick={() => patchSettings({ weatherOk: true })}>Allow</button>
     </div>
   );
 }

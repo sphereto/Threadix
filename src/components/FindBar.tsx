@@ -30,9 +30,10 @@ export function FindBar() {
     useFind.setState({ label: null, count: null });
   };
   return (
-    <div className="bmbar" role="search">
+    <div className="findbar" role="search">
       <input
         ref={input}
+        className="field"
         autoFocus
         aria-label="Find in page"
         placeholder="Find in page"
@@ -44,9 +45,9 @@ export function FindBar() {
         }}
       />
       {count !== null && <span role="status">{count} found</span>}
-      <button onClick={() => find(-1)}>Previous</button>
-      <button onClick={() => find(1)}>Next</button>
-      <button aria-label="Close find" onClick={close}>×</button>
+      <button className="btn" onClick={() => find(-1)}>Previous</button>
+      <button className="btn" onClick={() => find(1)}>Next</button>
+      <button className="btn" aria-label="Close find" onClick={close}>×</button>
     </div>
   );
 }
