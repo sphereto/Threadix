@@ -65,6 +65,16 @@ with sync_playwright() as p:
     after=titles()
     check("drag reorders tabs", before!=after and sorted(before)==sorted(after), (before, after))
     # 6. panes and broadcast: covered by panes_behaviour.py
+    # 6b. keyboard focus follows the tab: the engine leaves it on the page you just left
+    pg.keyboard.press("Control+1"); pg.wait_for_timeout(400)
+    pg.evaluate("document.hasFocus = () => false")  # as when the engine left the focus on the hidden page
+    n0=len(calls("ui_focus")); pg.keyboard.press("Control+,"); pg.wait_for_timeout(500)
+    check("switching to an interface tab hands the keyboard to the app", len(calls("ui_focus"))>n0)
+    pg.keyboard.press("Control+Tab"); pg.wait_for_timeout(500)
+    n1=len(calls("view_focus")); pg.keyboard.press("Control+Tab"); pg.wait_for_timeout(500)
+    check("switching to a web tab gives the keyboard to its page", len(calls("view_focus"))>=n1 and len(calls("view_focus"))>0)
+    pg.keyboard.press("Control+,"); pg.wait_for_timeout(300)
+    pg.evaluate("delete document.hasFocus")
     # 7. theme + density
     pg.keyboard.press("Control+,"); pg.wait_for_timeout(300)
     pg.get_by_role("radio", name="Light").first.click(); pg.get_by_role("radio", name="Compact").first.click(); pg.wait_for_timeout(300)

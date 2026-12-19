@@ -1,3 +1,4 @@
+import { shortcutFor } from "../lib/keys";
 import { answerDialog } from "./pagedialog";
 import { pickPageMenu, type MenuRow } from "./pagemenu";
 import { openFind } from "./find";
@@ -50,41 +51,7 @@ export function runCommand(name: string, arg?: unknown) {
 
 /** Map a keydown to a command name (when the browser UI itself has focus). */
 export function matchShortcut(e: KeyboardEvent): string | null {
-  const mod = IS_MAC ? e.metaKey : e.ctrlKey;
-  const k = e.key.toLowerCase();
-  if (mod && !e.altKey) {
-    if (!e.shiftKey) {
-      if (k === "t") return "tab.new";
-      if (k === "w") return "tab.close";
-      if (k === "l") return "omnibox.focus";
-      if (k === "r") return "nav.reload";
-      if (k === "d") return "bookmark.toggle";
-      if (k === ",") return "page.settings";
-      if (k === "j") return "page.downloads";
-      if (k === "h") return "page.history";
-      if (k === "f") return "page.find";
-      if (k === "=" || k === "+") return "zoom.in";
-      if (k === "-") return "zoom.out";
-      if (k === "0") return "zoom.reset";
-      if (k === "tab" || k === "pagedown") return "tab.next";
-      if (k === "pageup") return "tab.prev";
-      if (/^[1-9]$/.test(k)) return `tab.select.${k}`;
-    } else {
-      if (k === "t") return "tab.reopen";
-      if (k === "tab") return "tab.prev";
-      if (k === "a") return "ws.open";
-      if (k === "b") return "bookmarks.toggle";
-      if (k === "n") return "tab.private";
-    }
-  } else if (e.altKey && !mod && !e.shiftKey) {
-    if (e.key === "ArrowLeft") return "nav.back";
-    if (e.key === "ArrowRight") return "nav.forward";
-  } else if (!mod && !e.altKey && !e.shiftKey) {
-    if (e.key === "F5") return "nav.reload";
-    if (e.key === "F6") return "omnibox.focus";
-    if (e.key === "F12") return "devtools";
-  }
-  return null;
+  return shortcutFor(e, IS_MAC);
 }
 
 const M = IS_MAC ? "⌘" : "Ctrl";

@@ -1,4 +1,5 @@
 // Latin subsets only: keeps the installer small. Other scripts fall back to system fonts.
+import { initFocus } from "./state/focus";
 import { record } from "./lib/timing";
 import "@fontsource/geist-sans/latin-400.css";
 import "@fontsource/geist-sans/latin-500.css";
@@ -94,6 +95,7 @@ async function boot() {
 
   // popout actions that need the browser (tabs, navigation) come back as events
   record("App ready", performance.now()); // since the page began to load
+  await initFocus();
   await initOverlayEvents((action, data) => {
     const s = useApp.getState();
     switch (action) {

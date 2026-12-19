@@ -178,10 +178,26 @@
   });
 
   /* ── 4. Keyboard shortcuts while the page has focus ─────────────────── */
+  // The key a shortcut means, on any layout: digits and punctuation from the physical key,
+  // letters from what is typed (or the physical key on non-Latin layouts). Same rules as src/lib/keys.ts.
+  function keyName(e) {
+    var code = e.code || '';
+    var m = /^(?:Digit|Numpad)([0-9])$/.exec(code);
+    if (m) return m[1];
+    if (code === 'Comma') return ',';
+    if (code === 'Equal' || code === 'NumpadAdd') return '=';
+    if (code === 'Minus' || code === 'NumpadSubtract') return '-';
+    var typed = (e.key || '').toLowerCase();
+    if (/^[a-z]$/.test(typed)) return typed;
+    m = /^Key([A-Z])$/.exec(code);
+    if (m) return m[1].toLowerCase();
+    return typed;
+  }
   window.addEventListener('keydown', function (e) {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted || e.isComposing || e.defaultPrevented) return;
+    if (e.getModifierState && e.getModifierState('AltGraph')) return;
     var mod = isMac ? e.metaKey : e.ctrlKey;
-    var k = (e.key || '').toLowerCase();
+    var k = keyName(e);
     var name = null;
     if (mod && !e.altKey) {
       if (!e.shiftKey) {
@@ -206,6 +222,7 @@
         else if (k === 'a') name = 'ws.open';
         else if (k === 'b') name = 'bookmarks.toggle';
         else if (k === 'n') name = 'tab.private';
+        else if (k === '=' || k === '+') name = 'zoom.in';
       }
     } else if (e.altKey && !mod && !e.shiftKey) {
       if (e.key === 'ArrowLeft') name = 'nav.back';
@@ -214,7 +231,12 @@
       if (e.key === 'F5') name = 'nav.reload';
       else if (e.key === 'F6') name = 'omnibox.focus';
     }
-    if (name) { e.preventDefault(); e.stopPropagation(); ipc('content_shortcut', { name: name }); }
+    if (name) {
+      e.preventDefault(); e.stopPropagation();
+      // a held key runs once, except the ones meant to repeat
+      if (e.repeat && !/^(zoom\.|tab\.next$|tab\.prev$)/.test(name)) return;
+      ipc('content_shortcut', { name: name });
+    }
   }, true);
 
   /* ── 4b. Links that should open a new tab (target=_blank, Ctrl/Shift/middle-click) ─────────────

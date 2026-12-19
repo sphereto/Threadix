@@ -1,3 +1,4 @@
+import { REPEATABLE } from "./lib/keys";
 import { FindBar } from "./components/FindBar";
 import { useEffect } from "react";
 import { MotionRoot } from "./lib/motion";
@@ -30,9 +31,12 @@ function Browser() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // typing with an input method, a key another part already handled, or AltGr (Ctrl+Alt on many layouts)
+      if (e.defaultPrevented || e.isComposing || e.getModifierState?.("AltGraph")) return;
       const cmd = matchShortcut(e);
       if (!cmd) return;
       e.preventDefault();
+      if (e.repeat && !REPEATABLE.test(cmd)) return; // a held Ctrl+W must not close every tab
       runCommand(cmd);
     };
     // The browser UI is not a web page: no native context menu except in text fields.
