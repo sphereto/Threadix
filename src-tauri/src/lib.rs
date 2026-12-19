@@ -6,6 +6,7 @@ mod downloads;
 mod find;
 mod idle;
 mod load_errors;
+mod monitor;
 mod navigation; // T08: which addresses a page may go to and which windows it may open
 mod overlay;
 mod page_dialogs;
@@ -40,6 +41,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     let store = store::Store::init(&handle)?;
     diag::init(&store.dir);
+    monitor::init(&store.dir);
     app.manage(security::Security::open(&store.dir)); // T02: starts locked
     app.manage(downloads::Downloads::load(&store));
     app.manage(store);
@@ -166,6 +168,11 @@ pub fn run() {
             context_menu::context_menu_choose,
             page_dialogs::page_dialog_answer,
             find::view_find,
+            monitor::monitor_log,
+            monitor::monitor_configure,
+            monitor::monitor_status,
+            monitor::monitor_open_folder,
+            monitor::monitor_clear,
             views::view_eval,
             views::ui_focus,
             overlay::overlay_open,
@@ -225,6 +232,7 @@ pub fn run() {
         // T05: quitting saves logins and clears the engine's data first (see vault.rs).
         .run(|app, event| {
             window_state::on_run_event(app, &event);
+            monitor::on_run_event(&event);
             sitedata::on_run_event(app, &event); // T10: "forget logins on exit"
             vault::on_run_event(app, &event);
         });

@@ -18,6 +18,10 @@ export interface Settings {
   diagLogKilobytes: number; // T07: size limit of the event log, 0 = no log
   sendDnt: boolean;
   recordHistory: boolean;
+  monitorOn: boolean; // background monitoring (diagnostic files)
+  monitorLevel: "error" | "warn" | "all";
+  monitorPrivate: boolean; // keep private tabs' addresses in the logs
+  monitorCapMb: number;
   bookmarksBar: boolean;
   zoom: Record<string, number>; // page zoom by host
   weatherOk: boolean; // asked once before the first weather or place search
@@ -45,6 +49,10 @@ export const DEFAULT_SETTINGS: Settings = {
   ...diagDefaults,
   sendDnt: true,
   recordHistory: true,
+  monitorOn: true,
+  monitorLevel: "all",
+  monitorPrivate: true,
+  monitorCapMb: 50,
   bookmarksBar: true,
   weatherOk: false,
   zoom: {},

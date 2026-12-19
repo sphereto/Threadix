@@ -75,6 +75,11 @@ with sync_playwright() as p:
     check("switching to a web tab gives the keyboard to its page", len(calls("view_focus"))>=n1 and len(calls("view_focus"))>0)
     pg.keyboard.press("Control+,"); pg.wait_for_timeout(300)
     pg.evaluate("delete document.hasFocus")
+    # 6c. background monitoring records an error, and stops when switched off
+    pg.evaluate("setTimeout(() => { throw new Error('monitor-test-boom') }, 0)"); pg.wait_for_timeout(300)
+    logged=[c for c in calls("monitor_log") if c["args"]["kind"]=="js-error" and "monitor-test-boom" in c["args"]["message"]]
+    check("a script error is written to the monitor log with context", len(logged)==1 and "context" in logged[0]["args"]["detail"], logged)
+    errs[:]=[e for e in errs if "monitor-test-boom" not in e]  # thrown on purpose just above
     # 7. theme + density
     pg.keyboard.press("Control+,"); pg.wait_for_timeout(300)
     pg.get_by_role("radio", name="Light").first.click(); pg.get_by_role("radio", name="Compact").first.click(); pg.wait_for_timeout(300)

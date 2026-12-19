@@ -74,12 +74,24 @@ pub fn watch(app: &AppHandle, wv: &Webview) {
                         views::hide_all(&app);
                     } else {
                         diag::event("page-reloaded");
+                        crate::monitor::log(
+                            "warn",
+                            "page-crashed-reloaded",
+                            "A page crashed and was reloaded",
+                            json!({ "label": label }),
+                        );
                     }
                     // SAFETY: called on the thread that owns the view, inside its own event.
                     unsafe { core.Reload()? };
                 }
                 Action::ReportCrash => {
                     diag::event("page-crashed");
+                    crate::monitor::log(
+                        "error",
+                        "page-crashed",
+                        "A page crashed and was not reloaded automatically",
+                        json!({ "label": label }),
+                    );
                     util::emit_ui(&app, "view://crashed", json!({ "label": label }));
                 }
                 Action::ReportStuck => {

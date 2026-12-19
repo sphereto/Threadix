@@ -1,3 +1,4 @@
+import { logEvent } from "./monitor";
 import { call, on } from "../lib/tauri";
 import { tabLabel } from "./native";
 import { useOverlay } from "./overlay";
@@ -33,6 +34,7 @@ async function run(mine: number) {
       /* the page is not there yet */
     }
   }
+  logEvent("warn", "focus-failed", "The keyboard could not be given to the page or the app after three tries", { kind: tab.kind });
 }
 
 export async function initFocus() {

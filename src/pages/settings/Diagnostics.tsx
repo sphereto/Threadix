@@ -1,3 +1,4 @@
+import { Monitoring } from "./Monitoring";
 import { Speed } from "./Speed";
 import { useEffect, useState } from "react";
 import { Row } from "../../components/Controls";
@@ -55,6 +56,7 @@ export default function Diagnostics() {
 
   return (
     <>
+      <Monitoring />
       <Speed />
       <Row title="Copy diagnostics" hint="A short report for support: versions, settings, counts and recent events. It contains no web addresses, page titles, names or saved data">
         <button className="btn" onClick={() => void copy()} disabled={busy}>{busy ? "Working…" : "Copy"}</button>

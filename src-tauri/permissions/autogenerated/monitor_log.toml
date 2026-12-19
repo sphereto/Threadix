@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-monitor-log"
+description = "Enables the monitor_log command without any pre-configured scope."
+commands.allow = ["monitor_log"]
+
+[[permission]]
+identifier = "deny-monitor-log"
+description = "Denies the monitor_log command without any pre-configured scope."
+commands.deny = ["monitor_log"]

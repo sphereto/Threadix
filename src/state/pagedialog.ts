@@ -27,9 +27,11 @@ export async function showPageDialog(d: PageDialog) {
 }
 
 // Closed without an answer means Cancel, after giving an answer time to arrive first.
-useOverlay.subscribe((s) => {
-  if (s.open === "dialog") return;
-  setTimeout(() => {
-    if (waiting !== null && useOverlay.getState().open !== "dialog") answerDialog({ id: waiting, ok: false });
-  }, 200);
-});
+export function initPageDialog() {
+  useOverlay.subscribe((s) => {
+    if (s.open === "dialog") return;
+    setTimeout(() => {
+      if (waiting !== null && useOverlay.getState().open !== "dialog") answerDialog({ id: waiting, ok: false });
+    }, 200);
+  });
+}

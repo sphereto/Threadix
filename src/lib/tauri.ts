@@ -23,8 +23,22 @@ export function mockHandlers(): Record<string, (args: any) => unknown> {
 }
 const mockImpl: Record<string, (args: any) => unknown> = {};
 
+/** Set by the monitor: told when a command fails or takes long. */
+export const callHooks: { failed?: (cmd: string, err: unknown, ms: number) => void; slow?: (cmd: string, ms: number) => void } = {};
+
 export async function call<T = void>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  if (IS_TAURI) return invoke<T>(cmd, args);
+  if (IS_TAURI) {
+    const start = performance.now();
+    try {
+      const result = await invoke<T>(cmd, args);
+      const ms = performance.now() - start;
+      if (ms >= 500) callHooks.slow?.(cmd, ms);
+      return result;
+    } catch (err) {
+      callHooks.failed?.(cmd, err, performance.now() - start);
+      throw err;
+    }
+  }
   (window as unknown as { __txCalls?: unknown[] }).__txCalls?.push({ cmd, args });
   const fn = mockImpl[cmd];
   return (fn ? await fn(args ?? {}) : undefined) as T;

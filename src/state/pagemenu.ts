@@ -57,15 +57,17 @@ export async function showPageMenu(m: PageMenu) {
 }
 
 // Closed without a choice: tell the engine, after giving a choice time to arrive first.
-useOverlay.subscribe((s) => {
-  if (s.open === "context") return;
-  setTimeout(() => {
-    if (waiting && useOverlay.getState().open !== "context") {
-      void finish(waiting, -1);
-      waiting = null;
-    }
-  }, 200);
-});
+export function initPageMenu() {
+  useOverlay.subscribe((s) => {
+    if (s.open === "context") return;
+    setTimeout(() => {
+      if (waiting && useOverlay.getState().open !== "context") {
+        void finish(waiting, -1);
+        waiting = null;
+      }
+    }, 200);
+  });
+}
 
 export async function pickPageMenu(pick: MenuRow["pick"]) {
   waiting = null;
