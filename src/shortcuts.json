@@ -1,0 +1,218 @@
+{
+  "_about": "The one shortcut table. The app (src/lib/keys.ts), pages (src-tauri/scripts/init.js, through the backend) and the backend's allow-list all read this file. Rules follow Chrome; see docs/SHORTCUTS.md.",
+  "reserved": [
+    "tab.new",
+    "tab.close",
+    "tab.reopen",
+    "tab.next",
+    "tab.prev",
+    "tab.private"
+  ],
+  "repeat": [
+    "tab.next",
+    "tab.prev",
+    "tab.move.next",
+    "tab.move.prev",
+    "find.next",
+    "find.prev"
+  ],
+  "observe": [
+    "nav.stop"
+  ],
+  "keys": {
+    "ctrl+t": "tab.new",
+    "ctrl+shift+t": "tab.reopen",
+    "ctrl+tab": "tab.next",
+    "ctrl+pagedown": "tab.next",
+    "ctrl+shift+tab": "tab.prev",
+    "ctrl+pageup": "tab.prev",
+    "ctrl+1": "tab.select.1",
+    "ctrl+2": "tab.select.2",
+    "ctrl+3": "tab.select.3",
+    "ctrl+4": "tab.select.4",
+    "ctrl+5": "tab.select.5",
+    "ctrl+6": "tab.select.6",
+    "ctrl+7": "tab.select.7",
+    "ctrl+8": "tab.select.8",
+    "ctrl+9": "tab.select.9",
+    "ctrl+w": "tab.close",
+    "ctrl+f4": "tab.close",
+    "ctrl+shift+pageup": "tab.move.prev",
+    "ctrl+shift+pagedown": "tab.move.next",
+    "ctrl+shift+n": "tab.private",
+    "alt+arrowleft": "nav.back",
+    "alt+arrowright": "nav.forward",
+    "alt+home": "nav.home",
+    "ctrl+r": "nav.reload",
+    "f5": "nav.reload",
+    "escape": "nav.stop",
+    "ctrl+l": "omnibox.focus",
+    "alt+d": "omnibox.focus",
+    "f6": "omnibox.focus",
+    "ctrl+k": "omnibox.focus",
+    "ctrl+e": "omnibox.focus",
+    "ctrl+f": "page.find",
+    "f3": "find.next",
+    "ctrl+g": "find.next",
+    "shift+f3": "find.prev",
+    "ctrl+shift+g": "find.prev",
+    "ctrl+=": "zoom.in",
+    "ctrl+shift+=": "zoom.in",
+    "ctrl+-": "zoom.out",
+    "ctrl+0": "zoom.reset",
+    "ctrl+p": "print",
+    "f11": "page.fullscreen",
+    "f12": "devtools",
+    "ctrl+shift+i": "devtools",
+    "ctrl+shift+j": "devtools",
+    "ctrl+d": "bookmark.toggle",
+    "ctrl+shift+d": "bookmark.all",
+    "ctrl+shift+b": "bookmarks.toggle",
+    "ctrl+shift+o": "page.bookmarks",
+    "ctrl+h": "page.history",
+    "ctrl+j": "page.downloads",
+    "ctrl+shift+delete": "page.cleardata",
+    "ctrl+,": "page.settings",
+    "ctrl+shift+a": "ws.open"
+  },
+  "rows": [
+    {
+      "label": "New tab",
+      "cmd": "tab.new"
+    },
+    {
+      "label": "Close tab",
+      "cmd": "tab.close"
+    },
+    {
+      "label": "Reopen closed tab",
+      "cmd": "tab.reopen"
+    },
+    {
+      "label": "Next tab",
+      "cmd": "tab.next"
+    },
+    {
+      "label": "Previous tab",
+      "cmd": "tab.prev"
+    },
+    {
+      "label": "Jump to tab 1–8 (9 = last)",
+      "cmd": "tab.select.1",
+      "show": [
+        "ctrl+1–9"
+      ]
+    },
+    {
+      "label": "Move tab right",
+      "cmd": "tab.move.next"
+    },
+    {
+      "label": "Move tab left",
+      "cmd": "tab.move.prev"
+    },
+    {
+      "label": "New private tab",
+      "cmd": "tab.private"
+    },
+    {
+      "label": "Focus address bar",
+      "cmd": "omnibox.focus"
+    },
+    {
+      "label": "Back",
+      "cmd": "nav.back"
+    },
+    {
+      "label": "Forward",
+      "cmd": "nav.forward"
+    },
+    {
+      "label": "Home page",
+      "cmd": "nav.home"
+    },
+    {
+      "label": "Reload",
+      "cmd": "nav.reload"
+    },
+    {
+      "label": "Stop loading",
+      "cmd": "nav.stop"
+    },
+    {
+      "label": "Bookmark this page",
+      "cmd": "bookmark.toggle"
+    },
+    {
+      "label": "Bookmark all tabs",
+      "cmd": "bookmark.all"
+    },
+    {
+      "label": "Show or hide bookmarks bar",
+      "cmd": "bookmarks.toggle"
+    },
+    {
+      "label": "Bookmarks manager",
+      "cmd": "page.bookmarks"
+    },
+    {
+      "label": "History",
+      "cmd": "page.history"
+    },
+    {
+      "label": "Downloads",
+      "cmd": "page.downloads"
+    },
+    {
+      "label": "Clear browsing data",
+      "cmd": "page.cleardata"
+    },
+    {
+      "label": "Find in page",
+      "cmd": "page.find"
+    },
+    {
+      "label": "Find next",
+      "cmd": "find.next"
+    },
+    {
+      "label": "Find previous",
+      "cmd": "find.prev"
+    },
+    {
+      "label": "Zoom in",
+      "cmd": "zoom.in",
+      "show": [
+        "ctrl++"
+      ]
+    },
+    {
+      "label": "Zoom out",
+      "cmd": "zoom.out"
+    },
+    {
+      "label": "Reset zoom",
+      "cmd": "zoom.reset"
+    },
+    {
+      "label": "Print",
+      "cmd": "print"
+    },
+    {
+      "label": "Full screen",
+      "cmd": "page.fullscreen"
+    },
+    {
+      "label": "Developer tools",
+      "cmd": "devtools"
+    },
+    {
+      "label": "Open AI panes and focus the prompt",
+      "cmd": "ws.open"
+    },
+    {
+      "label": "Settings",
+      "cmd": "page.settings"
+    }
+  ]
+}

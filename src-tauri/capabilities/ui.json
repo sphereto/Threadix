@@ -18,6 +18,8 @@
     "core:window:allow-start-dragging",
     "core:window:allow-toggle-maximize",
     "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-set-fullscreen",
     "allow-view-create", "allow-view-layout", "allow-view-navigate", "allow-view-reload", "allow-view-stop",
     "allow-view-history", "allow-view-close", "allow-view-close-prefix", "allow-view-focus",
     "allow-view-devtools", "allow-view-print", "allow-view-eval", "allow-ui-focus", "allow-view-retry",

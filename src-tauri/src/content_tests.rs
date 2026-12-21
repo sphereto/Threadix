@@ -127,7 +127,12 @@ fn only_known_shortcuts_pass() {
     for ok in [
         "tab.new",
         "tab.close",
+        "tab.move.next",
         "nav.reload",
+        "nav.stop",
+        "find.next",
+        "devtools",
+        "print",
         "page.settings",
         "tab.select.1",
         "tab.select.9",
@@ -140,12 +145,67 @@ fn only_known_shortcuts_pass() {
         "tab.select.",
         "tab.select.12",
         "tab.select.x",
+        "tab.new.held",
         "app.quit",
+        "quit",
         "link.open",
         "settings.write",
         "TAB.NEW",
     ] {
         assert!(!shortcut_allowed(bad), "{bad}");
+    }
+}
+
+#[test]
+fn the_shortcut_table_is_whole_and_consistent() {
+    let table = shortcut_table();
+    let keys = table["keys"].as_object().expect("the table has keys");
+    assert!(keys.len() > 40, "the table did not load");
+    let commands: std::collections::HashSet<&str> =
+        keys.values().filter_map(|c| c.as_str()).collect();
+    // every key is written the one way the app and pages build it: modifiers in order, then one lower-case key
+    for combo in keys.keys() {
+        let mut rest = combo.as_str();
+        for m in ["ctrl+", "alt+", "shift+"] {
+            rest = rest.strip_prefix(m).unwrap_or(rest);
+        }
+        assert!(
+            !rest.is_empty() && rest == rest.to_lowercase() && !rest.contains(' '),
+            "{combo}"
+        );
+    }
+    // the lists name commands that exist
+    for list in ["reserved", "repeat", "observe"] {
+        for cmd in table[list].as_array().expect(list) {
+            assert!(commands.contains(cmd.as_str().unwrap()), "{list}: {cmd}");
+        }
+    }
+    // Chrome never repeats these when held, and never lets a page take them
+    for cmd in [
+        "tab.new",
+        "tab.close",
+        "tab.reopen",
+        "nav.reload",
+        "zoom.in",
+    ] {
+        assert!(
+            !table["repeat"].as_array().unwrap().iter().any(|c| c == cmd),
+            "{cmd} must not repeat"
+        );
+    }
+    for cmd in ["tab.new", "tab.close", "tab.reopen", "tab.next", "tab.prev"] {
+        assert!(
+            table["reserved"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c == cmd),
+            "{cmd} is reserved"
+        );
+    }
+    // pages may send only what the table maps
+    for cmd in &commands {
+        assert!(shortcut_allowed(cmd), "{cmd}");
     }
 }
 

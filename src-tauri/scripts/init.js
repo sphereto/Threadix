@@ -178,8 +178,15 @@
   });
 
   /* ── 4. Keyboard shortcuts while the page has focus ─────────────────── */
-  // The key a shortcut means, on any layout: digits and punctuation from the physical key,
-  // letters from what is typed (or the physical key on non-Latin layouts). Same rules as src/lib/keys.ts.
+  // The table (src/shortcuts.json) comes with the config, the same one the app and the backend read. Rules as in Chrome:
+  //  - reserved keys (new, close, reopen tab, next and previous tab, private tab) never reach the page;
+  //  - every other shortcut goes to the page first and runs only if the page did not handle it (preventDefault);
+  //  - a held key runs once, except the few commands the table lists as repeating.
+  var KEYS = (CFG.keys && typeof CFG.keys === 'object') ? CFG.keys : {};
+  function setOf(list) { var o = {}; if (list && list.length) for (var i = 0; i < list.length; i++) o[list[i]] = true; return o; }
+  var RESERVED = setOf(CFG.reserved), REPEAT = setOf(CFG.repeat), OBSERVE = setOf(CFG.observe);
+  // The key a shortcut means, on any layout: digits and punctuation from the physical key, letters from what is
+  // typed (or the physical key on non-Latin layouts). Same rules as keyName in src/lib/keys.ts.
   function keyName(e) {
     var code = e.code || '';
     var m = /^(?:Digit|Numpad)([0-9])$/.exec(code);
@@ -191,53 +198,46 @@
     if (/^[a-z]$/.test(typed)) return typed;
     m = /^Key([A-Z])$/.exec(code);
     if (m) return m[1].toLowerCase();
-    return typed;
+    return typed === '+' ? '=' : (typed === 'esc' ? 'escape' : typed);
   }
-  window.addEventListener('keydown', function (e) {
-    if (!e.isTrusted || e.isComposing || e.defaultPrevented) return;
-    if (e.getModifierState && e.getModifierState('AltGraph')) return;
+  function commandFor(e) {
+    if (!e.isTrusted || e.isComposing) return null;
+    if (e.getModifierState && e.getModifierState('AltGraph')) return null;
     var mod = isMac ? e.metaKey : e.ctrlKey;
-    var k = keyName(e);
-    var name = null;
-    if (mod && !e.altKey) {
-      if (!e.shiftKey) {
-        if (k === 't') name = 'tab.new';
-        else if (k === 'w') name = 'tab.close';
-        else if (k === 'l') name = 'omnibox.focus';
-        else if (k === 'r') name = 'nav.reload';
-        else if (k === 'd') name = 'bookmark.toggle';
-        else if (k === ',') name = 'page.settings';
-        else if (k === 'j') name = 'page.downloads';
-        else if (k === 'h') name = 'page.history';
-        else if (k === 'f') name = 'page.find';
-        else if (k === '=' || k === '+') name = 'zoom.in';
-        else if (k === '-') name = 'zoom.out';
-        else if (k === '0') name = 'zoom.reset';
-        else if (k === 'tab' || k === 'pagedown') name = 'tab.next';
-        else if (k === 'pageup') name = 'tab.prev';
-        else if (/^[1-9]$/.test(k)) name = 'tab.select.' + k;
-      } else {
-        if (k === 't') name = 'tab.reopen';
-        else if (k === 'tab') name = 'tab.prev';
-        else if (k === 'a') name = 'ws.open';
-        else if (k === 'b') name = 'bookmarks.toggle';
-        else if (k === 'n') name = 'tab.private';
-        else if (k === '=' || k === '+') name = 'zoom.in';
-      }
-    } else if (e.altKey && !mod && !e.shiftKey) {
-      if (e.key === 'ArrowLeft') name = 'nav.back';
-      else if (e.key === 'ArrowRight') name = 'nav.forward';
-    } else if (!mod && !e.altKey && !e.shiftKey) {
-      if (e.key === 'F5') name = 'nav.reload';
-      else if (e.key === 'F6') name = 'omnibox.focus';
-    }
-    if (name) {
+    var combo = (mod ? 'ctrl+' : '') + (e.altKey ? 'alt+' : '') + (e.shiftKey ? 'shift+' : '') + keyName(e);
+    return Object.prototype.hasOwnProperty.call(KEYS, combo) ? KEYS[combo] : null;
+  }
+  function sendShortcut(e, name) {
+    if (e.repeat && !REPEAT[name]) return; // a held key runs once
+    ipc('content_shortcut', { name: name });
+  }
+  var waiting = typeof WeakSet === 'function' ? new WeakSet() : null; // key presses the page has not yet had its say on
+  // Capture phase, before any page script: reserved keys are taken at once; the others are only noted.
+  window.addEventListener('keydown', function (e) {
+    if (e.defaultPrevented) return;
+    var name = commandFor(e);
+    if (!name) return;
+    if (RESERVED[name]) {
       e.preventDefault(); e.stopPropagation();
-      // a held key runs once, except the ones meant to repeat
-      if (e.repeat && !/^(zoom\.|tab\.next$|tab\.prev$)/.test(name)) return;
-      ipc('content_shortcut', { name: name });
+      sendShortcut(e, name);
+      return;
     }
+    if (!waiting) return;
+    waiting.add(e);
+    // If the page stops the event before it comes back up to the window, this still settles it once it is done.
+    setTimeout(function () { settle(e, name); }, 0);
   }, true);
+  // Bubble phase: the last place the page's own handlers can have seen the key.
+  window.addEventListener('keydown', function (e) {
+    if (waiting && waiting.has(e)) settle(e, commandFor(e));
+  }, false);
+  function settle(e, name) {
+    if (!waiting || !waiting.has(e)) return;
+    waiting.delete(e);
+    if (!name || e.defaultPrevented) return; // the page handled it: its shortcut wins
+    if (!OBSERVE[name]) { try { e.preventDefault(); } catch (x) {} }
+    sendShortcut(e, name);
+  }
 
   /* ── 4b. Links that should open a new tab (target=_blank, Ctrl/Shift/middle-click) ─────────────
      Done here so behaviour is identical on every engine (WebKitGTK never reports anchor-initiated

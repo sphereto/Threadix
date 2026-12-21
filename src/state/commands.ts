@@ -1,13 +1,17 @@
-import { shortcutFor } from "../lib/keys";
+import { KEYS, shortcutFor } from "../lib/keys";
+import { isPrivate } from "../lib/private";
+import { uid } from "../lib/format";
 import { answerDialog } from "./pagedialog";
 import { pickPageMenu, type MenuRow } from "./pagemenu";
-import { openFind } from "./find";
+import { findStep, openFind } from "./find";
 import { call } from "../lib/tauri";
 import { useApp } from "./app-ref";
 import { getSettings, patchSettings } from "./settings";
 import { tabAction, zoomActive } from "./tabview";
 import { tabLabel } from "./native";
 import { IS_MAC } from "../lib/tauri";
+import { hostOf, isWebUrl } from "../lib/url";
+import table from "../shortcuts.json" with { type: "json" };
 
 /** Execute a named browser command — shared by keyboard, menus, overlay and web-page shortcuts. */
 export function runCommand(name: string, arg?: unknown) {
@@ -21,15 +25,23 @@ export function runCommand(name: string, arg?: unknown) {
     case "tab.close": return void s.closeTab(s.activeId);
     case "tab.next": return s.cycle(1);
     case "tab.prev": return s.cycle(-1);
+    case "tab.move.next": return moveActiveTab(1);
+    case "tab.move.prev": return moveActiveTab(-1);
     case "tab.reopen": return s.reopenClosed();
     case "omnibox.focus": return s.focusOmnibox();
     case "nav.reload": return s.reload();
+    case "nav.stop": return void (tab.kind === "web" && tab.loading && !s.ws.panes.length && call("view_stop", { label: tabLabel(tab.id) }));
+    case "nav.home": return goHome();
     case "nav.back": return s.goHistory(-1);
     case "nav.forward": return s.goHistory(1);
     case "bookmark.toggle": return s.toggleBookmark();
     case "page.settings": return s.openInternal("settings", typeof arg === "string" ? arg : undefined);
     case "page.downloads": return s.openInternal("downloads");
     case "page.history": return s.openInternal("history");
+    case "page.bookmarks": return s.openInternal("settings", "bookmarks");
+    case "page.cleardata": return s.openInternal("settings", "sitedata");
+    case "bookmark.all": return bookmarkAllTabs();
+    case "page.fullscreen": return void toggleFullscreen();
     case "bookmarks.toggle": return void patchSettings({ bookmarksBar: !getSettings().bookmarksBar });
     case "zoom.in": return zoomActive(1);
     case "zoom.out": return zoomActive(-1);
@@ -37,6 +49,8 @@ export function runCommand(name: string, arg?: unknown) {
     case "tab.duplicate": case "tab.close": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight":
       return void tabAction(name, String(arg));
     case "page.find": return void (tab.kind === "web" && openFind(tabLabel(tab.id)));
+    case "find.next": return void (tab.kind === "web" && !s.ws.panes.length && findStep(1, tabLabel(tab.id)));
+    case "find.prev": return void (tab.kind === "web" && !s.ws.panes.length && findStep(-1, tabLabel(tab.id)));
     case "ctx.pick": return void pickPageMenu(arg as MenuRow["pick"]);
     case "dialog.answer": return answerDialog(arg as Parameters<typeof answerDialog>[0]);
     case "ws.open": return void s.openWorkstation();
@@ -49,6 +63,49 @@ export function runCommand(name: string, arg?: unknown) {
   }
 }
 
+/** Move the tab you are on one place along the strip, as Ctrl+Shift+PgUp/PgDn do in Chrome. */
+function moveActiveTab(delta: 1 | -1) {
+  const s = useApp.getState();
+  if (s.ws.panes.length) return;
+  const from = s.tabs.findIndex((t) => t.id === s.activeId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= s.tabs.length) return;
+  s.moveTab(s.activeId, to);
+  void s.commitTabMove(s.activeId, from);
+}
+
+/** Alt+Home: the start page you set, or the New Tab page. */
+function goHome() {
+  const s = useApp.getState();
+  const home = getSettings().startUrl.trim();
+  if (s.ws.panes.length) return;
+  if (home && getSettings().startup === "page") s.openAddress(home, true);
+  else s.openAddress("", true);
+}
+
+/** Ctrl+Shift+D: every open page that is not private and not yet bookmarked goes into a new folder. */
+function bookmarkAllTabs() {
+  const s = useApp.getState();
+  const have = new Set(s.bookmarks.map((b) => b.url.replace(/\/$/, "")));
+  const folder = `Open tabs ${new Date().toLocaleDateString()}`;
+  const add = s.tabs.filter((t) => t.kind === "web" && isWebUrl(t.url) && !isPrivate(t.id) && !have.has(t.url.replace(/\/$/, "")));
+  if (!add.length) return;
+  useApp.setState((st) => ({
+    bookmarks: [...st.bookmarks, ...add.map((t) => ({ id: uid(6), title: (t.title || hostOf(t.url)).slice(0, 24), url: t.url, folder }))],
+  }));
+}
+
+/** F11: the whole window, as in Chrome. */
+async function toggleFullscreen() {
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    const win = getCurrentWindow();
+    await win.setFullscreen(!(await win.isFullscreen()));
+  } catch {
+    /* not inside the app (browser preview) */
+  }
+}
+
 /** Map a keydown to a command name (when the browser UI itself has focus). */
 export function matchShortcut(e: KeyboardEvent): string | null {
   return shortcutFor(e, IS_MAC);
@@ -58,26 +115,30 @@ const M = IS_MAC ? "⌘" : "Ctrl";
 const S = IS_MAC ? "⇧" : "Shift";
 const A = IS_MAC ? "⌥" : "Alt";
 
-export const SHORTCUT_LIST: { label: string; keys: string[] }[] = [
-  { label: "New tab", keys: [M, "T"] },
-  { label: "Close tab", keys: [M, "W"] },
-  { label: "Reopen closed tab", keys: [M, S, "T"] },
-  { label: "Next / previous tab", keys: [M, "Tab"] },
-  { label: "Jump to tab 1–8 (9 = last)", keys: [M, "1–9"] },
-  { label: "Focus address bar", keys: [M, "L"] },
-  { label: "Back / forward", keys: [A, "← →"] },
-  { label: "Reload", keys: [M, "R"] },
-  { label: "Bookmark this page", keys: [M, "D"] },
-  { label: "Open AI panes and focus the prompt", keys: [M, S, "A"] },
-  { label: "Send prompt to all open panes", keys: [M, "↵"] },
-  { label: "Downloads", keys: [M, "J"] },
-  { label: "Zoom in, out, reset", keys: [M, "+ / - / 0"] },
-  { label: "Find in page", keys: [M, "F"] },
-  { label: "New private tab", keys: [M, S, "N"] },
-  { label: "History", keys: [M, "H"] },
-  { label: "Show or hide bookmarks bar", keys: [M, S, "B"] },
-  { label: "Settings", keys: [M, ","] },
-  { label: "Developer tools", keys: ["F12"] },
+const TOKEN: Record<string, string> = {
+  ctrl: M, shift: S, alt: A, tab: "Tab", pagedown: "PgDn", pageup: "PgUp", home: "Home", delete: "Del",
+  escape: "Esc", arrowleft: "←", arrowright: "→", "=": "+",
+};
+
+/** "ctrl+shift+t" → ["Ctrl", "Shift", "T"] */
+function tokens(combo: string): string[] {
+  const out: string[] = [];
+  let rest = combo;
+  for (let m = /^(ctrl|alt|shift)\+(.+)$/.exec(rest); m; m = /^(ctrl|alt|shift)\+(.+)$/.exec(rest)) {
+    out.push(TOKEN[m[1]]);
+    rest = m[2];
+  }
+  out.push(TOKEN[rest] ?? (/^f\d+$/.test(rest) ? rest.toUpperCase() : rest.length === 1 ? rest.toUpperCase() : rest));
+  return out;
+}
+
+/** Settings → Shortcuts, built from the same table that decides what the keys do. */
+export const SHORTCUT_LIST: { label: string; combos: string[][] }[] = [
+  ...table.rows.map((r: { label: string; cmd: string; show?: string[] }) => ({
+    label: r.label,
+    combos: (r.show ?? Object.keys(KEYS).filter((k) => KEYS[k] === r.cmd && !(r.cmd === "zoom.in"))).map(tokens),
+  })),
+  { label: "Send prompt to all open panes", combos: [[M, "↵"]] },
 ];
 export const MOD_LABEL = M;
 

@@ -75,6 +75,39 @@ with sync_playwright() as p:
     check("switching to a web tab gives the keyboard to its page", len(calls("view_focus"))>=n1 and len(calls("view_focus"))>0)
     pg.keyboard.press("Control+,"); pg.wait_for_timeout(300)
     pg.evaluate("delete document.hasFocus")
+    # 6b2. Keys behave as in Chrome: quick presses are all kept, a held key runs once unless Chrome repeats it
+    tabs=lambda: pg.locator(".tab:not([aria-hidden])").count()
+    active=lambda: pg.locator(".tab").evaluate_all("els => els.findIndex(e => e.classList.contains('on'))")
+    def hold(key, times=6):
+        pg.keyboard.down("Control")
+        for _ in range(times):
+            pg.keyboard.down(key); pg.wait_for_timeout(40)  # the second down on a held key is a repeat
+        pg.keyboard.up(key); pg.keyboard.up("Control"); pg.wait_for_timeout(400)
+    t0=tabs()
+    for _ in range(3):
+        pg.keyboard.press("Control+t"); pg.wait_for_timeout(30)  # faster than the keyboard could be handed over
+    pg.wait_for_timeout(500)
+    check("three quick Ctrl+T presses open three tabs", tabs()==t0+3, (t0, tabs()))
+    t1=tabs(); hold("t")
+    check("a held Ctrl+T opens one tab, as in Chrome", tabs()==t1+1, (t1, tabs()))
+    t2=tabs(); hold("w", 4)
+    check("a held Ctrl+W closes one tab", tabs()==t2-1, (t2, tabs()))
+    n=tabs(); a0=active(); hold("Tab", 5)
+    check("a held Ctrl+Tab keeps moving to the next tab", active()!=a0 and n==tabs(), (a0, active()))
+    pg.keyboard.press("Control+9"); pg.wait_for_timeout(250)
+    check("Ctrl+9 jumps to the last tab", active()==tabs()-1, (active(), tabs()))
+    pg.keyboard.press("Control+Shift+PageUp"); pg.wait_for_timeout(300)
+    check("Ctrl+Shift+PgUp moves the tab left and keeps it", active()==tabs()-2 and len(calls("tab_move"))>=1, (active(), tabs()))
+    pg.keyboard.press("Control+Shift+PageDown"); pg.wait_for_timeout(300)
+    check("Ctrl+Shift+PgDn moves it back", active()==tabs()-1, (active(), tabs()))
+    for key in ("Control+k", "Control+e", "Alt+d"):
+        pg.locator("body").click(position={"x":5,"y":5}); pg.keyboard.press(key); pg.wait_for_timeout(150)
+        check(f"{key} focuses the address bar", pg.evaluate("document.activeElement?.getAttribute('aria-label')||''").lower().startswith("address") or pg.evaluate("document.activeElement?.tagName")=="INPUT", key)
+    pg.keyboard.press("Control+Shift+o"); pg.wait_for_timeout(300)
+    check("Ctrl+Shift+O opens the bookmarks manager", pg.get_by_text("Bookmarks").first.is_visible())
+    pg.keyboard.press("Control+,"); pg.wait_for_timeout(300)
+    check("Settings lists the new shortcuts", pg.get_by_text("Move tab right").first.is_visible() and pg.get_by_text("Find next").first.is_visible())
+    check("and no longer offers a hold-to-open switch", pg.get_by_role("switch", name="Hold to keep opening tabs").count()==0)
     # 6c. background monitoring records an error, and stops when switched off
     pg.evaluate("setTimeout(() => { throw new Error('monitor-test-boom') }, 0)"); pg.wait_for_timeout(300)
     logged=[c for c in calls("monitor_log") if c["args"]["kind"]=="js-error" and "monitor-test-boom" in c["args"]["message"]]

@@ -8,7 +8,11 @@
 //! commands itself.
 use serde::Deserialize;
 use serde_json::json;
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+    time::Duration,
+};
 use tauri::{AppHandle, Manager, Webview};
 
 use crate::{
@@ -56,6 +60,14 @@ impl Tokens {
 
 const INIT_JS: &str = include_str!("../scripts/init.js");
 
+/// The shortcut table: the one file the app (src/lib/keys.ts), pages (init.js) and this allow-list all read.
+const SHORTCUTS_JSON: &str = include_str!("../../src/shortcuts.json");
+
+pub(crate) fn shortcut_table() -> &'static serde_json::Value {
+    static TABLE: OnceLock<serde_json::Value> = OnceLock::new();
+    TABLE.get_or_init(|| serde_json::from_str(SHORTCUTS_JSON).unwrap_or(serde_json::Value::Null))
+}
+
 /// Script injected into every web page at document-start.
 pub fn init_script(app: &AppHandle, label: &str) -> String {
     let store = app.state::<Store>();
@@ -67,6 +79,11 @@ pub fn init_script(app: &AppHandle, label: &str) -> String {
         "gpc":   store.flag("sendDnt", true),
         "sync":  store.flag("syncScroll", false),
         "pane":  label.starts_with("pane-"),
+        // what a page needs to tell shortcuts apart; the names it may send back are checked in shortcut_allowed
+        "keys": shortcut_table()["keys"].clone(),
+        "reserved": shortcut_table()["reserved"].clone(),
+        "repeat": shortcut_table()["repeat"].clone(),
+        "observe": shortcut_table()["observe"].clone(),
     });
     format!("window.__TX_CFG = {cfg};\n{INIT_JS}")
 }
@@ -170,32 +187,10 @@ pub(crate) fn clamp_ratio(ratio: f64) -> f64 {
     }
 }
 
-fn shortcut_allowed(name: &str) -> bool {
-    matches!(
-        name,
-        "tab.new"
-            | "tab.close"
-            | "tab.next"
-            | "tab.prev"
-            | "tab.reopen"
-            | "omnibox.focus"
-            | "nav.reload"
-            | "nav.back"
-            | "nav.forward"
-            | "bookmark.toggle"
-            | "page.settings"
-            | "page.downloads"
-            | "page.history"
-            | "page.find"
-            | "tab.private"
-            | "zoom.in"
-            | "zoom.out"
-            | "zoom.reset"
-            | "bookmarks.toggle"
-            | "ws.open"
-    ) || (name.len() == 12
-        && name.starts_with("tab.select.")
-        && name.as_bytes()[11].is_ascii_digit())
+pub(crate) fn shortcut_allowed(name: &str) -> bool {
+    shortcut_table()["keys"]
+        .as_object()
+        .is_some_and(|keys| keys.values().any(|cmd| cmd.as_str() == Some(name)))
 }
 
 #[allow(clippy::too_many_arguments)] // the arguments are the command's contract with the page script

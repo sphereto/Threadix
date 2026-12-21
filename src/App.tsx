@@ -1,4 +1,4 @@
-import { REPEATABLE } from "./lib/keys";
+import { isObserved, repeatCommand } from "./lib/keys";
 import { FindBar } from "./components/FindBar";
 import { useEffect } from "react";
 import { MotionRoot } from "./lib/motion";
@@ -34,10 +34,10 @@ function Browser() {
       // typing with an input method, a key another part already handled, or AltGr (Ctrl+Alt on many layouts)
       if (e.defaultPrevented || e.isComposing || e.getModifierState?.("AltGraph")) return;
       const cmd = matchShortcut(e);
-      if (!cmd) return;
+      if (!cmd || isObserved(cmd)) return; // Esc here belongs to the menu or box that has it
       e.preventDefault();
-      if (e.repeat && !REPEATABLE.test(cmd)) return; // a held Ctrl+W must not close every tab
-      runCommand(cmd);
+      const run = e.repeat ? repeatCommand(cmd) : cmd; // a held key runs once, as in Chrome
+      if (run) runCommand(run);
     };
     // The browser UI is not a web page: no native context menu except in text fields.
     const onCtx = (e: MouseEvent) => {

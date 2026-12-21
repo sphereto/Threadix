@@ -14,6 +14,7 @@
  */
 import { record, timed } from "../lib/timing";
 import { findReport, openFind } from "./find";
+import { isHandover } from "./handover";
 import { clearLoadError, showLoadError } from "./loaderror";
 import { showPageDialog, type PageDialog } from "./pagedialog";
 import { showPageMenu, type PageMenu } from "./pagemenu";
@@ -308,8 +309,10 @@ export async function initNative() {
     if (!r) return;
     // the visible page may send shortcuts: the active tab, or a pane that is open
     const panes = app().ws.panes;
-    if (r.kind === "tab" ? r.id !== app().activeId || panes.length : !panes.includes(r.id)) return;
-    if (name === "page.find") return openFind(label);
+    // A tab you have just left still holds the keyboard for a moment: what you press there is meant for what you see now.
+    const justLeft = r.kind === "tab" && r.id !== app().activeId && isHandover(label);
+    if (justLeft ? panes.length || name === "link.open" : r.kind === "tab" ? r.id !== app().activeId || panes.length : !panes.includes(r.id)) return;
+    if (!justLeft && name === "page.find") return openFind(label);
     if (r.kind === "pane") {
       // these act on the pane they came from, not on the hidden tab
       if (name === "tab.close") return void togglePane(r.id);

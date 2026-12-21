@@ -10,7 +10,8 @@
 .kbd-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; }
 .kbd-row:first-child { border-top: 0; }
 kbd { font: 500 11px var(--font-mono); color: var(--tx2); border: 1px solid var(--line-strong); border-radius: 6px; padding: 3px 6px; background: var(--s2); white-space: nowrap; }
-.keys { display: flex; gap: 4px; }
+.keys { display: flex; align-items: center; gap: 4px; }
+.keys .or { margin: 0 4px; font-size: 12px; opacity: 0.6; }
 .about { padding: 18px 16px; display: flex; gap: 16px; align-items: center; }
 .about .mark { width: 48px; height: 48px; border-radius: 14px; background: var(--ac); flex: none; position: relative; }
 .about .mark::after { content: ""; position: absolute; left: 50%; top: 24%; width: 16%; height: 46%; margin-left: -8%; border-radius: 99px; background: var(--ac-ink); }

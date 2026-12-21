@@ -171,7 +171,14 @@ export function SettingsPage({ section }: { section?: string }) {
             {SHORTCUT_LIST.map((k) => (
               <div className="kbd-row" key={k.label}>
                 <span>{k.label}</span>
-                <span className="keys">{k.keys.map((x) => <kbd key={x}>{x}</kbd>)}</span>
+                <span className="keys">
+                  {k.combos.map((combo, i) => (
+                    <span key={combo.join("+")} style={{ display: "contents" }}>
+                      {i > 0 && <span className="or">or</span>}
+                      {combo.map((x) => <kbd key={x}>{x}</kbd>)}
+                    </span>
+                  ))}
+                </span>
               </div>
             ))}
           </div>

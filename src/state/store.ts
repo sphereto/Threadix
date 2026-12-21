@@ -8,6 +8,7 @@ import type { Workspace } from "../lib/ws-types";
 import { activeIdOf, defaultTitleFor, isBlankNewTab, mergeTabs, moveItem, wsUrlFor } from "../features/panes/model";
 import { getSettings } from "./settings";
 import { hasView, navigateView, tabLabel } from "./native";
+import { inTurn } from "./tabqueue";
 import * as sessions from "./sessions";
 import { runWs, tryWs } from "./wsrun";
 import type { Bookmark, ClosedTab, DayUsage, HistoryEntry, Notice, Shortcut, Tab, TabKind } from "../types";
@@ -215,25 +216,28 @@ export const useApp = create<AppState>((set, get) => ({
     for (const o of old) await tryWs("tab_close", { id: o });
   },
 
-  async newTab(o = {}) {
-    const kind = o.kind ?? (o.url ? "web" : "newtab");
-    const input = o.url ?? (kind === "web" || kind === "newtab" ? "" : wsUrlFor(kind, ""));
-    const before = new Set(get().ws.tabs.map((t) => t.id));
-    const w = await tryWs("tab_open", { input, activate: !o.background, private: o.private });
-    if (!w) return "";
-    const fresh = w.tabs.filter((t) => !before.has(t.id));
-    const id = fresh[fresh.length - 1]?.id ?? "";
-    if (!id) return "";
-    if (o.after) {
-      const at = w.tabs.findIndex((t) => t.id === o.after);
-      if (at >= 0 && at + 1 < w.tabs.length - 1) await tryWs("tab_move", { id, to: at + 1 });
-    }
-    if (o.title) get().patchTab(id, { title: o.title });
-    if (!o.background) {
-      if (kind === "newtab" || o.focusOmni) get().focusOmnibox();
-      else set((s) => ({ pageFocusNonce: s.pageFocusNonce + 1 }));
-    }
-    return id;
+  newTab(o = {}) {
+    // One at a time, in the order asked: two at once each looked for "the tab that is new" in the same list.
+    return inTurn(async () => {
+      const kind = o.kind ?? (o.url ? "web" : "newtab");
+      const input = o.url ?? (kind === "web" || kind === "newtab" ? "" : wsUrlFor(kind, ""));
+      const before = new Set(get().ws.tabs.map((t) => t.id));
+      const w = await tryWs("tab_open", { input, activate: !o.background, private: o.private });
+      if (!w) return "";
+      const fresh = w.tabs.filter((t) => !before.has(t.id));
+      const id = fresh[fresh.length - 1]?.id ?? "";
+      if (!id) return "";
+      if (o.after) {
+        const at = w.tabs.findIndex((t) => t.id === o.after);
+        if (at >= 0 && at + 1 < w.tabs.length - 1) await tryWs("tab_move", { id, to: at + 1 });
+      }
+      if (o.title) get().patchTab(id, { title: o.title });
+      if (!o.background) {
+        if (kind === "newtab" || o.focusOmni) get().focusOmnibox();
+        else set((s) => ({ pageFocusNonce: s.pageFocusNonce + 1 }));
+      }
+      return id;
+    });
   },
 
   activate(id) {
