@@ -8,6 +8,7 @@ import { dismissToast, useToast } from "./toast";
  */
 export function Toast() {
   const message = useToast((s) => s.message);
+  const undo = useToast((s) => s.undo);
   return (
     <AnimatePresence>
       {message && (
@@ -23,6 +24,9 @@ export function Toast() {
           exit={{ opacity: 0, y: "-60%", transition: leave }}
         >
           {message}
+          {undo && (
+            <button type="button" className="toast-undo" onClick={() => undo()}>Undo</button>
+          )}
         </m.div>
       )}
     </AnimatePresence>

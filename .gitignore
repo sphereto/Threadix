@@ -9,3 +9,4 @@ ThreadixData
 *.log
 .DS_Store
 src-tauri/target
+tests/visual/diff/

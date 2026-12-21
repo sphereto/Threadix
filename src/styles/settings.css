@@ -1,6 +1,6 @@
 .pg { flex: 1; min-height: 0; display: flex; justify-content: center; gap: 56px; padding: 44px var(--sp-8) var(--sp-7); overflow: auto; scrollbar-width: none; }
 .pg::-webkit-scrollbar { display: none; }
-.pg .ct { flex: 1; min-width: 0; max-width: 680px; padding-bottom: 80px; }
+.pg .ct { flex: 1; min-width: 0; max-width: 680px; padding-bottom: var(--sp-5); align-self: flex-start; }
 .sn { width: 220px; flex: none; display: flex; flex-direction: column; gap: var(--sp-1); position: sticky; top: 0; align-self: flex-start; }
 .sn button { height: var(--h-md); display: flex; align-items: center; padding: 0 var(--sp-4); border-radius: var(--r-2); position: relative; color: var(--tx2); font-size: var(--fs-sm); border: 0; background: transparent; text-align: left; transition: background .12s, color .12s; }
 .sn button:hover { color: var(--tx); background: color-mix(in srgb, var(--s2) 55%, transparent); }
@@ -23,3 +23,15 @@ kbd { font: 500 var(--fs-xs) var(--font-mono); color: var(--tx2); border: 1px so
 .speed th:first-child, .speed td:first-child { text-align: left; }
 .speed th { color: var(--tx3); font-weight: 400; }
 .bk-ctl { display: flex; align-items: center; gap: var(--sp-3); }
+
+/* One row rhythm: 64px with a one-line hint or none, then 16px for each extra hint line.
+   Dividers are drawn inside the row so they add no height. */
+.pg .rw { min-height: 64px; border-top: 0; box-shadow: inset 0 1px 0 var(--line); }
+.pg .rw:first-child, .pg .kbd-row:first-child { box-shadow: none; }
+.pg .rw > div:first-child { flex: 1; }
+.pg .rw b { line-height: 20px; }
+.pg .rw small { line-height: 16px; }
+.pg .kbd-row { min-height: 48px; border-top: 0; box-shadow: inset 0 1px 0 var(--line); }
+/* A table goes under its description instead of squeezing it. */
+.pg .rw:has(.speed) { flex-direction: column; align-items: stretch; }
+.pg .speed { width: 100%; }

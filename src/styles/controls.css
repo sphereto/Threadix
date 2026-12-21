@@ -12,8 +12,8 @@
 .sg button:hover { color: var(--tx); }
 .sg button.on { background: var(--s4); color: var(--tx); box-shadow: inset 0 1px 0 var(--hi), 0 1px 2px rgba(0, 0, 0, .25); }
 
-.tg { width: 36px; height: 20px; flex: none; border-radius: 10px; background: var(--s3); position: relative; border: 0; padding: 0; transition: background .18s; }
-.tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 7px; background: var(--tx2); transition: left .18s var(--ease), background .18s; }
+.tg { width: 36px; height: 20px; flex: none; border-radius: 999px; background: var(--s3); position: relative; border: 0; padding: 0; transition: background .18s; }
+.tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 999px; background: var(--tx2); transition: left .18s var(--ease), background .18s; }
 .tg.on { background: var(--ac); }
 .tg.on::after { left: 19px; background: var(--ac-ink); }
 
@@ -40,5 +40,10 @@
 .btn.pri:active:not(:disabled) { background: var(--ac); filter: brightness(.85); }
 .btn:disabled { opacity: var(--op-disabled); cursor: default; }
 
-/* A notice with its action: text first, button on its own line. */
-.consent { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+/* A notice with its action: text on the left, button centred on the right. */
+.consent { display: flex; align-items: center; gap: var(--sp-4); max-width: 360px; }
+.consent span { flex: 1; min-width: 0; }
+.nt .wx .consent { max-width: none; }
+
+.toast-undo { margin-left: var(--sp-4); border: 0; background: transparent; padding: 0 var(--sp-2); border-radius: var(--r-1); color: var(--ac-text); font: var(--fw-strong) var(--fs-sm) var(--font-ui); pointer-events: auto; }
+.toast:has(.toast-undo) { pointer-events: auto; }

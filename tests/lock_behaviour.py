@@ -55,6 +55,10 @@ with sync_playwright() as p:
     pin(pg, "123456"); pin(pg, "123456"); pg.wait_for_timeout(500)
     check("setup opens the app", pg.locator(".lk-root").count() == 0 and pg.locator(".tab:not([aria-hidden])").count() >= 1)
 
+    check("first launch offers the welcome setup", pg.locator("dialog.flow h1").inner_text() == "Choose a look")
+    pg.get_by_role("button", name="Skip setup").click(); pg.wait_for_timeout(300)
+    check("the welcome setup can be skipped", pg.locator("dialog.flow").count() == 0)
+
     # 3. Lock from Settings: covered, inert, shortcuts dead, no commands that matter
     open_lock_settings(pg)
     pg.locator("#sec-security").get_by_role("button", name="Lock", exact=True).click(); pg.wait_for_timeout(400)
@@ -84,24 +88,26 @@ with sync_playwright() as p:
 
     # 5. Change secret to a passphrase: wrong current, then right
     open_lock_settings(pg)
+    def change(current, new):
+        pg.get_by_placeholder("Current PIN or passphrase").fill(current)
+        pg.get_by_role("button", name="Continue", exact=True).click()
+        pg.get_by_placeholder("New PIN or passphrase").fill(new)
+        pg.get_by_placeholder("New one again").fill(new)
+        pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(400)
+
     pg.get_by_role("button", name="Change…").click()
-    pg.get_by_placeholder("Current PIN or passphrase").fill("111111")
-    pg.get_by_placeholder("New PIN or passphrase").fill("a long passphrase here")
-    pg.get_by_placeholder("New one again").fill("a long passphrase here")
-    pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(400)
-    check("wrong current secret is refused", "Wrong" in pg.locator(".lk-msg.err").inner_text(), pg.locator(".lk-set").all_inner_texts())
-    pg.get_by_placeholder("Current PIN or passphrase").fill("123456")
-    pg.get_by_placeholder("New PIN or passphrase").fill("a long passphrase here")
-    pg.get_by_placeholder("New one again").fill("a long passphrase here")
-    pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(400)
+    change("111111", "a long passphrase here")
+    check("wrong current secret is refused", "Wrong" in pg.locator(".lk-msg.err").inner_text())
+    change("123456", "a long passphrase here")
     check("change is confirmed", "Changed" in pg.locator(".lk-msg.ok").inner_text())
-    pg.get_by_placeholder("New PIN or passphrase").count()
+    pg.get_by_role("button", name="Change…").click()
+    pg.get_by_placeholder("Current PIN or passphrase").fill("x")
+    pg.get_by_role("button", name="Continue", exact=True).click()
+    pg.get_by_placeholder("New PIN or passphrase").fill("short")
     check("a too-short new secret is rejected before sending",
-          (pg.get_by_role("button", name="Change…").click() or True)
-          and (pg.get_by_placeholder("New PIN or passphrase").fill("short") or True)
-          and "6-digit" in pg.locator(".lk-msg.err").inner_text()
-          and pg.get_by_role("button", name="Save", exact=True).is_disabled())
-    pg.get_by_role("button", name="Cancel").click()
+          "6-digit" in pg.locator(".lk-msg.err").inner_text() and pg.get_by_role("button", name="Save", exact=True).is_disabled())
+    pg.keyboard.press("Escape")
+    pg.get_by_role("button", name="Discard", exact=True).click(); pg.wait_for_timeout(300)
 
     # 6. Lock again: now a passphrase field; the old PIN no longer works
     pg.keyboard.press("Control+Shift+L"); pg.wait_for_timeout(400)

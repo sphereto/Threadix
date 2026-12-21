@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
+import { Flow } from "../../features/flow/Flow";
 import { Row } from "../../components/Controls";
 import { RULE_TEXT, problem } from "../../features/lock/rules";
 import { changeSecret, lockNow, setup, useLock } from "../../features/lock/state";
@@ -15,15 +16,13 @@ export default function Security() {
   const [again, setAgain] = useState("");
   const [note, setNote] = useState<{ text: string; kind: "ok" | "err" } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
 
   const configured = !!status?.configured;
   const bad = next ? problem(next) : null;
-  const ready = !busy && (!configured || cur !== "") && next !== "" && !bad && next === again;
-  const close = () => (setOpen(false), setCur(""), setNext(""), setAgain(""));
+  const close = () => (setOpen(false), setCur(""), setNext(""), setAgain(""), setStep(0));
 
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!ready) return;
+  const save = async () => {
     setBusy(true);
     setNote(null);
     try {
@@ -34,14 +33,16 @@ export default function Security() {
     } catch (err) {
       setNote({ text: err instanceof Error ? err.message : String(err), kind: "err" });
       setCur("");
+      setStep(0);
     } finally {
       setBusy(false);
     }
   };
 
-  const field = (label: string, value: string, set: (v: string) => void, autoFocus = false) => (
-    <input className="field" type="password" autoComplete="off" spellCheck={false} aria-label={label} placeholder={label} value={value} autoFocus={autoFocus} disabled={busy} onChange={(e) => set(e.target.value)} />
+  const field = (label: string, value: string, set: (v: string) => void) => (
+    <input className="field" type="password" autoComplete="off" spellCheck={false} aria-label={label} placeholder={label} value={value} disabled={busy} onChange={(e) => set(e.target.value)} />
   );
+  const first = configured && step === 0;
 
   return (
     <>
@@ -49,24 +50,35 @@ export default function Security() {
         <button className="btn" disabled={!configured} onClick={() => void lockNow()}>Lock</button>
       </Row>
       <Row title={configured ? "PIN or passphrase" : "No lock set up"} hint={status?.kind ? `Currently a ${KIND[status.kind].toLowerCase()}. ${RULE_TEXT}` : RULE_TEXT}>
-        {!open && <button className="btn" onClick={() => (setOpen(true), setNote(null))}>{configured ? "Change…" : "Set up…"}</button>}
+        <button className="btn" onClick={() => (setOpen(true), setNote(null))}>{configured ? "Change…" : "Set up…"}</button>
       </Row>
       {open && (
-        <div className="rw">
-          <form className="lk-set" onSubmit={save} style={{ marginLeft: "auto" }}>
-            {configured && field("Current PIN or passphrase", cur, setCur, true)}
-            {field("New PIN or passphrase", next, setNext, !configured)}
-            {field("New one again", again, setAgain)}
-            {bad && <div className="lk-msg err">{bad}</div>}
-            {next && !bad && again && next !== again && <div className="lk-msg err">The two don’t match.</div>}
-            <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="btn" onClick={close} disabled={busy}>Cancel</button>
-              <button className="btn" disabled={!ready}>{busy ? "Saving…" : "Save"}</button>
-            </div>
-          </form>
-        </div>
+        <Flow
+          title={first ? "Confirm it’s you" : "Choose a new one"}
+          sub={first ? "Enter your current PIN or passphrase." : RULE_TEXT}
+          step={step}
+          action={first ? "Continue" : busy ? "Saving…" : "Save"}
+          ready={first ? cur !== "" : next !== "" && !bad && next === again}
+          busy={busy}
+          dirty={!!(cur || next || again)}
+          onNext={() => (first ? (setNote(null), setStep(1)) : void save())}
+          onBack={configured && step === 1 ? () => setStep(0) : undefined}
+          onClose={close}
+        >
+          {first ? (
+            field("Current PIN or passphrase", cur, setCur)
+          ) : (
+            <>
+              {field("New PIN or passphrase", next, setNext)}
+              {field("New one again", again, setAgain)}
+            </>
+          )}
+          {bad && <div className="lk-msg err">{bad}</div>}
+          {next && !bad && again && next !== again && <div className="lk-msg err">The two don’t match.</div>}
+          {note?.kind === "err" && <div className="lk-msg err" role="alert">{note.text}</div>}
+        </Flow>
       )}
-      {note && (
+      {note && !open && (
         <div className="rw">
           <div className={`lk-set`} style={{ marginLeft: "auto" }}>
             <div className={`lk-msg ${note.kind}`} role="status">{note.text}</div>

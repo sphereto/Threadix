@@ -6,7 +6,7 @@ import { SHORTCUT_LIST } from "../state/commands";
 import { patchSettings, useSettings } from "../state/settings";
 import { useApp } from "../state/store";
 import type { EngineId, Settings } from "../types";
-import { WeatherConsent, defaultUnit, geocode } from "./Weather";
+import { defaultUnit, geocode } from "./Weather";
 import { EXTRA_SECTIONS } from "./settings";
 
 const SECTIONS: readonly (readonly [string, string])[] = [
@@ -102,8 +102,12 @@ export function SettingsPage({ section }: { section?: string }) {
             <Row title="Your name" hint="Shown in the New Tab greeting">
               <input className="field" value={s.userName} placeholder="Optional" aria-label="Your name" onChange={(e) => set("userName", e.target.value)} />
             </Row>
+            {!s.weatherOk && (
+              <Row title="Weather forecast" hint="Show a forecast for your city. The city you enter is sent to Open-Meteo.">
+                <button type="button" className="btn pri" onClick={() => patchSettings({ weatherOk: true })}>Allow</button>
+              </Row>
+            )}
             <Row title="Weather" hint={s.weather ? `${s.weather.city}` : "Add a city to show a forecast on New Tab"}>
-              {!s.weatherOk && <WeatherConsent />}
               <form onSubmit={saveCity} style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <input className="field" value={city} placeholder={s.weather ? "Change city" : "City"} aria-label="Weather city" onChange={(e) => setCity(e.target.value)} />
                 <Segmented label="Temperature unit" value={s.weather?.unit ?? defaultUnit()} onChange={(u) => s.weather && set("weather", { ...s.weather, unit: u })} options={[{ value: "c", label: "°C" }, { value: "f", label: "°F" }]} />

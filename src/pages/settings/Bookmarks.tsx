@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Row } from "../../components/Controls";
+import { Flow } from "../../features/flow/Flow";
 import { parseBookmarks } from "../../lib/bookmarks";
 import { uid } from "../../lib/format";
 import { useApp } from "../../state/store";
@@ -9,24 +10,48 @@ export default function Bookmarks() {
   const [msg, setMsg] = useState("");
   const folders = [...new Set(items.flatMap((b) => (b.folder ? [b.folder] : [])))];
 
+  /** null: closed. An empty list: waiting for a file. */
+  const [found, setFound] = useState<ReturnType<typeof parseBookmarks> | null>(null);
+
   const load = async (file: File | undefined) => {
     if (!file) return;
     const seen = new Set(useApp.getState().bookmarks.map((b) => b.url));
-    const added = parseBookmarks(await file.text())
-      .filter((b) => !seen.has(b.url) && seen.add(b.url))
-      .map((b) => ({ ...b, id: uid(6) }));
+    const fresh = parseBookmarks(await file.text()).filter((b) => !seen.has(b.url) && seen.add(b.url));
+    setFound(fresh);
+    setMsg(fresh.length ? "" : "No new bookmarks in that file.");
+  };
+  const add = () => {
+    const added = (found ?? []).map((b) => ({ ...b, id: uid(6) }));
     useApp.setState((s) => ({ bookmarks: [...s.bookmarks, ...added] }));
     setMsg(`Added ${added.length} bookmarks.`);
+    setFound(null);
   };
 
   return (
     <>
       <Row title="Import bookmarks" hint={msg || "An HTML file exported from Chrome, Edge or Firefox"}>
-        <label className="btn">
-          Choose file
-          <input type="file" hidden accept=".html,.htm" aria-label="Import bookmarks" onChange={(e) => (void load(e.target.files?.[0]), (e.target.value = ""))} />
-        </label>
+        <button className="btn" onClick={() => (setFound([]), setMsg(""))}>Import…</button>
       </Row>
+      {found && (
+        <Flow
+          title={found.length ? `${found.length} new bookmarks` : "Import bookmarks"}
+          sub={found.length ? "Your existing bookmarks stay as they are." : msg || "Choose an HTML file exported from Chrome, Edge or Firefox."}
+          step={found.length ? 1 : 0}
+          action="Import"
+          ready={found.length > 0}
+          dirty={found.length > 0}
+          onNext={add}
+          onBack={found.length ? () => setFound([]) : undefined}
+          onClose={() => setFound(null)}
+        >
+          {!found.length && (
+            <label className="btn">
+              Choose file
+              <input type="file" hidden accept=".html,.htm" aria-label="Import bookmarks" onChange={(e) => (void load(e.target.files?.[0]), (e.target.value = ""))} />
+            </label>
+          )}
+        </Flow>
+      )}
       <datalist id="bm-folders">
         {folders.map((f) => (
           <option key={f} value={f} />

@@ -2,10 +2,10 @@
 
 /* ── Title bar + tabs ───────────────────────────────────── */
 .bar { height: var(--bar-h); display: flex; align-items: center; gap: var(--sp-5); padding: 0 0 0 var(--sp-5); flex: none; }
-.brand { align-self: center; display: flex; align-items: center; gap: var(--sp-3); font: 400 var(--fs-xl)/1 var(--font-pixel); letter-spacing: .01em; }
+.brand { padding-top: var(--bar-pt); align-self: center; display: flex; align-items: center; gap: var(--sp-3); font: 400 var(--fs-xl)/1 var(--font-pixel); letter-spacing: .01em; }
 .brand i { width: 14px; height: 14px; border-radius: var(--r-1); background: var(--ac); pointer-events: none; }
 .brand span { pointer-events: none; }
-.tabs { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--sp-1); }
+.tabs { flex: 1; min-width: 0; height: 100%; box-sizing: border-box; padding-top: var(--bar-pt); display: flex; align-items: center; gap: var(--sp-1); }
 .tab-list {
   display: flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; position: relative;
   /* many tabs scroll instead of spilling over the + button and the window controls */
@@ -49,7 +49,7 @@
 .wc .ib.close:hover { background: #c42b1c; color: #fff; }
 
 /* ── Toolbar ───────────────────────────────────────────── */
-.nav { height: var(--nav-h); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-4); flex: none; position: relative; }
+.nav { height: var(--nav-h); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-4) var(--nav-pb); box-sizing: border-box; flex: none; position: relative; }
 .chip {
   height: var(--h-md); border: 0; border-radius: var(--r-2); background: transparent; color: var(--tx2);
   font: 500 var(--fs-sm) var(--font-ui); padding: 0 var(--sp-4); display: flex; align-items: center; gap: var(--sp-3); flex: none;

@@ -1,3 +1,4 @@
+import { dismissToast, toast } from "../features/panes/toast";
 import { isPrivate } from "../lib/private";
 import { create } from "zustand";
 import { call } from "../lib/tauri";
@@ -252,6 +253,7 @@ export const useApp = create<AppState>((set, get) => ({
     const tab = get().tabs.find((t) => t.id === id);
     if (!tab) return;
     if (tab.kind !== "newtab" && !isPrivate(id)) set((s) => ({ closed: [{ kind: tab.kind, url: tab.url, title: tab.title } as ClosedTab, ...s.closed].slice(0, MAX_CLOSED) }));
+    if (tab.kind !== "newtab" && !isPrivate(id)) toast("Tab closed", 6000, () => (dismissToast(), get().reopenClosed()));
     clearTimeout(syncTimers.get(id));
     syncTimers.delete(id);
     // The page's native view is closed by the view manager once the tab has left the workspace.
@@ -415,6 +417,14 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   removeBookmark(id) {
+    const at = get().bookmarks.findIndex((b) => b.id === id);
+    const gone = get().bookmarks[at];
+    if (gone) {
+      toast("Bookmark removed", 6000, () => {
+        dismissToast();
+        set((s) => (s.bookmarks.some((b) => b.id === id) ? s : { bookmarks: [...s.bookmarks.slice(0, at), gone, ...s.bookmarks.slice(at)] }));
+      });
+    }
     set((s) => ({ bookmarks: s.bookmarks.filter((b) => b.id !== id) }));
   },
 

@@ -3,6 +3,7 @@ import { FindBar } from "./components/FindBar";
 import { useEffect } from "react";
 import { MotionRoot } from "./lib/motion";
 import { IS_TAURI, call } from "./lib/tauri";
+import { Welcome } from "./features/flow/Welcome";
 import { LockGate } from "./features/lock";
 import { StorageBanner } from "./features/status/StorageBanner";
 import { PermissionPrompt } from "./overlay/PermissionPrompt";
@@ -68,6 +69,7 @@ function Browser() {
 
   return (
     <div className="app" onPointerDown={() => mock && closeOverlay()}>
+      <Welcome />
       <TitleBar />
       <Toolbar />
       <FindBar />
@@ -80,7 +82,7 @@ function Browser() {
       {!IS_TAURI && mock && (
         <div
           className="ov mock-ov"
-          style={{ position: "absolute", left: mock.x, top: mock.y, width: mock.view === "bookmark" ? 232 : 412, height: mock.view === "bookmark" ? 168 : 440, zIndex: 90 }}
+          style={{ position: "absolute", left: mock.x, top: mock.y, width: mock.view === "bookmark" ? 232 : 412, height: mock.view === "bookmark" ? 168 : mock.view === "settings" ? 404 : 440, zIndex: 90 }}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <OverlayContent view={mock.view as never} payload={mock.payload as never} />

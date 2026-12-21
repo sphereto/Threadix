@@ -27,7 +27,7 @@ export function Segmented<T extends string | number>({
   return (
     <div className="sg" role="radiogroup" aria-label={label}>
       {options.map((o) => (
-        <button key={String(o.value)} role="radio" aria-checked={o.value === value} className={o.value === value ? "on" : ""} onClick={() => onChange(o.value)}>
+        <button type="button" key={String(o.value)} role="radio" aria-checked={o.value === value} className={o.value === value ? "on" : ""} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}
@@ -36,7 +36,7 @@ export function Segmented<T extends string | number>({
 }
 
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
-  return <button className={`tg${on ? " on" : ""}`} role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
+  return <button type="button" className={`tg${on ? " on" : ""}`} role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
 }
 
 const ACCENT_NAMES: Record<string, string> = {
@@ -47,7 +47,7 @@ export function Swatches({ value, onChange }: { value: string; onChange: (c: str
   return (
     <div className="sw" role="radiogroup" aria-label="Accent color">
       {ACCENTS.map((c) => (
-        <button
+        <button type="button"
           key={c}
           role="radio"
           aria-checked={c === value}

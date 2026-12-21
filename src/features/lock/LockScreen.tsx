@@ -4,7 +4,10 @@ import { Icon } from "../../components/Icon";
 import { Segmented } from "../../components/Controls";
 import { PIN_LEN, RULE_TEXT, clock, problem, type SecretKind } from "./rules";
 import { refresh, setup, unlock, useLock } from "./state";
+import { WindowBar } from "./WindowBar";
+import { useWelcome } from "../flow/Welcome";
 import "./lock.css";
+import "../flow/flow.css";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -14,27 +17,6 @@ function Padlock() {
       <rect x="5" y="11" width="14" height="9" rx="2.5" />
       <path d="M8 11V8a4 4 0 0 1 8 0v3" />
     </svg>
-  );
-}
-
-/** Same window buttons as the title bar, so a locked app can still be minimised or closed. */
-function WindowBar() {
-  return (
-    <div className="bar lk-bar" data-tauri-drag-region>
-      <div className="brand" data-tauri-drag-region>
-        <i />
-        <span>Threadix</span>
-      </div>
-      <div className="tabs" data-tauri-drag-region />
-      <div className="wc">
-        <button className="ib" title="Minimize" aria-label="Minimize" onClick={() => call("win_minimize")}>
-          <Icon name="min" />
-        </button>
-        <button className="ib close" title="Close" aria-label="Close window" onClick={() => call("win_close")}>
-          <Icon name="close" />
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -148,6 +130,7 @@ function Setup() {
     setError("");
     try {
       await setup(secret);
+      useWelcome.setState({ open: true });
     } catch (e) {
       reset(msg(e));
     } finally {
@@ -177,6 +160,9 @@ function Setup() {
       )}
       <p className="lk-hint">{RULE_TEXT}</p>
       <Status error={error} busy={busy} />
+      {first !== null && (
+        <button type="button" className="flow-back" disabled={busy} onClick={() => reset()}>Back</button>
+      )}
     </>
   );
 }

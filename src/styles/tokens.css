@@ -54,7 +54,10 @@
   --focus-w: 2px; --focus-color: var(--ac-hi);
 
   --bar-h: 44px;
-  --nav-h: 52px;
+  --nav-h: 44px;
+  /* offsets that make the gap above the tabs, under them and under the address bar equal */
+  --bar-pt: var(--sp-2);
+  --nav-pb: var(--sp-2);
   --tab-h: 32px;
   --row-pad: 14px;
 }
@@ -87,7 +90,8 @@
   --tx2: #54525b;
   --tx3: #63616b;
   --ac-hi: var(--ac);
-  --ac-text: color-mix(in srgb, var(--ac) 52%, #101018);
+  --focus-color: var(--ac-text); /* pale accents would vanish as a ring on a light page */
+  --ac-text: color-mix(in srgb, var(--ac) 48%, #101018);
   --shadow-pop: 0 24px 56px rgba(30, 30, 50, .18), 0 2px 8px rgba(30, 30, 50, .1);
   --danger: #c0392b;
   --ok: #1c7a58;
@@ -97,8 +101,9 @@
 }
 
 :root[data-density="compact"] {
-  --bar-h: 38px;
-  --nav-h: 44px;
+  --bar-h: 36px;
+  --nav-h: 42px;
+  --nav-pb: var(--sp-1);
   --tab-h: 28px;
   --row-pad: 10px;
 }

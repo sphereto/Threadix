@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Row, Segmented } from "../../components/Controls";
+import { Flow } from "../../features/flow/Flow";
 import { call } from "../../lib/tauri";
 import { useApp } from "../../state/store";
 
@@ -34,6 +35,8 @@ export default function SiteData() {
   /** The button waiting for a second press: "" is "clear by time", otherwise a site's address. */
   const [armed, setArmed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The step of the clear-data flow; null when it is closed. */
+  const [step, setStep] = useState<number | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -47,6 +50,9 @@ export default function SiteData() {
 
   const clear = async (key: string, args: { origin?: string; range: Range }) => {
     if (armed !== key) return setArmed(key);
+    await run(args);
+  };
+  const run = async (args: { origin?: string; range: Range }) => {
     setArmed(null);
     setBusy(true);
     setError("");
@@ -65,11 +71,25 @@ export default function SiteData() {
   return (
     <>
       <Row title="Clear browsing data" hint="Signs you out of sites whose data changed in this time, and removes their saved copies. Each such site is cleared completely. Reload open pages afterwards">
-        <Segmented<Range> label="Time range" value={range} options={RANGES} onChange={(v) => { setRange(v); setArmed(null); }} />
-        <button className="btn" disabled={busy} onClick={() => clear("", { range })}>
-          {armed === "" ? "Confirm clear" : "Clear"}
-        </button>
+        <button className="btn" disabled={busy} onClick={() => (setArmed(null), setStep(0))}>Clear…</button>
       </Row>
+      {step !== null && (
+        <Flow
+          title={step === 0 ? "Clear browsing data" : "This can’t be undone"}
+          sub={step === 0 ? "Choose how far back to go." : "Sites whose data changed in this time are cleared completely, and you’re signed out of them. Reload open pages afterwards."}
+          step={step}
+          action={step === 0 ? "Continue" : "Clear data"}
+          onNext={() => {
+            if (step === 0) return setStep(1);
+            setStep(null);
+            void run({ range });
+          }}
+          onBack={step ? () => setStep(0) : undefined}
+          onClose={() => setStep(null)}
+        >
+          {step === 0 && <Segmented<Range> label="Time range" value={range} options={RANGES} onChange={setRange} />}
+        </Flow>
+      )}
       {error && <div className="rw" role="alert"><small>{error}</small></div>}
       <Row title="Stored by sites" hint={sites.length ? "Saved copies are encrypted" : "Nothing saved yet"}>
         <input className="field" value={filter} placeholder="Find a site" aria-label="Find a site" onChange={(e) => setFilter(e.target.value)} />
