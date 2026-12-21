@@ -18,7 +18,7 @@ const SIZE: Record<OverlayView, { w: number; h: number }> = {
 export const useOverlay = create<{ open: OverlayView | null }>(() => ({ open: null }));
 
 export function overlayHeight(view: OverlayView, rows: number, seps: number): number {
-  return SIZE[view].h || 6 + 28 + 12 + rows * 36 + seps * 11;
+  return SIZE[view].h || 6 + 28 + 16 + rows * 32 + seps * 9;
 }
 
 /** Open a popout under `anchor`, right-aligned to it. Resolves false if the click was a toggle-off. */

@@ -18,6 +18,7 @@ import "./styles/settings.css";
 import "./styles/downloads.css";
 import "./styles/panes.css";
 import "./styles/overlay.css";
+import "./styles/focus.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

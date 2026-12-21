@@ -1,0 +1,16 @@
+/* One focus style everywhere: a solid ring that follows the control's own shape.
+   Loaded last, so component files never define their own halo. */
+
+/* Text fields and fields made of several parts: the ring replaces the border. */
+.pill.focus, .srch:focus-within, .bc:focus-within, .nt .search:focus-within { outline: var(--focus-w) solid var(--focus-color); outline-offset: -1px; border-color: transparent; }
+
+/* Inside clipped containers the ring is drawn inwards so it is never cut off. */
+.card :focus-visible, .menu-pop button:focus-visible, .hrow .hgo:focus-visible, .tab:focus-visible, .tab.private:focus-visible, .tab :focus-visible { outline: var(--focus-w) solid var(--focus-color); outline-offset: -2px; }
+
+.field:focus, .card .field:focus, .dlg input:focus, .nt .wx input:focus, .nt .modal input:focus { outline: var(--focus-w) solid var(--focus-color); outline-offset: -1px; border-color: transparent; }
+
+/* The chosen swatch already has a ring of its own. */
+.sw button:focus-visible { outline-offset: 5px; }
+
+/* Segments sit tightly in their track, so their ring stays inside the segment. */
+.sg button:focus-visible { outline-offset: -2px; }

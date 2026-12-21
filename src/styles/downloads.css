@@ -1,32 +1,31 @@
 .dlpg .ct { max-width: 760px; margin: 0 auto; width: 100%; }
-.dlpg .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.fc { display: flex; gap: 6px; }
-.fc button { height: 30px; display: flex; align-items: center; padding: 0 12px; border-radius: 15px; font-size: 12px; color: var(--tx2); border: 1px solid var(--line); background: transparent; transition: background .12s, color .12s; }
+.dlpg .head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-5); flex-wrap: wrap; }
+.fc { display: flex; gap: var(--sp-3); }
+.fc button { height: var(--h-md); display: flex; align-items: center; padding: 0 var(--sp-4); border-radius: 999px; font-size: var(--fs-xs); color: var(--tx2); border: 1px solid var(--line); background: transparent; transition: background .12s, color .12s; }
 .fc button:hover { color: var(--tx); }
 .fc button.on { background: var(--s3); color: var(--tx); }
-.srch { height: 44px; border-radius: 22px; background: var(--s1); border: 1px solid var(--line); display: flex; align-items: center; gap: 12px; padding: 0 18px; color: var(--tx3); font-size: 14px; margin: 20px 0 14px; transition: border-color .15s, box-shadow .15s; }
-.srch:focus-within { border-color: color-mix(in srgb, var(--ac-hi) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac-hi) 16%, transparent); }
-.srch input { flex: 1; background: transparent; border: 0; outline: none; font-size: 14px; color: var(--tx); min-width: 0; }
+.srch { height: 44px; border-radius: 999px; background: var(--s1); border: 1px solid var(--line); display: flex; align-items: center; gap: var(--sp-4); padding: 0 var(--sp-5); color: var(--tx3); font-size: var(--fs-md); margin: 20px 0 var(--sp-4); transition: border-color .15s, box-shadow .15s; }
+.srch input { flex: 1; background: transparent; border: 0; outline: none; font-size: var(--fs-md); color: var(--tx); min-width: 0; }
 .srch input::placeholder { color: var(--tx3); opacity: 1; }
 
-.fi { width: 38px; height: 38px; flex: none; border-radius: 11px; background: var(--s3); display: flex; align-items: center; justify-content: center; font: 600 10px var(--font-ui); letter-spacing: .02em; color: var(--tx2); }
-.dr { display: flex; align-items: center; gap: 12px; padding: var(--row-pad) 16px; border-top: 1px solid var(--line); position: relative; }
+.fi { width: var(--h-lg); height: var(--h-lg); flex: none; border-radius: var(--r-3); background: var(--s3); display: flex; align-items: center; justify-content: center; font: 600 var(--fs-xs) var(--font-ui); letter-spacing: .02em; color: var(--tx2); }
+.dr { display: flex; align-items: center; gap: var(--sp-4); padding: var(--row-pad) var(--sp-5); border-top: 1px solid var(--line); position: relative; }
 .dr:first-child { border-top: 0; }
 .dr .m { flex: 1; min-width: 0; }
-.dr b { display: block; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dr small { display: block; margin-top: 2px; font-size: 12px; color: var(--tx2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dr b { display: block; font-weight: 500; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dr small { display: block; margin-top: var(--sp-1); font-size: var(--fs-xs); color: var(--tx2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dr small.er { color: var(--danger); }
 .dr.gone b { text-decoration: line-through; color: var(--tx3); }
-.pb2 { height: 4px; border-radius: 2px; background: var(--s3); margin-top: 8px; overflow: hidden; position: relative; }
+.pb2 { height: 4px; border-radius: 999px; background: var(--s3); margin-top: var(--sp-3); overflow: hidden; position: relative; }
 .pb2 i { display: block; height: 100%; background: var(--ac-hi); border-radius: 2px; transition: width .4s linear; }
 .pb2.ind i { width: 34%; position: absolute; animation: slide 1.3s var(--ease) infinite; }
-.menu-pop { position: absolute; right: 16px; top: calc(100% - 8px); z-index: 20; min-width: 190px; padding: 5px; border-radius: 12px; background: var(--s1); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); animation: pop-in .12s var(--ease); }
-.menu-pop button { width: 100%; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--tx); font-size: 12px; text-align: left; }
+.menu-pop { position: absolute; right: 16px; top: calc(100% - 8px); z-index: 20; min-width: 190px; padding: var(--sp-2); border-radius: var(--r-3); background: var(--s1); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); animation: pop-in .12s var(--ease); }
+.menu-pop button { width: 100%; height: var(--h-md); display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-2); background: transparent; color: var(--tx); font-size: var(--fs-xs); text-align: left; }
 .menu-pop button:hover { background: var(--s3); }
 .menu-pop button.danger { color: var(--danger); }
-.menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
-.empty { padding: 56px 16px; text-align: center; color: var(--tx3); }
-.empty b { display: block; color: var(--tx2); font-weight: 500; font-size: 14px; margin-bottom: 4px; }
-.empty .glyph { width: 44px; height: 44px; margin: 0 auto 14px; border-radius: 14px; background: var(--s2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--tx2); }
+.menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: var(--sp-2) var(--sp-1); }
+.empty { padding: 56px var(--sp-5); text-align: center; color: var(--tx3); }
+.empty b { display: block; color: var(--tx2); font-weight: 500; font-size: var(--fs-md); margin-bottom: var(--sp-2); }
+.empty .glyph { width: 44px; height: 44px; margin: 0 auto var(--sp-4); border-radius: var(--r-3); background: var(--s2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--tx2); }
 .empty .glyph .i { width: 20px; height: 20px; }
 .dlpg .card { overflow: visible; }
