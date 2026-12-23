@@ -36,7 +36,9 @@ threadix-storage = { path = "../crates/storage" }
 # T07: the Windows idle timer and page suspending. Already in the lockfile through Tauri.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation"] }
+windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
+# Search suggestions, over the Windows TLS stack and certificate store.
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
 windows-core = "0.62"
 
 [dev-dependencies]

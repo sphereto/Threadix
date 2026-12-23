@@ -7,7 +7,8 @@ mod find;
 mod idle;
 mod load_errors;
 mod monitor;
-mod navigation; // T08: which addresses a page may go to and which windows it may open
+mod navigation;
+mod omnibox; // search suggestions and the page picture behind them // T08: which addresses a page may go to and which windows it may open
 mod overlay;
 mod page_dialogs;
 mod permissions; // T08: what sites may use
@@ -168,6 +169,8 @@ pub fn run() {
             context_menu::context_menu_choose,
             page_dialogs::page_dialog_answer,
             find::view_find,
+            omnibox::search_suggest,
+            omnibox::view_snapshot,
             monitor::monitor_log,
             monitor::monitor_configure,
             monitor::monitor_status,

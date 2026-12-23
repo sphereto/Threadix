@@ -24,8 +24,8 @@ Add it to `rows` to show it in Settings → Shortcuts. Put it in `reserved` or `
 
 Ctrl+N and Ctrl+Shift+W need several windows (planned as its own task). Ctrl+S, Ctrl+U, Ctrl+O and Ctrl+Shift+R /
 Ctrl+F5 are not mapped, so the web engine's own handling applies, if it has any. F1, F7, F10, Shift+Esc,
-Ctrl+Shift+M and Ctrl+Enter / Alt+Enter in the address bar are not built. Ctrl+Shift+A opens the AI panes (in
-Chrome it is tab search).
+Ctrl+Shift+M is not built. In the address bar Enter uses the current tab, and Ctrl+Enter or Alt+Enter opens a
+new one (Chrome uses Ctrl+Enter to add www and .com). Ctrl+Shift+A opens the AI panes (in Chrome it is tab search).
 
 ## Sources
 

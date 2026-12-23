@@ -41,14 +41,20 @@ with sync_playwright() as p:
     sel=pg.evaluate("(() => { const i=document.querySelector('input[aria-label=\"Search or enter address\"]'); return [i.value, i.selectionStart, i.selectionEnd, i.value.length] })()")
     check("ctrl+L shows full url, fully selected", sel[0]=="https://example.com/docs" and sel[1]==0 and sel[2]==sel[3], sel)
     pg.keyboard.press("Escape"); pg.keyboard.press("Escape")
-    created=calls("view_create")
-    docs=[c["args"]["args"] for c in created if c["args"]["args"]["url"]=="https://example.com/docs"]
-    check("view_create issued with https url + visible", len(docs)==1 and docs[0]["visible"] and docs[0]["w"]>800, created)
-    # 3. plain text becomes a search (duckduckgo)
+    moved=[c for c in calls("view_navigate") if "https://example.com/docs" in str(c)]
+    check("Enter uses the current tab", len(moved)==1, calls("view_navigate"))
+    # 3. plain text becomes a search (Google)
     pg.keyboard.press("Control+t"); pg.wait_for_timeout(300)
     pg.keyboard.type("best pasta recipe"); pg.keyboard.press("Enter"); pg.wait_for_timeout(500)
     urls=[c["args"]["args"]["url"] for c in calls("view_create")]
-    check("text query → DuckDuckGo search url", any("duckduckgo.com/?q=best%20pasta%20recipe" in u for u in urls), urls)
+    check("text query → Google search url", any("google.com/search?q=best%20pasta%20recipe" in u for u in urls), urls)
+    box='input[aria-label="Search or enter address"]'
+    n=pg.locator(".tab:not([aria-hidden])").count()
+    pg.click(box); pg.keyboard.type("how to fix your iph"); pg.wait_for_timeout(400)
+    check("search suggestions are listed", pg.locator(".sug-row", has_text="screen is frozen").count()==1)
+    pg.keyboard.press("Control+Enter"); pg.wait_for_timeout(400)
+    check("Ctrl+Enter opens a new tab", pg.locator(".tab:not([aria-hidden])").count()==n+1)
+    pg.keyboard.press("Control+w"); pg.wait_for_timeout(300)
     # 4. keyboard: ctrl+w closes, ctrl+shift+t reopens
     n0=pg.locator(".tab:not([aria-hidden])").count()
     pg.keyboard.press("Control+w"); pg.wait_for_timeout(250)

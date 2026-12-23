@@ -59,6 +59,9 @@ H.kv_get = ({ key }: any) => {
 };
 H.kv_set = ({ key, value }: any) => localStorage.setItem("threadix:kv-" + key, value);
 H.downloads_list = () => (demo ? DEMO_DL : []);
+// The browser preview has no network or native pages: a few fixed suggestions, no picture.
+H.search_suggest = ({ query }: any) => (String(query).startsWith("how to fix") ? [`${query}one if the screen is frozen`, `${query}one battery draining fast`] : []);
+H.view_snapshot = () => null;
 H.app_info = () => ({ version: "0.1.0", tauri: "2.13", os: "browser", arch: "preview" });
 H.app_stats = () => ({ memoryBytes: 412 * 1048576, processes: 6 });
 H.win_toggle_maximize = () => false;

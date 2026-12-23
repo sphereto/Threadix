@@ -1,19 +1,25 @@
 import { record } from "../lib/timing";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { inlineCompletion, matchHistory, maySuggest, type Completion } from "../lib/omnibox";
+import { isPrivate } from "../lib/private";
 import { call } from "../lib/tauri";
-import { ENGINES, displayUrl, hostOf, internalUrlFor, resolveInput } from "../lib/url";
+import { ENGINES, displayUrl, hostOf, internalUrlFor, resolveInput, searchUrl } from "../lib/url";
 import { inSessions, useApp } from "../state/store";
+import { hasView, tabLabel } from "../state/native";
+import { usePageShot } from "../state/pageshot";
 import { useSettings } from "../state/settings";
 import { Favicon } from "./Favicon";
 import { Icon, type IconName } from "./Icon";
 
 interface Suggestion {
   id: string;
-  kind: "go" | "tab" | "bookmark" | "history" | "command";
+  kind: "go" | "suggest" | "tab" | "bookmark" | "history" | "command";
   title: string;
   sub?: string;
   tag: string;
   icon?: IconName;
+  /** what the box shows while this row is chosen with the arrow keys */
+  fill: string;
   /** `here`: use the current tab instead of opening a new one */
   run(here: boolean): void;
 }
@@ -27,7 +33,7 @@ const COMMANDS: { words: string[]; title: string; icon: IconName; run: () => voi
   { words: ["shortcuts", "keyboard", "keys"], title: "Keyboard shortcuts", icon: "gear", run: () => useApp.getState().openInternal("settings", "shortcuts") },
 ];
 
-export function buildSuggestions(raw: string): Suggestion[] {
+export function buildSuggestions(raw: string, completion: Completion | null = null, remote: string[] = []): Suggestion[] {
   const q = raw.trim();
   if (!q) return [];
   const s = useApp.getState();
@@ -36,59 +42,105 @@ export function buildSuggestions(raw: string): Suggestion[] {
   const out: Suggestion[] = [];
   const seen = new Set<string>();
   const add = (x: Suggestion) => {
-    if (out.length < 9 && !seen.has(x.id)) {
+    if (!seen.has(x.id)) {
       seen.add(x.id);
       out.push(x);
     }
   };
+  const search = (text: string, id: string, kind: "go" | "suggest") => {
+    const url = searchUrl(text, engine);
+    add({ id, kind, title: text, fill: text, sub: kind === "go" ? `${ENGINES[engine].name} search` : undefined, tag: kind === "go" ? "Search" : "", icon: "search", run: (here) => s.go(url, here) });
+  };
 
+  // The first row is what Enter does.
   const r = resolveInput(q, engine);
-  if (r && r.type === "url") {
-    add({ id: "go", kind: "go", title: displayUrl(r.url), sub: "Open in a new tab", tag: "Go", icon: "globe", run: (here) => s.go(r.url, here) });
-  } else if (r && r.type === "internal") {
-    add({ id: "go", kind: "go", title: r.kind === "workstation" ? "AI panes" : r.kind, sub: internalUrlFor(r.kind), tag: "Go", icon: "gear", run: () => s.openAddress(q) });
+  if (completion) {
+    add({ id: "url:" + completion.url, kind: "go", title: completion.title || displayUrl(completion.url), sub: displayUrl(completion.url), fill: completion.text, tag: "Go", icon: "globe", run: (here) => s.go(completion.url, here) });
+    if (r?.type === "search") search(q, "search", "go");
+  } else if (r?.type === "url") {
+    add({ id: "url:" + r.url, kind: "go", title: displayUrl(r.url), fill: raw, tag: "Go", icon: "globe", run: (here) => s.go(r.url, here) });
+  } else if (r?.type === "internal") {
+    add({ id: "go", kind: "go", title: r.kind === "workstation" ? "AI panes" : r.kind, sub: internalUrlFor(r.kind), fill: raw, tag: "Go", icon: "gear", run: () => s.openAddress(q) });
+  } else {
+    search(q, "search", "go");
   }
-  add({
-    id: "search",
-    kind: "go",
-    title: q,
-    sub: `Search ${ENGINES[engine].name} in a new tab`,
-    tag: "Search",
-    icon: "search",
-    run: (here) => s.go(ENGINES[engine].url.replace("%s", encodeURIComponent(q)), here),
-  });
 
-  for (const c of COMMANDS) {
-    if (c.words.some((w) => w.startsWith(lq) && lq.length >= 2) || c.title.toLowerCase().includes(lq)) {
-      add({ id: "cmd:" + c.title, kind: "command", title: c.title, tag: "Action", icon: c.icon, run: c.run });
-    }
+  for (const text of remote.filter((x) => x.toLowerCase() !== lq).slice(0, 6)) search(text, "suggest:" + text, "suggest");
+
+  const open = s.tabs.filter((t) => !(t.id === s.activeId && !inSessions(s)) && (t.title.toLowerCase().includes(lq) || t.url.toLowerCase().includes(lq)));
+  for (const t of open.slice(0, 2)) {
+    add({ id: "tab:" + t.id, kind: "tab", title: t.title, sub: t.url ? displayUrl(t.url) : internalUrlFor(t.kind), fill: t.url || internalUrlFor(t.kind), tag: "Switch to tab", run: () => s.activate(t.id) });
   }
-  for (const t of s.tabs) {
-    if (t.id === s.activeId && !inSessions(s)) continue;
-    if (t.title.toLowerCase().includes(lq) || t.url.toLowerCase().includes(lq)) {
-      add({ id: "tab:" + t.id, kind: "tab", title: t.title, sub: t.url ? displayUrl(t.url) : internalUrlFor(t.kind), tag: "Switch to tab", run: () => s.activate(t.id) });
-    }
-  }
+  let local = 0;
   for (const b of s.bookmarks) {
-    if (b.title.toLowerCase().includes(lq) || b.url.toLowerCase().includes(lq)) {
-      add({ id: "url:" + b.url, kind: "bookmark", title: b.title, sub: displayUrl(b.url), tag: "Bookmark", icon: "star", run: (here) => s.go(b.url, here) });
+    if (local >= 2) break;
+    if ((b.title.toLowerCase().includes(lq) || b.url.toLowerCase().includes(lq)) && !seen.has("url:" + b.url)) {
+      local++;
+      add({ id: "url:" + b.url, kind: "bookmark", title: b.title, sub: displayUrl(b.url), fill: b.url, tag: "Bookmark", icon: "star", run: (here) => s.go(b.url, here) });
     }
   }
-  let hist = 0;
-  for (const h of s.history) {
-    if (hist >= 5) break;
-    if (h.title.toLowerCase().includes(lq) || h.url.toLowerCase().includes(lq)) {
-      hist++;
-      add({ id: "url:" + h.url, kind: "history", title: h.title || hostOf(h.url), sub: displayUrl(h.url), tag: "History", run: (here) => s.go(h.url, here) });
+  for (const h of matchHistory(q, s.history, 8)) {
+    if (local >= 4) break;
+    if (seen.has("url:" + h.url)) continue;
+    local++;
+    add({ id: "url:" + h.url, kind: "history", title: h.title || hostOf(h.url), sub: displayUrl(h.url), fill: h.url, tag: "History", run: (here) => s.go(h.url, here) });
+  }
+  for (const c of COMMANDS) {
+    if (c.words.some((w) => w.startsWith(lq) && lq.length >= 3)) {
+      add({ id: "cmd:" + c.title, kind: "command", title: c.title, fill: raw, tag: "Action", icon: c.icon, run: c.run });
+      break;
     }
   }
-  return out;
+  return out.slice(0, 12);
+}
+
+const remoteCache = new Map<string, string[]>();
+
+/** Suggestions from Google for what is being typed. `null` turns them off. */
+function useRemoteSuggestions(query: string | null): string[] {
+  const [got, setGot] = useState<{ q: string; list: string[] }>({ q: "", list: [] });
+  useEffect(() => {
+    if (query === null) return;
+    const cached = remoteCache.get(query);
+    if (cached) return setGot({ q: query, list: cached });
+    let live = true;
+    const timer = setTimeout(() => {
+      call<string[]>("search_suggest", { query })
+        .then((list) => {
+          if (!list?.length) return;
+          if (remoteCache.size > 200) remoteCache.clear();
+          remoteCache.set(query, list);
+          if (live) setGot({ q: query, list });
+        })
+        .catch(() => {});
+    }, 80);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [query]);
+  if (query === null) return [];
+  if (got.q === query) return got.list;
+  // until the new answer arrives, keep the old rows that still fit, so the list does not jump
+  return got.list.filter((x) => x.toLowerCase().startsWith(query.toLowerCase()));
 }
 
 function fullValue(tab: ReturnType<typeof useApp.getState>["tabs"][number]): string {
   if (tab.kind === "web") return tab.url;
   if (tab.kind === "newtab") return "";
   return internalUrlFor(tab.kind);
+}
+
+/** As in Chrome, the part of a search suggestion you have not typed yet is bold. */
+function Rest({ text, q }: { text: string; q: string }) {
+  const typed = q.trimStart();
+  if (!text.toLowerCase().startsWith(typed.toLowerCase())) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, typed.length)}
+      <span className="m">{text.slice(typed.length)}</span>
+    </>
+  );
 }
 
 /** Typed text stands out inside a suggestion, so you can see why it matched. */
@@ -123,22 +175,39 @@ export function Omnibox() {
   const bookmarks = useApp((s) => s.bookmarks);
   const tabs = useApp((s) => s.tabs);
   const engine = useSettings((s) => s.searchEngine);
+  const suggestOn = useSettings((s) => s.searchSuggestions);
   const inputRef = useRef<HTMLInputElement>(null);
+  // no inline completion right after deleting, or it would come straight back
+  const [deleting, setDeleting] = useState(false);
 
   const open = omni.focused && omni.dirty && omni.value.trim().length > 0;
+  const completion = useMemo(() => (open && !deleting ? inlineCompletion(omni.value, history, bookmarks) : null), [open, deleting, omni.value, history, bookmarks]);
+  const remote = useRemoteSuggestions(open && suggestOn && !isPrivate(tab.id) && maySuggest(omni.value, engine) ? omni.value.trimStart() : null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const items = useMemo(() => {
     if (!open) return [];
     const start = performance.now();
-    const list = buildSuggestions(omni.value);
+    const list = buildSuggestions(omni.value, completion, remote);
     queueMicrotask(() => record("Address suggestions", performance.now() - start)); // not during drawing
     return list;
-  }, [open, omni.value, history, bookmarks, tabs, engine]);
+  }, [open, omni.value, completion, remote.join("\n"), history, bookmarks, tabs, engine]);
   const showPanel = open && items.length > 0;
 
+  // A native page would cover the dropdown, so it is hidden meanwhile and a picture of it shown instead.
+  const shot = useRef<Promise<void>>(Promise.resolve());
+  const takeShot = () => {
+    const label = tabLabel(tab.id);
+    shot.current = !away && tab.kind === "web" && hasView(label) ? usePageShot.getState().take(label) : Promise.resolve();
+  };
+
   useEffect(() => {
-    setBlocker("omnibox", showPanel);
-    return () => setBlocker("omnibox", false);
+    if (!showPanel) return;
+    let live = true;
+    void shot.current.then(() => live && setBlocker("omnibox", true));
+    return () => {
+      live = false;
+      setBlocker("omnibox", false);
+    };
   }, [showPanel, setBlocker]);
 
   // focus requests (Ctrl+L, new tab …) — pull keyboard focus back from a native page first
@@ -155,6 +224,14 @@ export function Omnibox() {
     };
   }, [nonce]);
 
+  const picked = showPanel && omni.sel > 0 ? items[omni.sel] : undefined;
+
+  // the completed part is selected, so the next letter types over it
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (el && completion && !picked && document.activeElement === el) el.setSelectionRange(omni.value.length, completion.text.length);
+  }, [completion, picked, omni.value]);
+
   // Select-all the moment focus lands. A layout effect runs synchronously after the commit — before the
   // next keystroke can be processed — whereas a requestAnimationFrame let fast typing race the selection
   // (first character typed, then selected, then overwritten by the second).
@@ -163,31 +240,48 @@ export function Omnibox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [omni.focused]);
 
-  const shown = omni.focused ? omni.value : away ? "" : tab.kind === "web" ? displayUrl(tab.url) : tab.kind === "newtab" ? "" : internalUrlFor(tab.kind);
+  const typed = picked ? picked.fill : (completion?.text ?? omni.value);
+  const shown = omni.focused ? typed : away ? "" : tab.kind === "web" ? displayUrl(tab.url) : tab.kind === "newtab" ? "" : internalUrlFor(tab.kind);
   const secure = !omni.focused && !away && tab.kind === "web" && tab.url.startsWith("https://");
 
-  /** Enter opens a new tab; Alt+Enter (or Ctrl+Enter) uses the current one. */
-  const commit = (here: boolean) => {
-    const pick = items[omni.sel];
-    if (pick) pick.run(here);
-    else if (omni.value.trim()) useApp.getState().openAddress(omni.value, here);
+  const done = () => {
     setOmni({ focused: false, dirty: false, value: "" });
     inputRef.current?.blur();
   };
 
+  /** Enter uses this tab; Ctrl+Enter (or Alt+Enter) opens a new one. */
+  const commit = (newTab: boolean) => {
+    const here = !newTab && !away;
+    const pick = items[omni.sel];
+    if (pick) pick.run(here);
+    else if (omni.value.trim()) useApp.getState().openAddress(omni.value, here);
+    done();
+    if (here) useApp.setState((s) => ({ pageFocusNonce: s.pageFocusNonce + 1 }));
+  };
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      if (!items.length) return;
+    if (e.nativeEvent.isComposing) return;
+    const move = e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey) ? 1 : e.key === "ArrowUp" || e.key === "Tab" ? -1 : 0;
+    if (move && !e.ctrlKey && !e.altKey) {
+      if (!showPanel) return;
       e.preventDefault();
-      const n = items.length;
-      setOmni({ sel: (omni.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n });
+      setOmni({ sel: (omni.sel + move + items.length) % items.length });
     } else if (e.key === "Enter") {
       e.preventDefault();
       commit(e.ctrlKey || e.metaKey || e.altKey);
+    } else if ((e.key === "ArrowRight" || e.key === "End") && !e.shiftKey && (completion || picked)) {
+      setOmni({ value: typed, sel: 0 }); // accept what is shown and go on editing it
+    } else if (e.key === "Delete" && e.shiftKey && picked?.kind === "history") {
+      e.preventDefault();
+      useApp.setState((s) => ({ history: s.history.filter((h) => h.url !== picked.fill) }));
+      setOmni({ sel: 0 });
     } else if (e.key === "Escape") {
       e.preventDefault();
-      if (omni.dirty) setOmni({ value: away ? "" : fullValue(tab), dirty: false, sel: 0 });
-      else {
+      if (picked) setOmni({ sel: 0 });
+      else if (omni.dirty) {
+        setOmni({ value: away ? "" : fullValue(tab), dirty: false, sel: 0 });
+        requestAnimationFrame(() => document.activeElement === inputRef.current && inputRef.current?.select()); // select() would take focus back
+      } else {
         inputRef.current?.blur();
         useApp.setState((s) => ({ pageFocusNonce: s.pageFocusNonce + 1 }));
       }
@@ -210,10 +304,24 @@ export function Omnibox() {
         aria-expanded={showPanel}
         aria-autocomplete="list"
         placeholder="Search or enter address"
-        title="Enter opens a new tab. Alt+Enter uses this tab."
-        onFocus={() => setOmni({ focused: true, value: away ? "" : fullValue(tab), dirty: false, sel: 0 })}
+        title="Enter uses this tab. Ctrl+Enter opens a new one."
+        // first click selects the whole address, the next one places the cursor
+        onMouseDown={(e) => {
+          if (document.activeElement !== e.currentTarget) {
+            e.preventDefault();
+            e.currentTarget.focus();
+          }
+        }}
+        onFocus={() => {
+          takeShot();
+          setOmni({ focused: true, value: away ? "" : fullValue(tab), dirty: false, sel: 0 });
+        }}
         onBlur={() => setOmni({ focused: false, dirty: false })}
-        onChange={(e) => setOmni({ value: e.target.value, dirty: true, sel: 0 })}
+        onChange={(e) => {
+          if (!showPanel) takeShot();
+          setDeleting((e.nativeEvent as InputEvent).inputType?.startsWith("delete") ?? false);
+          setOmni({ value: e.target.value, dirty: true, sel: 0 });
+        }}
         onKeyDown={onKeyDown}
       />
       <NavButtons nav={nav} tab={tab} />
@@ -225,20 +333,23 @@ export function Omnibox() {
               role="option"
               aria-selected={i === omni.sel}
               className={`sug-row${i === omni.sel ? " on" : ""}`}
-              onMouseMove={() => i !== omni.sel && setOmni({ sel: i })}
+              onMouseDown={(e) => e.button === 1 && e.preventDefault()}
               onClick={(e) => {
-                useApp.getState().setOmni({ sel: i });
-                it.run(e.ctrlKey || e.metaKey || e.altKey);
-                setOmni({ focused: false, dirty: false, value: "" });
-                inputRef.current?.blur();
+                it.run(!(e.ctrlKey || e.metaKey || e.altKey) && !away);
+                done();
+              }}
+              onAuxClick={(e) => {
+                if (e.button !== 1) return;
+                it.run(false);
+                done();
               }}
             >
               <span className="gi">{it.icon ? <Icon name={it.icon} /> : <Favicon letter={it.title} />}</span>
               <span className="t">
-                <b>{it.kind === "tab" || it.kind === "history" || it.kind === "bookmark" ? <Hl text={it.title} q={omni.value} /> : it.title}</b>
+                <b>{it.kind === "suggest" ? <Rest text={it.title} q={omni.value} /> : it.kind === "tab" || it.kind === "history" || it.kind === "bookmark" ? <Hl text={it.title} q={omni.value} /> : it.title}</b>
                 {it.sub && <small>{it.kind === "tab" || it.kind === "history" || it.kind === "bookmark" ? <Hl text={it.sub} q={omni.value} /> : it.sub}</small>}
               </span>
-              <span className="tag">{it.tag}</span>
+              {it.tag && <span className="tag">{it.tag}</span>}
             </div>
           ))}
         </div>

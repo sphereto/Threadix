@@ -148,6 +148,9 @@ export function SettingsPage({ section }: { section?: string }) {
             <Row title="Clear data on exit" hint="Cookies and site data are removed when you quit">
               <Toggle label="Clear data on exit" on={s.clearOnExit} onChange={(v) => set("clearOnExit", v)} />
             </Row>
+            <Row title="Search suggestions from Google" hint="Sends what you type in the address bar to Google. Never in private tabs, and never addresses">
+              <Toggle label="Search suggestions from Google" on={s.searchSuggestions} onChange={(v) => set("searchSuggestions", v)} />
+            </Row>
             <Row title="Send Do Not Track" hint="Asks sites not to follow you (also sets Global Privacy Control)">
               <Toggle label="Send Do Not Track" on={s.sendDnt} onChange={(v) => set("sendDnt", v)} />
             </Row>

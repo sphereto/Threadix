@@ -7,7 +7,7 @@
 const COMMANDS: &[&str] = &[
     // native web views
     "view_create", "view_layout", "view_navigate", "view_reload", "view_stop", "view_history",
-    "view_close", "view_close_prefix", "view_focus", "view_devtools", "view_print", "view_mute", "context_menu_choose", "page_dialog_answer", "view_find", "monitor_log", "monitor_configure", "monitor_status", "monitor_open_folder", "monitor_clear", "view_eval", "ui_focus",
+    "view_close", "view_close_prefix", "view_focus", "view_devtools", "view_print", "view_mute", "context_menu_choose", "page_dialog_answer", "view_find", "search_suggest", "view_snapshot", "monitor_log", "monitor_configure", "monitor_status", "monitor_open_folder", "monitor_clear", "view_eval", "ui_focus",
     "view_retry",
     // diagnostics (T07)
     "diag_report",

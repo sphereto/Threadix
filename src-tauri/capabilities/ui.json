@@ -10,6 +10,8 @@
     "allow-context-menu-choose",
     "allow-page-dialog-answer",
     "allow-view-find",
+    "allow-search-suggest",
+    "allow-view-snapshot",
     "allow-monitor-log",
     "allow-monitor-configure",
     "allow-monitor-status",

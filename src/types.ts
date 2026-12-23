@@ -28,6 +28,7 @@ export interface Settings {
   paneCount: 2 | 3 | 4;
   syncScroll: boolean;
   searchEngine: EngineId;
+  searchSuggestions: boolean; // ask Google for suggestions while typing in the address bar
   startup: "restore" | "newtab" | "page";
   startUrl: string;
   userName: string;
@@ -58,7 +59,8 @@ export const DEFAULT_SETTINGS: Settings = {
   zoom: {},
   paneCount: 3,
   syncScroll: false,
-  searchEngine: "duckduckgo",
+  searchEngine: "google",
+  searchSuggestions: true,
   startup: "restore",
   startUrl: "",
   userName: "",
