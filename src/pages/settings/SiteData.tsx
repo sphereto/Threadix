@@ -7,12 +7,7 @@ import { useApp } from "../../state/store";
 type Site = {
   origin: string;
   jar: string;
-  localItems: number;
-  databases: number;
-  skipped: string[];
-  bytes: number;
   cookies: number;
-  updatedAt: number;
 };
 type Range = "hour" | "day" | "week" | "all";
 
@@ -23,7 +18,6 @@ const RANGES: { value: Range; label: string }[] = [
   { value: "all", label: "All time" },
 ];
 
-const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Settings → Site data (T10). */
@@ -70,13 +64,13 @@ export default function SiteData() {
 
   return (
     <>
-      <Row title="Clear browsing data" hint="Signs you out of sites whose data changed in this time, and removes their saved copies. Each such site is cleared completely. Reload open pages afterwards">
+      <Row title="Clear browsing data" hint="Removes cookies, cache and site data stored in the chosen time, which can sign you out. Reload open pages afterwards">
         <button className="btn" disabled={busy} onClick={() => (setArmed(null), setStep(0))}>Clear…</button>
       </Row>
       {step !== null && (
         <Flow
           title={step === 0 ? "Clear browsing data" : "This can’t be undone"}
-          sub={step === 0 ? "Choose how far back to go." : "Sites whose data changed in this time are cleared completely, and you’re signed out of them. Reload open pages afterwards."}
+          sub={step === 0 ? "Choose how far back to go." : "Data stored in this time is removed, and you may be signed out. Reload open pages afterwards."}
           step={step}
           action={step === 0 ? "Continue" : "Clear data"}
           onNext={() => {
@@ -91,13 +85,12 @@ export default function SiteData() {
         </Flow>
       )}
       {error && <div className="rw" role="alert"><small>{error}</small></div>}
-      <Row title="Stored by sites" hint={sites.length ? "Saved copies are encrypted" : "Nothing saved yet"}>
+      <Row title="Sites with cookies" hint={sites.length ? count(sites.length, "site") : "Nothing stored yet"}>
         <input className="field" value={filter} placeholder="Find a site" aria-label="Find a site" onChange={(e) => setFilter(e.target.value)} />
       </Row>
       {shown.map((s) => {
         const key = `${s.jar} ${s.origin}`;
-        const parts = [where(s.jar), count(s.cookies, "cookie"), count(s.localItems, "stored item"), count(s.databases, "database"), size(s.bytes)];
-        if (s.skipped.length) parts.push(`not kept after lock: ${s.skipped.join(", ")}`);
+        const parts = [where(s.jar), count(s.cookies, "cookie")];
         return (
           <Row key={key} title={s.origin} hint={parts.join(" · ")}>
             <button className="btn" disabled={busy} aria-label={`Clear data of ${s.origin}`} onClick={() => clear(key, { origin: s.origin, range: "all" })}>

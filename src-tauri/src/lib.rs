@@ -7,8 +7,8 @@ mod find;
 mod idle;
 mod load_errors;
 mod monitor;
-mod navigation;
-mod omnibox; // search suggestions and the page picture behind them // T08: which addresses a page may go to and which windows it may open
+mod navigation; // T08: which addresses a page may go to and which windows it may open
+mod omnibox; // search suggestions and the page picture behind them
 mod overlay;
 mod page_dialogs;
 mod permissions; // T08: what sites may use
@@ -47,10 +47,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(downloads::Downloads::load(&store));
     app.manage(store);
     workspace::install(&handle); // T06: needs Store and Security; BEFORE vault so its lock hook runs first
-    sitedata::install(&handle); // T10: BEFORE vault so its lock hook reads pages before the wipe
+    sitedata::install(&handle); // T10
     vault::install(&handle); // T05: needs Store, Security and Downloads managed
     diag::install(&handle); // T07: logs lock and unlock
     permissions::install(&handle); // T08: a lock denies what is waiting
+    if let Some(sec) = app.try_state::<security::Security>() {
+        // After every lock and unlock hook is in place. A damaged lock file keeps the app shut.
+        let _ = sec.open_without_password();
+    }
     app.manage(overlay::OverlayState::default());
     app.manage(app::Stats::default());
     app.manage(util::RateLimit::default());
@@ -232,11 +236,10 @@ pub fn run() {
         ]))
         .build(tauri::generate_context!())
         .expect("error while building Threadix")
-        // T05: quitting saves logins and clears the engine's data first (see vault.rs).
+        // T05: quitting keeps (or forgets) logins and saves first (see vault.rs).
         .run(|app, event| {
             window_state::on_run_event(app, &event);
             monitor::on_run_event(&event);
-            sitedata::on_run_event(app, &event); // T10: "forget logins on exit"
             vault::on_run_event(app, &event);
         });
 }

@@ -253,7 +253,6 @@ export const useApp = create<AppState>((set, get) => ({
     const tab = get().tabs.find((t) => t.id === id);
     if (!tab) return;
     if (tab.kind !== "newtab" && !isPrivate(id)) set((s) => ({ closed: [{ kind: tab.kind, url: tab.url, title: tab.title } as ClosedTab, ...s.closed].slice(0, MAX_CLOSED) }));
-    if (tab.kind !== "newtab" && !isPrivate(id)) toast("Tab closed", 6000, () => (dismissToast(), get().reopenClosed()));
     clearTimeout(syncTimers.get(id));
     syncTimers.delete(id);
     // The page's native view is closed by the view manager once the tab has left the workspace.

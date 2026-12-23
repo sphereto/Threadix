@@ -19,7 +19,7 @@ pub use lock::Status;
 use serde::Serialize;
 use serde_json::json;
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Mutex, MutexGuard, PoisonError,
@@ -30,7 +30,11 @@ use tauri::{
     ipc::{Invoke, InvokeBody},
     AppHandle, Manager, Runtime,
 };
-use threadix_security::keystore::VaultKey;
+use threadix_security::{
+    keystore::{random_secret, VaultKey},
+    secret::KdfParams,
+};
+use threadix_storage::fsutil::atomic_write;
 use zeroize::Zeroizing;
 
 use crate::{overlay, util};
@@ -41,6 +45,18 @@ pub enum Reason {
     User,
     Idle,
 }
+
+/// With no password the secret is 256 random bits kept beside the data, so a slow derivation
+/// would protect nothing and only delay the start.
+const LIGHT: KdfParams = KdfParams {
+    m_cost_kib: 1024,
+    t_cost: 1,
+    p_cost: 1,
+};
+
+/// Holds that random secret. It exists only while no password is set: the data is then NOT
+/// protected from anyone who can read the folder.
+const OPEN_KEY: &str = "open.key";
 
 type Hook = Box<dyn Fn(Reason) + Send + Sync>;
 type UnlockHook = Box<dyn Fn() + Send + Sync>;
@@ -55,6 +71,9 @@ pub struct Security {
     lock: Mutex<Result<lock::Lock, String>>,
     /// Mirror of "a key is held", readable by the gate without waiting for a slow unlock.
     unlocked: AtomicBool,
+    open_key: PathBuf,
+    /// The derivation cost for a password the person chooses.
+    strong: KdfParams,
     views: Mutex<gate::Views>,
     hooks: Mutex<Vec<Hook>>,
     unlock_hooks: Mutex<Vec<UnlockHook>>,
@@ -65,11 +84,17 @@ pub struct Security {
 impl Security {
     /// Reads `config.json` in `dir`. Always starts locked.
     pub fn open(dir: &Path) -> Self {
-        Self::from(lock::Lock::open(dir.join("config.json")))
+        Self::from(
+            lock::Lock::open(dir.join("config.json")),
+            dir,
+            KdfParams::default(),
+        )
     }
 
-    fn from(lock: Result<lock::Lock, String>) -> Self {
+    fn from(lock: Result<lock::Lock, String>, dir: &Path, strong: KdfParams) -> Self {
         Self {
+            open_key: dir.join(OPEN_KEY),
+            strong,
             lock: Mutex::new(lock),
             unlocked: AtomicBool::new(false),
             views: Mutex::default(),
@@ -84,10 +109,48 @@ impl Security {
     }
 
     pub fn status(&self) -> Result<Status, String> {
-        guard(&self.lock)
+        let mut status = guard(&self.lock)
             .as_ref()
             .map(|l| l.status(lock::now_secs()))
-            .map_err(Clone::clone)
+            .map_err(Clone::clone)?;
+        status.protected &= !self.open_key.exists();
+        Ok(status)
+    }
+
+    pub fn has_password(&self) -> bool {
+        self.status().is_ok_and(|s| s.protected)
+    }
+
+    fn set_kdf(&self, kdf: KdfParams) {
+        if let Ok(l) = guard(&self.lock).as_mut() {
+            l.set_kdf(kdf);
+        }
+    }
+
+    fn write_open_key(&self) -> Result<String, String> {
+        let secret = random_secret().map_err(|e| e.to_string())?;
+        atomic_write(&self.open_key, secret.as_bytes()).map_err(|e| e.to_string())?;
+        Ok(secret)
+    }
+
+    /// At start: with no password set (a first run included), opens the app by itself.
+    pub fn open_without_password(&self) -> Result<(), String> {
+        let configured = self.status()?.configured;
+        if !configured {
+            let secret = Zeroizing::new(self.write_open_key()?);
+            self.set_kdf(LIGHT);
+            let done = self.setup(&secret);
+            self.set_kdf(self.strong);
+            return done.map(|_| ());
+        }
+        if let Ok(secret) = std::fs::read_to_string(&self.open_key) {
+            let secret = Zeroizing::new(secret);
+            // A left-over file from an interrupted change of password opens nothing.
+            if self.unlock(secret.trim()).is_err() {
+                let _ = std::fs::remove_file(&self.open_key);
+            }
+        }
+        Ok(())
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut lock::Lock) -> Result<T, String>) -> Result<T, String> {
@@ -116,8 +179,35 @@ impl Security {
         self.with(|l| l.unlock(secret, lock::now_secs()))
     }
 
-    pub fn change_secret(&self, old: &str, new: &str) -> Result<(), String> {
+    fn rewrap(&self, old: &str, new: &str) -> Result<(), String> {
         self.with(|l| l.change_secret(old, new, lock::now_secs()))
+    }
+
+    /// Changes the password. An empty `old` sets the first one, an empty `new` removes it.
+    /// The key file is written before the data is re-wrapped to it, and removed after the data
+    /// is re-wrapped away from it, so an interruption never leaves the data unopenable.
+    pub fn change_secret(&self, old: &str, new: &str) -> Result<(), String> {
+        let protected = self.has_password();
+        if new.is_empty() {
+            if !protected {
+                return Ok(());
+            }
+            let random = Zeroizing::new(self.write_open_key()?);
+            self.set_kdf(LIGHT);
+            let done = self.rewrap(old, &random);
+            self.set_kdf(self.strong);
+            if done.is_err() {
+                let _ = std::fs::remove_file(&self.open_key);
+            }
+            return done;
+        }
+        if protected {
+            return self.rewrap(old, new);
+        }
+        let random =
+            Zeroizing::new(std::fs::read_to_string(&self.open_key).map_err(|e| e.to_string())?);
+        self.rewrap(random.trim(), new)?;
+        std::fs::remove_file(&self.open_key).map_err(|e| e.to_string())
     }
 
     /// Closes the gate, runs the `on_lock` callbacks while the key is still held, then drops the
@@ -292,7 +382,7 @@ pub async fn security_unlock(app: AppHandle, secret: String) -> Result<Status, S
 
 #[tauri::command]
 pub async fn security_lock(app: AppHandle) -> Result<(), String> {
-    if !state(&app)?.status()?.configured {
+    if !state(&app)?.has_password() {
         return Err("No PIN or passphrase has been set up yet.".into());
     }
     lock(&app, Reason::User)
@@ -328,7 +418,11 @@ mod tests {
         }
     }
     fn open(dir: &Path) -> Security {
-        Security::from(lock::Lock::open_with(dir.join("config.json"), fast()))
+        Security::from(
+            lock::Lock::open_with(dir.join("config.json"), fast()),
+            dir,
+            fast(),
+        )
     }
 
     #[test]
@@ -457,6 +551,50 @@ mod tests {
     }
 
     #[test]
+    fn the_password_is_optional_and_can_be_added_and_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let key = {
+            let s = open(d.path());
+            s.open_without_password().unwrap();
+            assert!(s.is_unlocked() && !s.has_password());
+            s.with_key(|k| k.as_bytes().to_vec()).unwrap()
+        };
+        let same = |s: &Security| s.with_key(|k| k.as_bytes().to_vec()).unwrap() == key;
+
+        // the next start opens by itself, with the same key
+        let s = open(d.path());
+        s.open_without_password().unwrap();
+        assert!(same(&s));
+
+        s.change_secret("", "123456").unwrap();
+        assert!(s.has_password() && !d.path().join(OPEN_KEY).exists());
+        let s = open(d.path());
+        s.open_without_password().unwrap();
+        assert!(!s.is_unlocked(), "a password keeps it shut");
+        s.unlock("123456").unwrap();
+        assert!(same(&s));
+
+        assert!(s.change_secret("000000", "").is_err());
+        assert!(s.has_password(), "a wrong password removes nothing");
+        s.change_secret("123456", "").unwrap();
+        assert!(!s.has_password());
+        let s = open(d.path());
+        s.open_without_password().unwrap();
+        assert!(same(&s));
+    }
+
+    #[test]
+    fn a_stale_key_file_does_not_open_a_password() {
+        let d = tempfile::tempdir().unwrap();
+        open(d.path()).setup("123456").unwrap();
+        std::fs::write(d.path().join(OPEN_KEY), "left over").unwrap();
+        let s = open(d.path());
+        s.open_without_password().unwrap();
+        assert!(!s.is_unlocked() && s.has_password());
+        assert!(!d.path().join(OPEN_KEY).exists());
+    }
+
+    #[test]
     fn restores_only_views_that_were_showing() {
         let d = tempfile::tempdir().unwrap();
         let s = open(d.path());
@@ -478,7 +616,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(s.status().unwrap()).unwrap(),
             json!({"configured": false, "unlocked": false, "kind": null,
-                   "failedAttempts": 0, "retryAfterSecs": null})
+                   "failedAttempts": 0, "retryAfterSecs": null, "protected": false})
         );
         s.setup("correct horse battery").unwrap();
         let v = serde_json::to_value(s.status().unwrap()).unwrap();

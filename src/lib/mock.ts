@@ -250,6 +250,7 @@ const kindOf = (s: string) => (/^[0-9]{6}$/.test(s) ? "pin" : [...s].length >= 1
 const waitSecs = () => (sec.rec && sec.rec.until > Date.now() ? Math.ceil((sec.rec.until - Date.now()) / 1000) : null);
 const status = () => ({
   configured: !!sec.rec,
+  protected: !!sec.rec,
   unlocked: sec.unlocked,
   kind: sec.rec?.kind ?? null,
   failedAttempts: sec.rec?.failed ?? 0,
@@ -298,6 +299,19 @@ H.security_lock = () => {
 };
 H.security_change_secret = async ({ old, new: next }: any) => {
   if (!sec.unlocked) throw "locked";
+  if (next === "") {
+    if (!sec.rec) return;
+    await tryOnce(String(old));
+    sec.rec = null;
+    localStorage.removeItem(LOCK_KEY);
+    return;
+  }
+  if (!sec.rec) {
+    const first = kindOf(String(next));
+    if (!first) throw BAD_SECRET;
+    sec.rec = { hash: await sha(next), kind: first, failed: 0, until: 0 };
+    return saveLock();
+  }
   const kind = kindOf(String(next));
   if (!kind) throw BAD_SECRET;
   await tryOnce(String(old));

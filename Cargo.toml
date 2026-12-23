@@ -28,6 +28,10 @@ all = { level = "warn", priority = -1 }
 # Dependencies are slow in debug builds; optimise them even in dev.
 opt-level = 2
 
+# The password derivation is the slow part of unlocking: build it for speed, not size.
+[profile.release.package.argon2]
+opt-level = 3
+
 [profile.release]
 lto = true
 opt-level = "s"

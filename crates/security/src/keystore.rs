@@ -56,6 +56,12 @@ pub struct Keystore {
     new_kdf: KdfParams,
 }
 
+/// A random secret for running without a password: 256 bits, as text.
+pub fn random_secret() -> Result<String> {
+    let bytes: [u8; 32] = crypto::random()?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 fn write_cfg(path: &Path, cfg: &ConfigFile) -> Result<()> {
     Ok(atomic_write(path, &serde_json::to_vec_pretty(cfg)?)?)
 }
@@ -73,6 +79,11 @@ impl Keystore {
             Err(e) => return Err(e.into()),
         };
         Ok(Self { path, cfg, new_kdf })
+    }
+
+    /// The cost used the next time a secret is set or changed.
+    pub fn set_new_kdf(&mut self, kdf: KdfParams) {
+        self.new_kdf = kdf;
     }
 
     pub fn is_configured(&self) -> bool {

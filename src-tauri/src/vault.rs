@@ -1,17 +1,16 @@
-//! Saved logins and the web engine's working data.
+//! Logins and the web engine's data.
 //!
-//! While the app runs, the engine (WebView2) keeps cookies, cache and local storage in a *working
-//! folder* on the computer's disk. That folder is not part of the data folder and is treated as
-//! disposable:
+//! The engine (WebView2) keeps cookies, cache and site storage in its own folder and that folder
+//! **stays on disk**, as in any browser: locking and quitting do not clear it, so people stay
+//! signed in. Cookies and saved passwords in it are encrypted by the engine for the Windows
+//! account, so a portable copy taken to another PC is signed out there.
 //!
-//! * **Lock and exit:** logins are read out of the live pages and sealed into `vault.bin`
-//!   (encrypted, with a backup), then the engine's data is cleared.
-//! * **Unlock:** the saved logins are put back before the pages need them.
-//! * **Start:** whatever a crash or a forced quit left in the working folder is deleted, and so is
-//!   the plain profile older builds kept (`ThreadixData/webview`, `%LOCALAPPDATA%/app.threadix.browser`).
-//!
-//! Cookie jars: every shared tab uses one jar (`@shared`); every isolated session has its own,
-//! named by its id. "Forget saved logins on exit" deletes the vault instead of saving into it.
+//! * **Installed:** `%LOCALAPPDATA%\\Threadix\\work\\<key>`. **Portable:** `<data folder>\\engine`.
+//! * **Upgrading:** older builds kept logins in `vault.bin` and cleared the engine. What is in the
+//!   vault is put into the engine once, after the next unlock, and then removed from the vault (a
+//!   copy stays as `vault.before-upgrade.bin`).
+//! * **Quit:** cookies that would die with the engine (no expiry date) are given 30 days.
+//! * **"Forget saved logins on exit" / "Clear data on exit":** the engine's data is cleared.
 //!
 //! Anything that reads or writes cookies must run off the main thread (a Windows deadlock).
 use std::{
@@ -19,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Mutex,
+        Mutex,
     },
     time::Duration,
 };
@@ -43,12 +42,9 @@ use crate::{
 /// Must match `identifier` in `tauri.conf.json` (a test checks).
 pub const IDENTIFIER: &str = "app.threadix.browser";
 
-/// Session cookies (no expiry) die on exit, which is what logs you out. They are given a long
-/// expiry on restore so logins survive a lock or a restart.
+/// Session cookies (no expiry) die when the engine closes, which is what logs you out. They are
+/// given a long expiry when quitting.
 pub const SESSION_COOKIE_TTL_S: i64 = 30 * 24 * 60 * 60;
-
-/// How long a lock waits for the pages to hand over their cookies.
-const READ_TIMEOUT: Duration = Duration::from_secs(8);
 
 // ---- which jar does a page use? --------------------------------------------------------------
 
@@ -141,15 +137,13 @@ fn expired(c: &StoredCookie, now: i64) -> bool {
 // ---- the vault -------------------------------------------------------------------------------
 
 pub struct Vault {
+    /// Only what older builds saved; it empties as it is moved into the engine.
     jars: Persisted<VaultData>,
-    /// True after logins were put back (or there was nothing to put back) and until the engine's
-    /// data is cleared. Cookies are saved only while this is true: right after a wipe the engine
-    /// is empty, and saving then would overwrite the real logins with nothing.
-    cookies_valid: AtomicBool,
-    /// Logins still have to be put back after the last unlock.
+    /// Still to look at after the last unlock.
     restore_pending: AtomicBool,
-    /// One cookie operation at a time: a wipe must not run in the middle of a restore.
+    /// One cookie operation at a time.
     ops: Mutex<()>,
+    dir: PathBuf,
 }
 
 impl Vault {
@@ -165,9 +159,17 @@ impl Vault {
                 keys,
             )
             .with_status(status),
-            cookies_valid: AtomicBool::new(false),
             restore_pending: AtomicBool::new(true),
             ops: Mutex::new(()),
+            dir: dir.to_path_buf(),
+        }
+    }
+
+    /// Keeps the vault as it was before its first jar is moved into the engine.
+    fn back_up_once(&self) {
+        let copy = self.dir.join("vault.before-upgrade.bin");
+        if !copy.exists() {
+            let _ = std::fs::copy(self.dir.join("vault.bin"), copy);
         }
     }
 
@@ -241,24 +243,18 @@ fn content_labels(app: &AppHandle) -> Vec<String> {
         .collect()
 }
 
-/// Reads each jar from one live page. A page that does not answer is skipped, and its jar is
-/// left as it was saved.
-fn read_cookies(app: &AppHandle) -> Vec<(String, Vec<StoredCookie>)> {
-    let mut out = Vec::new();
-    for (label, jar) in with_shared_source(pick_sources(&content_labels(app))) {
+/// Gives cookies that would end with the engine an expiry date, so quitting does not sign out.
+fn keep_session_cookies(app: &AppHandle) {
+    for (label, _) in with_shared_source(pick_sources(&content_labels(app))) {
         let Some(wv) = app.get_webview(&label) else {
             continue;
         };
-        if let Ok(list) = wv.cookies() {
-            // The interface only stands in for the shared pages. An empty answer from it keeps
-            // what was saved before.
-            if label == "ui" && list.is_empty() {
-                continue;
+        for c in wv.cookies().unwrap_or_default() {
+            if c.expires_datetime().is_none() {
+                let _ = wv.set_cookie(from_stored(&to_stored(&c)));
             }
-            out.push((jar, list.iter().map(to_stored).collect()));
         }
     }
-    out
 }
 
 /// Clears cookies, cache and local storage of every profile in use.
@@ -268,41 +264,30 @@ fn wipe_engine(app: &AppHandle) {
     }
 }
 
-/// Saves an isolated session's logins before its page is closed. False means they cannot be saved
-/// now, so the page must stay. Shared pages need nothing: their profile stays readable.
-pub fn keep_cookies(app: &AppHandle, wv: &Webview) -> bool {
-    let Some(jar) = jar_for_label(wv.label()) else {
-        return false;
-    };
-    if jar == SHARED_KEY {
-        return true;
+/// Moves one jar from the old vault into the engine. It is removed from the vault only if the
+/// engine took every cookie.
+fn move_into(v: &Vault, wv: &Webview, jar: &str) {
+    let saved = v.jar(jar).unwrap_or_default();
+    if saved.is_empty() {
+        return;
     }
-    let Some(v) = app.try_state::<Vault>() else {
-        return false;
-    };
-    let _op = guard(&v.ops); // a lock waits here, so it cannot wipe the engine mid-read
-    if !app.unlocked() || !v.cookies_valid.load(Ordering::SeqCst) {
-        return false;
+    v.back_up_once();
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    let mut all = true;
+    for c in saved.iter().filter(|c| !expired(c, now)) {
+        all &= wv.set_cookie(from_stored(c)).is_ok();
     }
-    let Ok(list) = wv.cookies() else {
-        return false;
-    };
-    v.set_jar(&jar, list.iter().map(to_stored).collect())
-        .is_some()
-        && v.save().is_ok()
+    if all {
+        v.drop_jar(jar);
+    }
 }
 
-/// For the workspace code (T06): after creating a page for `jar` and before it loads its address, put
-/// that jar's saved logins into its profile. Call off the main thread.
+/// For the workspace code: after creating a page for an isolated session and before it loads its
+/// address, moves that session's old saved logins into its profile. Call off the main thread.
 pub fn restore_into(app: &AppHandle, wv: &Webview, jar: &str) {
-    let Some(v) = app.try_state::<Vault>() else {
-        return;
-    };
-    let now = OffsetDateTime::now_utc().unix_timestamp();
-    for c in v.jar(jar).unwrap_or_default() {
-        if !expired(&c, now) {
-            let _ = wv.set_cookie(from_stored(&c));
-        }
+    if let Some(v) = app.try_state::<Vault>() {
+        let _op = guard(&v.ops);
+        move_into(&v, wv, jar);
     }
 }
 
@@ -311,32 +296,21 @@ fn restore_shared(app: &AppHandle) {
         return;
     };
     let _op = guard(&v.ops);
-    let Some(saved) = v.jars.read(|d| d.cookies.get(SHARED_KEY).cloned()) else {
-        v.restore_pending.store(true, Ordering::SeqCst); // locked again already
-        return;
-    };
-    // In this build the interface and the shared tabs use one engine profile, so any of them will do.
+    // The interface and the shared tabs use one engine profile, so any of them will do.
     let target = pick_sources(&content_labels(app))
         .into_iter()
         .find(|(_, jar)| jar == SHARED_KEY)
         .and_then(|(label, _)| app.get_webview(&label))
         .or_else(|| app.get_webview("ui"));
-    let Some(wv) = target else {
-        v.restore_pending.store(true, Ordering::SeqCst);
-        return;
-    };
-    let now = OffsetDateTime::now_utc().unix_timestamp();
-    for c in saved.unwrap_or_default() {
-        if !expired(&c, now) {
-            let _ = wv.set_cookie(from_stored(&c));
-        }
+    match target {
+        Some(wv) if app.unlocked() => move_into(&v, &wv, SHARED_KEY),
+        _ => v.restore_pending.store(true, Ordering::SeqCst),
     }
-    v.cookies_valid.store(true, Ordering::SeqCst);
 }
 
 /// Opens every encrypted file once per unlock (so old plain files are imported and deleted right
-/// away) and puts the saved logins back. Runs on every unlock; `settings_get` and `kv_get` call it
-/// too, which retries a restore that found no page to use. No caller waits for it.
+/// away) and moves any old saved logins into the engine. Runs on every unlock; `settings_get` and
+/// `kv_get` call it too, which retries when no page was there to use. No caller waits for it.
 pub fn on_unlocked(app: &AppHandle) {
     let Some(v) = app.try_state::<Vault>() else {
         return;
@@ -362,39 +336,11 @@ pub fn exiting() -> bool {
     EXIT_BEGUN.load(Ordering::SeqCst)
 }
 
-/// Runs from `Security::lock` while the key is still held.
+/// Runs from `Security::lock` while the key is still held. The pages stay loaded and signed in.
 fn on_lock(app: &AppHandle) {
     let (Some(vault), Some(store)) = (app.try_state::<Vault>(), app.try_state::<Store>()) else {
         return;
     };
-    let forget = EXIT_BEGUN.load(Ordering::SeqCst) && store.forget_logins_on_exit();
-    let save = vault.cookies_valid.swap(false, Ordering::SeqCst) && !forget;
-
-    // The pages are asked on another thread, with a time limit, so a stuck page cannot hold the
-    // lock open. The engine is cleared on that thread right after the read, with no key needed.
-    let (tx, rx) = mpsc::channel();
-    let a = app.clone();
-    std::thread::spawn(move || {
-        let Some(v) = a.try_state::<Vault>() else {
-            return;
-        };
-        let _op = guard(&v.ops);
-        let read = if save { read_cookies(&a) } else { Vec::new() };
-        let _ = tx.send(read);
-        wipe_engine(&a);
-    });
-    let read = rx.recv_timeout(READ_TIMEOUT).unwrap_or_default();
-
-    if forget {
-        vault.delete_files();
-    } else {
-        // `cookies_valid` means the jars were loaded by the restore, so `set_jar` works even though
-        // `unlocked()` already reads false inside the lock.
-        for (jar, list) in read {
-            vault.set_jar(&jar, list);
-        }
-        let _ = vault.save();
-    }
     // Every document is flushed even if an earlier one lost changes.
     let logins_lost = vault.jars.flush_and_forget();
     let store_lost = store.flush_and_forget();
@@ -418,7 +364,6 @@ pub fn saves_failing(app: &AppHandle) -> bool {
         || app
             .try_state::<WorkspaceState>()
             .is_some_and(|w| w.saves_failing())
-        || crate::sitedata::saves_failing(app)
 }
 
 /// Writes whatever an earlier failed save left behind, in every document.
@@ -435,7 +380,6 @@ pub fn retry_saves(app: &AppHandle) {
     if let Some(w) = app.try_state::<WorkspaceState>() {
         w.retry_save();
     }
-    crate::sitedata::retry_save(app);
 }
 
 /// Hooks the lock. Call once in `setup`, after `Store`, `Security` and `Downloads` are managed.
@@ -459,15 +403,24 @@ fn remove_quietly(dir: &Path) -> bool {
     !dir.exists()
 }
 
-/// Quitting does what locking does (save logins, clear the engine's data), then really quits.
-/// The work runs on its own thread because reading cookies must not happen on the main thread,
-/// which is where this event arrives. A watchdog quits anyway after a few seconds.
+/// Marks "the engine's folder must be deleted at the next start".
+fn forget_marker(work: &Path) -> PathBuf {
+    work.with_extension("forget")
+}
+
+static FORGET: AtomicBool = AtomicBool::new(false);
+
+/// Before quitting: keep or forget the logins, then save the documents. The work runs on its own
+/// thread because reading cookies must not happen on the main thread, which is where this event
+/// arrives. A watchdog quits anyway after a few seconds.
 pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
     if matches!(event, RunEvent::Exit) {
-        // The pages are gone now. Delete the engine's working folder (best effort: a file the engine
-        // still holds stays until the next start, which deletes the folder first).
-        if let Some(dir) = work_dir() {
-            remove_quietly(dir);
+        // The pages are gone now. If asked to forget, delete the engine's folder (best effort: a
+        // file the engine still holds goes at the next start, because of the marker).
+        if let Some(dir) = work_dir().filter(|_| FORGET.load(Ordering::SeqCst)) {
+            if remove_quietly(dir) {
+                let _ = std::fs::remove_file(forget_marker(dir));
+            }
         }
         return;
     }
@@ -497,18 +450,26 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
 }
 
 fn finish(app: &AppHandle) {
-    if let Some(sec) = app.try_state::<Security>() {
-        // Runs `on_lock` if we are unlocked: saves logins, clears the engine, empties memory.
-        if !sec.lock(Reason::User) {
-            // Already locked: the engine was cleared then. Only the "forget" switch is left.
-            if let (Some(v), Some(s)) = (app.try_state::<Vault>(), app.try_state::<Store>()) {
-                if s.forget_logins_on_exit() {
-                    v.delete_files();
-                }
-            }
+    let forget = app
+        .try_state::<Store>()
+        .is_some_and(|s| s.forget_logins_on_exit());
+    if forget {
+        FORGET.store(true, Ordering::SeqCst);
+        if let Some(dir) = work_dir() {
+            let _ = std::fs::write(forget_marker(dir), b"");
         }
+        if let Some(v) = app.try_state::<Vault>() {
+            v.delete_files();
+            let _ = std::fs::remove_file(v.dir.join("vault.before-upgrade.bin"));
+        }
+        wipe_engine(app);
+    } else {
+        keep_session_cookies(app);
     }
-    // The engine clears its data in the background; give it a moment before the process ends.
+    if let Some(sec) = app.try_state::<Security>() {
+        sec.lock(Reason::User); // runs the lock hooks: every document is saved
+    }
+    // The engine writes in the background; give it a moment before the process ends.
     std::thread::sleep(Duration::from_millis(400));
 }
 
@@ -534,44 +495,46 @@ pub struct Env {
 
 #[cfg_attr(not(windows), allow(dead_code))]
 pub struct Plan {
-    /// The engine's working folder, on the computer's disk, one per data folder.
+    /// The engine's folder, one per data folder. It is kept between runs.
     pub work: PathBuf,
-    /// Deleted at start: leftovers of the last run, and the plain profiles older builds used.
+    /// Deleted at start: the plain profiles much older builds used.
     pub scrub: Vec<PathBuf>,
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn plan(env: &Env) -> Option<Plan> {
     let local = env.local_app_data.as_ref()?;
-    let data_root = env
-        .portable_root
-        .clone()
-        .or_else(|| env.app_data.as_ref().map(|a| a.join(IDENTIFIER)))?;
-    let work = local
-        .join("Threadix")
-        .join("work")
-        .join(key_for(&data_root));
-    let mut scrub = vec![work.clone(), local.join(IDENTIFIER).join("EBWebView")];
-    if let Some(root) = &env.portable_root {
-        scrub.push(root.join("webview"));
-    }
+    let mut scrub = vec![local.join(IDENTIFIER).join("EBWebView")];
+    let work = match &env.portable_root {
+        // Portable: everything travels with the app.
+        Some(root) => {
+            scrub.push(root.join("webview"));
+            root.join("engine")
+        }
+        None => {
+            let data_root = env.app_data.as_ref()?.join(IDENTIFIER);
+            local
+                .join("Threadix")
+                .join("work")
+                .join(key_for(&data_root))
+        }
+    };
     Some(Plan { work, scrub })
 }
 
 static WORK_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-/// The engine's working folder chosen by `prepare()` (Windows). Give it to every page's builder
+/// The engine's folder chosen by `prepare()` (Windows). Give it to every page's builder
 /// with `.data_directory(...)` so it is used even by an elevated process, which ignores the
 /// environment variable. An isolated session adds its own sub-folder: `work_dir()/<session id>`.
 pub fn work_dir() -> Option<&'static Path> {
     WORK_DIR.get().map(PathBuf::as_path)
 }
 
-/// Call after `portable::prepare()` and before any page exists. Points the engine at a working
-/// folder outside the data folder and deletes stale working data.
+/// Call after `portable::prepare()` and before any page exists. Points the engine at its folder.
 ///
 /// This uses the environment variable the engine reads. An elevated (administrator) process
-/// ignores it (see HANDOFF); clearing on lock and exit works wherever the engine puts its data.
+/// ignores it, which is why every page builder is also given the folder.
 pub fn prepare() {
     // WINDOWS-ONLY: the engine's working folder.
     #[cfg(windows)]
@@ -584,6 +547,11 @@ pub fn prepare() {
         if let Some(p) = plan(&env) {
             for dir in &p.scrub {
                 let _ = std::fs::remove_dir_all(dir);
+            }
+            // "Forget on exit" could not finish last time.
+            let marker = forget_marker(&p.work);
+            if marker.exists() && remove_quietly(&p.work) {
+                let _ = std::fs::remove_file(marker);
             }
             if std::fs::create_dir_all(&p.work).is_ok() {
                 std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &p.work);

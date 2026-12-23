@@ -9,6 +9,8 @@ export interface LockStatus {
   kind: SecretKind | null;
   failedAttempts: number;
   retryAfterSecs: number | null;
+  /** A password guards the app. False when it opens by itself. */
+  protected: boolean;
 }
 
 export type LockReason = "user" | "idle";

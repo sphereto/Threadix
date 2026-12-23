@@ -155,7 +155,8 @@ fn suspend(wv: &Webview) {
 #[cfg(not(windows))]
 fn suspend(_: &Webview) {}
 
-/// Closes a page that is not on screen (hidden, or behind the error panel). Its logins are saved first; if that is not possible it stays loaded.
+/// Closes a page that is not on screen (hidden, or behind the error panel). Its logins stay in the
+/// engine's folder.
 pub(crate) fn unload(app: &AppHandle, label: &str) -> bool {
     let (Some(wv), Some(sec)) = (
         app.get_webview(label),
@@ -163,9 +164,6 @@ pub(crate) fn unload(app: &AppHandle, label: &str) -> bool {
     ) else {
         return false;
     };
-    if !vault::keep_cookies(app, &wv) {
-        return false;
-    }
     crate::permissions::withdraw(app, label);
     if wv.close().is_err() {
         return false;
@@ -190,7 +188,9 @@ fn step(app: &AppHandle, hidden: &mut Hidden, held: &mut Option<Instant>, low: b
     };
     diag::apply_settings(&settings);
     let l = limits(&settings);
-    if let (Some(limit), Some(idle_for)) = (l.lock, idle::since_last_input()) {
+    // Without a password there is nothing to lock behind.
+    let lock_after = l.lock.filter(|_| sec.has_password());
+    if let (Some(limit), Some(idle_for)) = (lock_after, idle::since_last_input()) {
         let mut failing = idle_for >= limit && vault::saves_failing(app);
         if failing && l.lock_wait.is_some() {
             vault::retry_saves(app); // it may work again now

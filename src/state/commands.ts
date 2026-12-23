@@ -18,11 +18,11 @@ export function runCommand(name: string, arg?: unknown) {
   const s = useApp.getState();
   const tab = s.activeTab();
   // the tab page is hidden while sessions are shown: never act on it unseen
-  if (s.ws.panes.length && ["tab.close", "devtools", "print"].includes(name)) return;
+  if (s.ws.panes.length && typeof arg !== "string" && ["tab.close", "devtools", "print"].includes(name)) return;
   switch (name) {
     case "tab.new": return void s.newTab();
     case "tab.private": return void s.newTab({ private: true, focusOmni: true });
-    case "tab.close": return void s.closeTab(s.activeId);
+    case "tab.close": return void s.closeTab(typeof arg === "string" ? arg : s.activeId); // the menu names the tab
     case "tab.next": return s.cycle(1);
     case "tab.prev": return s.cycle(-1);
     case "tab.move.next": return moveActiveTab(1);
@@ -46,7 +46,7 @@ export function runCommand(name: string, arg?: unknown) {
     case "zoom.in": return zoomActive(1);
     case "zoom.out": return zoomActive(-1);
     case "zoom.reset": return zoomActive(0);
-    case "tab.duplicate": case "tab.close": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight":
+    case "tab.duplicate": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight":
       return void tabAction(name, String(arg));
     case "page.find": return void (tab.kind === "web" && openFind(tabLabel(tab.id)));
     case "find.next": return void (tab.kind === "web" && !s.ws.panes.length && findStep(1, tabLabel(tab.id)));

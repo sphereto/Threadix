@@ -23,6 +23,8 @@ pub struct Status {
     pub failed_attempts: u32,
     /// Seconds until another try is allowed; `null` when a try is allowed now.
     pub retry_after_secs: Option<u64>,
+    /// A PIN or passphrase chosen by the person guards the app. False when it opens by itself.
+    pub protected: bool,
 }
 
 pub fn now_secs() -> i64 {
@@ -86,7 +88,12 @@ impl Lock {
             kind: self.keys.kind(),
             failed_attempts: self.keys.failed_attempts(),
             retry_after_secs: self.keys.retry_after_secs(now),
+            protected: self.keys.is_configured(),
         }
+    }
+
+    pub fn set_kdf(&mut self, kdf: KdfParams) {
+        self.keys.set_new_kdf(kdf);
     }
 
     pub fn is_unlocked(&self) -> bool {
@@ -155,7 +162,8 @@ mod tests {
                 unlocked: false,
                 kind: None,
                 failed_attempts: 0,
-                retry_after_secs: None
+                retry_after_secs: None,
+                protected: false
             }
         );
     }

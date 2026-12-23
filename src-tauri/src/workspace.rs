@@ -228,6 +228,13 @@ impl WorkspaceState {
         Ok((value, snapshot))
     }
 
+    /// The ids of every isolated session; empty while locked.
+    pub fn session_ids(&self) -> Vec<String> {
+        self.doc
+            .read(|w| w.isolated.iter().map(|s| s.id.clone()).collect())
+            .unwrap_or_default()
+    }
+
     /// Does this session exist? Asked before a session's page is created.
     pub fn has_session(&self, id: &str) -> Result<bool, String> {
         self.doc
@@ -394,34 +401,7 @@ fn on_lock(app: &AppHandle) {
     remove_profiles_later(app, retry);
 }
 
-/// After an unlock the engine's data is empty (it was cleared at the lock), and the isolated pages
-/// that stayed alive have lost their logins. Puts each one's saved logins back. The shared tabs'
-/// are put back by `vault::on_unlocked`.
-fn restore_live_sessions(app: &AppHandle) {
-    let Some(st) = app.try_state::<WorkspaceState>() else {
-        return;
-    };
-    let _restoring = guard(&st.restoring);
-    let live: Vec<_> = app
-        .webviews()
-        .into_iter()
-        .filter_map(|(label, wv)| {
-            let id = label.strip_prefix("pane-iso-")?;
-            valid_id(id).then(|| (id.to_string(), wv))
-        })
-        .collect();
-    for (id, wv) in &live {
-        vault::restore_into(app, wv, id);
-    }
-    // Locked again while this ran: do not leave the logins just put back in the engine.
-    if !app.unlocked() {
-        for (_, wv) in &live {
-            let _ = wv.clear_all_browsing_data();
-        }
-    }
-}
-
-/// Hooks lock and unlock. Call once in `setup`, after `Store` and `Security` are managed and
+/// Hooks the lock. Call once in `setup`, after `Store` and `Security` are managed and
 /// BEFORE `vault::install`, so that this lock hook runs first.
 pub fn install(app: &AppHandle) {
     let Some(store) = app.try_state::<Store>() else {
@@ -435,12 +415,6 @@ pub fn install(app: &AppHandle) {
     if let Some(sec) = app.try_state::<Security>() {
         let a = app.clone();
         sec.on_lock(move |_| on_lock(&a));
-        let a = app.clone();
-        sec.on_unlock(move || {
-            // Setting cookies waits on the main thread, so it does not hold up the unlock.
-            let a = a.clone();
-            std::thread::spawn(move || restore_live_sessions(&a));
-        });
     }
 }
 

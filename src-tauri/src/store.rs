@@ -175,12 +175,12 @@ impl Store {
             .ok_or_else(|| "locked".to_string())
     }
 
-    /// "Forget saved logins on exit". Still answers after a lock.
+    /// "Forget saved logins on exit" or "Clear data on exit". Still answers after a lock.
     pub fn forget_logins_on_exit(&self) -> bool {
         if let Some(v) = self.settings.read(|s| {
-            s.get("forgetLoginsOnExit")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
+            ["forgetLoginsOnExit", "clearOnExit"]
+                .iter()
+                .any(|k| s.get(*k).and_then(Value::as_bool) == Some(true))
         }) {
             self.forget_logins.store(v, Ordering::SeqCst);
         }

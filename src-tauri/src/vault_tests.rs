@@ -184,17 +184,12 @@ fn env(portable: bool) -> Env {
 }
 
 #[test]
-fn the_working_folder_is_outside_the_data_folder() {
-    for portable in [true, false] {
-        let p = plan(&env(portable)).unwrap();
-        assert!(p
-            .work
-            .starts_with("/c/Users/me/AppData/Local/Threadix/work"));
-        assert!(
-            !p.work.starts_with("/e/Threadix"),
-            "never on the flash drive"
-        );
-    }
+fn installed_keeps_it_in_local_app_data_and_portable_beside_the_app() {
+    assert!(plan(&env(false))
+        .unwrap()
+        .work
+        .starts_with("/c/Users/me/AppData/Local/Threadix/work"));
+    assert!(plan(&env(true)).unwrap().work.ends_with("engine"));
 }
 
 #[test]
@@ -206,17 +201,11 @@ fn editions_do_not_share_a_working_folder() {
 }
 
 #[test]
-fn stale_and_older_plain_profiles_are_scrubbed() {
-    let p = plan(&env(true)).unwrap();
-    assert!(p.scrub.contains(&p.work));
-    assert!(p
-        .scrub
-        .contains(&PathBuf::from("/e/Threadix/ThreadixData/webview")));
-    assert!(p.scrub.contains(&PathBuf::from(
-        "/c/Users/me/AppData/Local/app.threadix.browser/EBWebView"
-    )));
-    let installed = plan(&env(false)).unwrap();
-    assert!(!installed.scrub.iter().any(|d| d.starts_with("/e/")));
+fn the_engine_folder_is_never_scrubbed() {
+    for portable in [true, false] {
+        let p = plan(&env(portable)).unwrap();
+        assert!(!p.scrub.iter().any(|d| p.work.starts_with(d)));
+    }
 }
 
 #[test]

@@ -1,14 +1,17 @@
 # Threadix
 
 A fast, private browser for Windows with a multi-pane AI workstation: web tabs plus assistants side by side.
-A PIN or passphrase lock and encrypted storage are being merged in (see below).
+An optional PIN or passphrase locks it and encrypts its data.
 
 By [Sphereto](https://github.com/Sphereto) · [github.com/Sphereto/Threadix](https://github.com/Sphereto/Threadix)
 
-> **Early development: milestone M1.** This build is the browser, unchanged, inside the project that holds the
-> security core. **There is no lock screen yet and nothing is encrypted yet.** In portable mode your logins live
-> unencrypted in `ThreadixData/` beside the exe, so do not use it for anything sensitive on a drive you could
-> lose. See [`docs/MERGE.md`](docs/MERGE.md) for the plan and what comes next.
+> **Early development.** Much of the Windows-specific code has not yet been tried on a real PC, so back up
+> your data folder before updating.
+>
+> * **Sign-ins stay on disk.** Quitting and locking do not clear them. The web engine encrypts cookies for your
+>   Windows account, so a portable copy used on another PC is most likely signed out.
+> * **The password is optional** (Settings). Without one, Threadix opens straight away and its own data is not
+>   protected: the key is stored beside it. With one, history, bookmarks, tabs and settings are encrypted.
 
 ## Try the latest build
 
@@ -21,7 +24,9 @@ next to it, so the folder can live on a flash drive.
 
 ## Usage
 
-1. Start Threadix. Open pages in tabs: type an address or a search into the address bar and press Enter.
+1. Start Threadix. Open pages in tabs: type an address or a search into the address bar and press Enter
+   (Ctrl+Enter for a new tab). Google suggestions can be turned off in Settings; what you type is sent to Google while
+   they are on.
 2. Open the **AI workstation** to put several assistants side by side, drag the dividers to resize them, and send
    one prompt to all of them at once.
 3. Downloads, bookmarks, history and settings are in the menu and popouts under the toolbar.

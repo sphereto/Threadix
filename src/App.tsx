@@ -4,7 +4,8 @@ import { useEffect } from "react";
 import { MotionRoot } from "./lib/motion";
 import { IS_TAURI, call } from "./lib/tauri";
 import { Welcome } from "./features/flow/Welcome";
-import { LockGate } from "./features/lock";
+import { LockGate, useLock } from "./features/lock";
+import { toast } from "./features/panes/toast";
 import { StorageBanner } from "./features/status/StorageBanner";
 import { PermissionPrompt } from "./overlay/PermissionPrompt";
 import { Content } from "./components/Content";
@@ -29,6 +30,15 @@ export default function App() {
 function Browser() {
   const scrim = useApp((s) => s.blockers.includes("omnibox"));
   const mock = useApp((s) => s.mockOverlay);
+
+  // A portable copy without a password can be read by anyone who has the drive: say so once.
+  const open = useLock((s) => s.status?.unlocked && !s.status.protected);
+  useEffect(() => {
+    if (!open) return;
+    void call<{ portable?: boolean }>("app_info")
+      .then((i) => i?.portable && toast("No password: anyone with this drive can read your data. Set one in Settings.", 9000))
+      .catch(() => {});
+  }, [open]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

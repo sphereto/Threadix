@@ -2,10 +2,9 @@
 //! (settings, tabs, history, downloads list, saved logins, window position) is kept in a
 //! `ThreadixData/` folder beside it, so the whole app can live on a USB stick.
 //!
-//! What it leaves on the computer: the web engine's own working files, in
-//! `%LOCALAPPDATA%\Threadix\work` (see `vault::prepare`). They are deleted when Threadix quits.
-//! If it is killed or the power fails they stay until the next start on that computer, which
-//! deletes them first. So "leaves nothing behind" holds after a normal exit, not after a crash.
+//! The web engine's folder (cookies, cache, site storage) is `ThreadixData/engine` and is kept, so
+//! people stay signed in (see `vault::prepare`). The engine encrypts cookies for the Windows
+//! account, so on another PC the copy is most likely signed out of sites.
 use std::{env, path::PathBuf};
 
 pub fn data_dir() -> Option<PathBuf> {
