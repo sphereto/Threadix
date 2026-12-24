@@ -1,7 +1,6 @@
-import { forwardRef, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AnimatePresence, m, useIsPresent } from "motion/react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { isPrivate } from "../lib/private";
-import { enter, leave, spring } from "../lib/motion";
+import { hostOf } from "../lib/url";
 import { openOverlay } from "../state/overlay";
 import { useReorder } from "../features/panes/useReorder";
 import { call } from "../lib/tauri";
@@ -10,20 +9,7 @@ import { Favicon } from "./Favicon";
 import { Icon } from "./Icon";
 import type { Tab } from "../types";
 
-/** Past this many tabs the strip stops animating tabs coming and going: they are tiny, and every extra tab costs time on every switch. */
-const RICH_TABS = 24;
-
-const TabItem = memo(forwardRef<HTMLDivElement, {
-  tab: Tab;
-  index: number;
-  listRef: React.RefObject<HTMLDivElement | null>;
-  /** true only while tabs are being added, removed or reordered; measuring every tab on every switch would be wasted work */
-  animateLayout: boolean;
-  /** false: a plain element with no enter/exit/glide (many tabs) */
-  rich: boolean;
-}>(function TabItem({ tab, index, listRef, animateLayout, rich }, forwardedRef) {
-  const present = useIsPresent();
-  const Root = (rich ? m.div : "div") as typeof m.div;
+const TabItem = memo(function TabItem({ tab, index, listRef }: { tab: Tab; index: number; listRef: React.RefObject<HTMLDivElement | null> }) {
   // no tab is "current" while sessions are shown, so any of them can be clicked to go back
   const active = useApp((s) => !inSessions(s) && s.activeId === tab.id);
   const activate = useApp((s) => s.activate);
@@ -39,29 +25,18 @@ const TabItem = memo(forwardRef<HTMLDivElement, {
 
   const kind = tab.kind;
   return (
-    <Root
-      ref={(node: HTMLDivElement | null) => {
-        (elRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
-        if (typeof forwardedRef === "function") forwardedRef(node);
-        else if (forwardedRef) forwardedRef.current = node;
-      }}
-      {...(rich
-        ? {
-            // neighbours glide when a tab appears, leaves or is dragged past them; the dragged tab follows the pointer instead
-            layout: !dragging && animateLayout ? ("position" as const) : false,
-            initial: { opacity: 0, y: 6 },
-            animate: { opacity: 1, y: 0, transition: { ...spring, opacity: enter } },
-            exit: { opacity: 0, scale: 0.9, transition: leave },
-            transition: { layout: spring },
-          }
-        : {})}
-      aria-hidden={present ? undefined : true}
+    <div
+      ref={elRef}
       role="tab"
       aria-selected={active}
       tabIndex={active ? 0 : -1}
       className={`tab${active ? " on" : ""}${dragging ? " dragging" : ""}${tab.pinned ? " pinned" : ""}${isPrivate(tab.id) ? " private" : ""}`}
-      title={tab.title}
-      {...bind}
+      title={kind === "web" && tab.url ? `${tab.title}\n${hostOf(tab.url)}` : tab.title}
+      onPointerDown={(e) => {
+        // selected as soon as it is pressed, as in Chrome
+        if (e.button === 0 && !(e.target as HTMLElement).closest(".tab-x")) activate(tab.id);
+        bind.onPointerDown(e);
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         const web = tab.kind === "web";
@@ -99,9 +74,9 @@ const TabItem = memo(forwardRef<HTMLDivElement, {
       >
         <Icon name="close" />
       </button>
-    </Root>
+    </div>
   );
-}));
+});
 
 /** Keeps the strip scrollable and tells CSS where tabs are hidden so the edges can fade. */
 function useStrip(listRef: React.RefObject<HTMLDivElement | null>, count: number) {
@@ -194,22 +169,7 @@ export function TitleBar() {
   const [maximized, setMaximized] = useState(false);
   useStrip(listRef, tabs.length);
 
-  // layout animation is on for the render where the set or order of tabs changes, and for a moment after so it can finish
   const order = tabs.map((t) => t.id).join("|");
-  const seen = useRef(order);
-  const [settling, setSettling] = useState(false);
-  const animateLayout = seen.current !== order || settling;
-  const rich = tabs.length <= RICH_TABS;
-  const items = tabs.map((t, i) => <TabItem key={t.id} tab={t} index={i} listRef={listRef} animateLayout={animateLayout} rich={rich} />);
-
-
-  useLayoutEffect(() => {
-    if (seen.current === order) return;
-    seen.current = order;
-    setSettling(true);
-    const t = setTimeout(() => setSettling(false), 380);
-    return () => clearTimeout(t);
-  }, [order]);
 
   useEffect(() => {
     void call<boolean>("win_is_maximized").then((m) => setMaximized(!!m));
@@ -225,13 +185,9 @@ export function TitleBar() {
       <div className="tabs" data-tauri-drag-region role="tablist" aria-label="Tabs">
         <div className="tab-list" ref={listRef}>
           <ActiveTabPill listRef={listRef} order={order} />
-          {rich ? (
-            <AnimatePresence initial={false} mode="popLayout" presenceAffectsLayout={false}>
-              {items}
-            </AnimatePresence>
-          ) : (
-            items
-          )}
+          {tabs.map((t, i) => (
+            <TabItem key={t.id} tab={t} index={i} listRef={listRef} />
+          ))}
         </div>
         <button className="ib" title="New tab" aria-label="New tab" onClick={() => void newTab()}>
           <Icon name="plus" />

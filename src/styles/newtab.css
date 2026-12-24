@@ -77,7 +77,8 @@ button.row { font: inherit; }
 
 @media (max-width: 1000px) {
   .nt { padding: var(--sp-7) var(--sp-7) var(--sp-6); }
-  .nt-in { grid-template-columns: 1fr; gap: 40px; }
+  .nt-in { grid-template-columns: minmax(0, 1fr); gap: 40px; max-width: 640px; } /* one centred column */
+  .nt .sub, .nt .stk, .nt .sec { max-width: none; }
   .nt .stats { margin-top: var(--sp-3); padding-top: var(--sp-6); }
 }
 @media (max-width: 720px) { .nt { padding: var(--sp-6) var(--sp-5); } .nt .wx { grid-column: span 12; } .nt .stats { grid-template-columns: repeat(2, auto); } }

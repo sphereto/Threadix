@@ -1,5 +1,6 @@
-"""WINDOWS-ONLY smoke test of a built Threadix.exe: it starts, its window appears, the lock setup
-screen renders, setting a PIN opens the interface, and it is still running a few seconds later.
+"""WINDOWS-ONLY smoke test of a built Threadix.exe. A fresh copy opens straight into the browser (no
+password). Cookies are put into its profile and a password is set; after quitting and starting it
+again, it asks for the password, and the cookies are still there.
 
     python tests/smoke_windows.py [target/release/threadix.exe]
 
@@ -17,10 +18,12 @@ import os, shutil, socket, subprocess, sys, tempfile, time
 EXE_NAME = "threadix-smoke.exe"
 TITLE = "Threadix"
 UI_HOST = "tauri.localhost"
-LOCK_MARKER = ".lk-root"  # a fresh data folder starts on the lock setup screen
-UI_MARKER = 'input[aria-label="Search or enter address"]'
+LOCK_MARKER = ".lk-root .lk-hidden"  # the PIN field, drawn once it can be typed into
+# the toolbar is drawn under a lock screen too, but is inert there
+UI_MARKER = '#root:not([inert]) input[aria-label="Search or enter address"]'
 PIN = "135790"  # throwaway, for the temp folder only
 POLICY = r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+SITE = "https://stay-signed-in.example/"  # nothing is loaded from it
 START_TIMEOUT = 60
 SETTLE = 10
 
@@ -74,8 +77,8 @@ def wait_until(proc, what, probe, timeout=START_TIMEOUT):
     raise Failed(f"timed out after {timeout} s waiting for: {what}")
 
 
-def ui_shows(playwright, port, marker, pin=None):
-    """The interface webview exists and has drawn `marker`. With `pin`, then types it twice (setup)."""
+def ui_shows(playwright, port, marker, act=None):
+    """The interface webview exists and has drawn `marker`. With `act`, then runs it on that page."""
     try:
         browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=3000)
     except Exception as e:  # port not open yet
@@ -87,10 +90,8 @@ def ui_shows(playwright, port, marker, pin=None):
         for page in pages:
             # the popout shares the host; only the main interface draws these
             if UI_HOST in page.url and page.locator(marker).count():
-                if pin:
-                    for _ in range(2):
-                        page.keyboard.type(pin)
-                        page.wait_for_timeout(500)
+                if act:
+                    act(page)
                 return True
         return False
     except Exception as e:  # page navigating or closing under us
@@ -98,6 +99,29 @@ def ui_shows(playwright, port, marker, pin=None):
         return False
     finally:
         browser.close()  # detaches; the app keeps running
+
+
+def sign_in_and_set_password(page):
+    """One cookie with an expiry date and one without (a "session" cookie), then a password."""
+    page.context.add_cookies([
+        {"name": "kept", "value": "1", "url": SITE, "expires": int(time.time()) + 86400},
+        {"name": "session", "value": "1", "url": SITE},
+    ])
+    page.evaluate("pin => window.__TAURI_INTERNALS__.invoke('security_change_secret', {old: '', new: pin})", PIN)
+
+
+def type_pin(page):
+    page.keyboard.type(PIN)
+    page.wait_for_timeout(500)
+
+
+def check_cookies(page):
+    names = sorted(c["name"] for c in page.context.cookies(SITE))
+    if names != ["kept", "session"]:
+        raise_later.append(f"cookies after a restart: {names}, expected ['kept', 'session']")
+
+
+raise_later = []  # ui_shows swallows exceptions, so a failed check is noted here
 
 
 ui_shows.last = "never tried"
@@ -127,18 +151,29 @@ def warn(message):
     print(prefix + message, flush=True)
 
 
+def quit_app(proc, port):
+    """Closes the window the way a person does and waits for the process to end by itself."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        ui_shows(p, port, 'button[aria-label="Close window"]',
+                 act=lambda page: page.click('button[aria-label="Close window"]', no_wait_after=True))
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        raise Failed("Threadix did not quit within 30 s of closing its window")
+    if proc.returncode != 0:
+        raise Failed(f"quit with code {proc.returncode}")
+    print("PASS quits cleanly")
+    time.sleep(3)  # the engine finishes writing after the app has gone
+
+
 def report_profile_location(folder):
-    """Where the web engine keeps its working files. Reported, not failed: see HANDOFF."""
-    if os.path.isdir(os.path.join(folder, "ThreadixData", "webview", "EBWebView")):
+    """A portable copy keeps the web engine's folder, and so the sign-ins, beside the exe."""
+    if os.path.isdir(os.path.join(folder, "ThreadixData", "engine", "EBWebView")):
         print("PASS web profile is beside the exe (portable)")
         return
-    # T05: the engine works in %LOCALAPPDATA%/Threadix/work/<hash> on purpose (saved logins are kept
-    # sealed in the data folder, the engine's own copy is wiped on lock, on quit and at the next start).
-    work = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Threadix", "work")
-    if os.path.isdir(work):
-        print(f"INFO engine working folder is {work} (by design since T05; wiped on lock and quit)")
-        return
-    warn("could not find the web engine's working folder (neither beside the exe nor under LOCALAPPDATA/Threadix/work)")
+    raise Failed("the web engine's folder is not in ThreadixData/engine")
 
 
 def report_sealed_files(folder):
@@ -189,16 +224,30 @@ def main():
             set_policy(port)
         else:
             env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={port}"
-        proc = subprocess.Popen([os.path.join(folder, EXE_NAME)], cwd=folder, env=env)
+        def start():
+            return subprocess.Popen([os.path.join(folder, EXE_NAME)], cwd=folder, env=env)
 
+        proc = start()
         wait_until(proc, "window appears", lambda: visible_window(proc.pid))
         # T05: the store no longer creates a plain "data" folder (that name is only read, to import
         # files from older builds); its sealed files appear later. The folder itself is the marker.
         wait_until(proc, "portable data folder is created",
                    lambda: os.path.isdir(os.path.join(folder, "ThreadixData")))
         with sync_playwright() as p:
-            wait_until(proc, "lock setup screen renders", lambda: ui_shows(p, port, LOCK_MARKER, pin=PIN))
-            wait_until(proc, "setting a PIN opens the interface", lambda: ui_shows(p, port, UI_MARKER))
+            wait_until(proc, "a fresh copy opens without a password",
+                       lambda: ui_shows(p, port, UI_MARKER, act=sign_in_and_set_password))
+        time.sleep(2)
+        quit_app(proc, port)
+
+        proc = start()
+        wait_until(proc, "window appears again", lambda: visible_window(proc.pid))
+        with sync_playwright() as p:
+            wait_until(proc, "the password is asked for", lambda: ui_shows(p, port, LOCK_MARKER, act=type_pin))
+            wait_until(proc, "the password opens the interface",
+                       lambda: ui_shows(p, port, UI_MARKER, act=check_cookies))
+        if raise_later:
+            raise Failed(raise_later[0])
+        print("PASS still signed in after quitting")
         time.sleep(SETTLE)
         alive(proc)
         if not visible_window(proc.pid):

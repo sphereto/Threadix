@@ -21,7 +21,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-pub const MAX_TABS: usize = 60;
+/// Not a limit a person meets (tabs that are not on screen cost little): only a guard against a
+/// damaged file.
+pub const MAX_TABS: usize = 5000;
 pub const MAX_PROFILES: usize = 8;
 /// Sessions in ONE profile (the contract's limit; the old total of 12 is gone).
 pub const MAX_SESSIONS_PER_PROFILE: usize = 12;

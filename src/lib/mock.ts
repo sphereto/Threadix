@@ -86,7 +86,7 @@ if (demo) {
 {
   type IO = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
   const NEWTAB = "threadix://newtab";
-  const MAX = { tabs: 60, profiles: 8, isolated: 12 /* per profile */, panes: 6 };
+  const MAX = { tabs: 5000, profiles: 8, isolated: 12 /* per profile */, panes: 6 };
   const id = () => "t" + Math.random().toString(36).slice(2, 9); // never "p": that marks a private tab
 
   function localWorkspace(io: IO): Record<string, (args: any) => Promise<Workspace>> {

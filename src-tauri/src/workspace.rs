@@ -203,9 +203,25 @@ impl WorkspaceState {
         Ok(())
     }
 
-    /// Runs `f` on the workspace, repairs it, saves it, and returns what `f` returned together with
-    /// the result. `Err("locked")` while locked. `f` must not change anything when it fails.
+    /// A change that is on disk when this returns, as the tests expect.
+    #[cfg(test)]
     pub fn mutate<R>(
+        &self,
+        legacy: &dyn Fn() -> Option<Workspace>,
+        f: impl FnOnce(&mut Workspace) -> Result<R, String>,
+    ) -> Result<(R, Workspace), String> {
+        let done = self.change(legacy, f)?;
+        self.save();
+        Ok(done)
+    }
+
+    /// Writes what has changed. Several changes waiting are written once.
+    pub fn save(&self) {
+        let _ = self.doc.save();
+    }
+
+    /// `mutate` without waiting for the disk.
+    fn change<R>(
         &self,
         legacy: &dyn Fn() -> Option<Workspace>,
         f: impl FnOnce(&mut Workspace) -> Result<R, String>,
@@ -224,7 +240,6 @@ impl WorkspaceState {
             .doc
             .read(Workspace::clone)
             .ok_or_else(|| "locked".to_string())?;
-        let _ = self.doc.save();
         Ok((value, snapshot))
     }
 
@@ -327,7 +342,15 @@ fn run<R>(
 ) -> Result<(R, WsView), String> {
     let engine = engine(app);
     let legacy = || legacy_import(app);
-    let (r, w) = st.mutate(&legacy, |w| f(w, engine))?;
+    let (r, w) = st.change(&legacy, |w| f(w, engine))?;
+    // The answer does not wait for the encrypted write and flush, which made opening and closing
+    // tabs lag. A lock or quit still writes anything outstanding before it finishes.
+    let later = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(st) = later.try_state::<WorkspaceState>() {
+            st.save();
+        }
+    });
     Ok((r, WsView::from(w)))
 }
 
