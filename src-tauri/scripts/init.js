@@ -23,18 +23,19 @@
   var state = { block: !!CFG.block, gpc: !!CFG.gpc, sync: !!CFG.sync };
   var isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
 
-  function ipc(cmd, args) {
+  function ipc(cmd, args, failed) {
+    failed = failed || function () {};
     try {
-      if (!TOKEN) return;
+      if (!TOKEN) return failed();
       if (!INVOKE) {
         TI = window.__TAURI_INTERNALS__;
         if (TI && typeof TI.invoke === 'function') INVOKE = TI.invoke;
       }
-      if (!INVOKE) return;
+      if (!INVOKE) return failed();
       args.token = TOKEN;
       var p = INVOKE.call(TI, cmd, args);
-      if (p && p.catch) p.catch(function () {});
-    } catch (e) {}
+      if (p && p.catch) p.catch(failed);
+    } catch (e) { failed(); }
   }
 
   /* ── 0. Popups this page opens ──────────────────────────────────────────
@@ -239,22 +240,22 @@
     sendShortcut(e, name);
   }
 
-  /* ── 4b. Links that should open a new tab (target=_blank, Ctrl/Shift/middle-click) ─────────────
-     Done here so behaviour is identical on every engine (WebKitGTK never reports anchor-initiated
-     new windows). Runs in the bubble phase so a page's own handler can still preventDefault. */
+  /* ── 4b. Ctrl/Shift/middle-click on a link ─────────────────────────────
+     Ordinary clicks, target=_blank included, are left to the engine, which asks the app for the
+     new tab itself. Only these need the page's help, to open behind the current tab. Runs in the
+     bubble phase so a page's own handler can still preventDefault. */
   function onLinkClick(e) {
     if (!e.isTrusted || e.defaultPrevented) return;
     var aux = e.type === 'auxclick';
     if (aux ? e.button !== 1 : e.button !== 0) return;
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a || a.hasAttribute('download')) return;
-    var t = (a.getAttribute('target') || '').toLowerCase();
-    var mod = e.ctrlKey || e.metaKey || e.shiftKey;
-    if (!(aux || mod || t === '_blank' || t === '_new')) return;
+    if (!(aux || e.ctrlKey || e.metaKey || e.shiftKey)) return;
     var href = a.href;
     if (typeof href !== 'string' || !/^https?:/i.test(href)) return;
     e.preventDefault();
-    ipc('content_shortcut', { name: 'link.open', url: href, background: aux || ((e.ctrlKey || e.metaKey) && !e.shiftKey) });
+    ipc('content_shortcut', { name: 'link.open', url: href, background: aux || ((e.ctrlKey || e.metaKey) && !e.shiftKey) },
+      function () { window.open(href, '_blank', 'noopener'); }); // never a dead link
   }
   document.addEventListener('click', onLinkClick, false);
   document.addEventListener('auxclick', onLinkClick, false);

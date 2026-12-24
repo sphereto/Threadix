@@ -20,7 +20,6 @@ export interface Settings {
   recordHistory: boolean;
   monitorOn: boolean; // background monitoring (diagnostic files)
   monitorLevel: "error" | "warn" | "all";
-  monitorPrivate: boolean; // keep private tabs' addresses in the logs
   monitorCapMb: number;
   bookmarksBar: boolean;
   zoom: Record<string, number>; // page zoom by host
@@ -52,7 +51,6 @@ export const DEFAULT_SETTINGS: Settings = {
   recordHistory: true,
   monitorOn: true,
   monitorLevel: "all",
-  monitorPrivate: true,
   monitorCapMb: 50,
   bookmarksBar: true,
   weatherOk: false,

@@ -22,6 +22,9 @@ pub fn navigation(url: &Url) -> Navigation {
     match url.scheme() {
         "http" | "https" | "about" | "blob" | "data" => Navigation::Allow,
         "mailto" | "tel" | "sms" => Navigation::External,
+        // other programs, each only after a yes
+        "zoommtg" | "zoomus" | "msteams" | "slack" | "discord" | "spotify" | "steam" | "vscode"
+        | "magnet" | "whatsapp" | "tg" | "notion" | "figma" => Navigation::External,
         _ => Navigation::Block,
     }
 }

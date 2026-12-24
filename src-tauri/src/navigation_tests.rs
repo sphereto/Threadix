@@ -100,3 +100,23 @@ fn only_web_addresses_may_open_a_window_at_all() {
         assert_eq!(new_window(&u(bad), false), NewWindow::Deny, "{bad}");
     }
 }
+
+#[test]
+fn app_links_are_offered_to_windows_and_unknown_ones_are_not() {
+    for a in [
+        "zoommtg://zoom.us/join",
+        "msteams:/l/x",
+        "slack://open",
+        "magnet:?xt=1",
+    ] {
+        assert_eq!(
+            navigation(&Url::parse(a).unwrap()),
+            Navigation::External,
+            "{a}"
+        );
+    }
+    assert_eq!(
+        navigation(&Url::parse("ms-msdt:/id").unwrap()),
+        Navigation::Block
+    );
+}

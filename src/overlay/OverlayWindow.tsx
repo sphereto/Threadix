@@ -1,20 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call, on } from "../lib/tauri";
 import type { OverlayView } from "../state/overlay";
 import { OverlayContent } from "./OverlayContent";
 
 /** Root of the popout window: shows whatever the main window asked for, then reveals itself. */
 export function OverlayWindow() {
+  const count = useRef(0);
   const [shown, setShown] = useState<{ view: OverlayView; payload?: any; n: number } | null>(null);
 
   useEffect(() => {
     let un: (() => void) | undefined;
-    void on<{ view: OverlayView; payload?: any }>("overlay://show", (m) => setShown((p) => ({ view: m.view, payload: m.payload, n: (p?.n ?? 0) + 1 }))).then((u) => (un = u));
+    void on<{ view: OverlayView; payload?: any }>("overlay://show", (m) => setShown({ view: m.view, payload: m.payload, n: ++count.current })).then((u) => (un = u));
+    let unclear: (() => void) | undefined;
+    void on("overlay://clear", () => setShown(null)).then((u) => (unclear = u));
     const esc = (e: KeyboardEvent) => e.key === "Escape" && void call("overlay_close");
     window.addEventListener("keydown", esc);
     window.addEventListener("contextmenu", (e) => e.preventDefault());
     return () => {
       un?.();
+      unclear?.();
       window.removeEventListener("keydown", esc);
     };
   }, []);

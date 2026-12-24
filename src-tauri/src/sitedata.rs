@@ -232,7 +232,9 @@ fn primer(app: &AppHandle, jar: &str) -> Option<Webview> {
     }
     let window = app.get_window("main")?;
     let blank = Url::parse("about:blank").ok()?;
-    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(blank)).focused(false);
+    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(blank))
+        .focused(false)
+        .additional_browser_args(crate::util::BROWSER_ARGS);
     if let Some(dir) = vault::work_dir() {
         builder = builder.data_directory(dir.to_path_buf());
     }

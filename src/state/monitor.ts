@@ -1,6 +1,7 @@
 import { call, callHooks } from "../lib/tauri";
 import { isPrivate } from "../lib/private";
 import { useOverlay } from "./overlay";
+import { hostOf } from "../lib/url";
 import { useSettings } from "./settings";
 import { useApp } from "./store";
 
@@ -17,9 +18,10 @@ function context() {
   const s = useSettings.getState();
   const a = useApp.getState();
   const tab = a.tabs.find((t) => t.id === a.activeId);
-  const hide = !!tab && isPrivate(tab.id) && !s.monitorPrivate;
+  // plain files on disk: never a private tab's address, and only the site for any other
+  const site = tab && !isPrivate(tab.id) ? hostOf(tab.url) : undefined;
   return {
-    tab: tab ? { kind: tab.kind, private: isPrivate(tab.id), ...(hide ? {} : { url: tab.url, title: tab.title }) } : null,
+    tab: tab ? { kind: tab.kind, private: isPrivate(tab.id), ...(site ? { site } : {}) } : null,
     tabs: a.tabs.length,
     overlay: useOverlay.getState().open,
     focused: document.hasFocus(),

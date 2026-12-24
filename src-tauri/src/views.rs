@@ -148,6 +148,9 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         .initialization_script(content::init_script(&app, &label))
         .background_color(page_background(&app))
         .zoom_hotkeys_enabled(true)
+        .additional_browser_args(util::BROWSER_ARGS)
+        // the app's own drop handler would take drops away from pages (uploads, moving cards)
+        .disable_drag_drop_handler()
         .devtools(true)
         .incognito(private) // the engine's InPrivate mode
         .on_navigation({
@@ -249,6 +252,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
     // Site decisions are saved to disk, so a private page gets the engine's own prompts.
     if !private {
         permissions::attach(&app, &webview); // T08
+        crate::page_dialogs::offer_to_save_passwords(&webview);
     }
     trackers::attach(&app, &webview); // T08
     crate::context_menu::attach(&app, &webview); // UI stage 1

@@ -30,7 +30,7 @@ fn ask(app: &AppHandle, kind: &str, origin: &str, message: &str, value: &str, an
     );
 }
 
-/// A mail or phone link: the other program opens only after a yes.
+/// A mail, phone or app link: the other program opens only after a yes.
 pub fn ask_external(app: &AppHandle, url: &Url) {
     let target = url.to_string();
     let answer = Box::new(move |ok: bool, _: &str, _: &str| {
@@ -39,6 +39,15 @@ pub fn ask_external(app: &AppHandle, url: &Url) {
         }
     });
     ask(app, "external", "", url.as_str(), "", answer);
+}
+
+/// Turns on the engine's own "save this password?" offer, which is off unless asked for. Saved
+/// passwords stay in the engine's folder, encrypted for the Windows account.
+pub fn offer_to_save_passwords(wv: &tauri::Webview) {
+    #[cfg(windows)]
+    win::password_saving(wv);
+    #[cfg(not(windows))]
+    let _ = wv;
 }
 
 #[tauri::command]
@@ -73,6 +82,20 @@ mod win {
             Ok(()) => take_pwstr(raw),
             Err(_) => String::new(),
         }
+    }
+
+    pub(super) fn password_saving(wv: &Webview) {
+        let _ = wv.with_webview(|platform| {
+            // SAFETY: `with_webview` runs this on the thread that owns the controller.
+            unsafe {
+                let _ = platform
+                    .controller()
+                    .CoreWebView2()
+                    .and_then(|core| core.Settings())
+                    .and_then(|s| s.cast::<ICoreWebView2Settings4>())
+                    .and_then(|s| s.SetIsPasswordAutosaveEnabled(true));
+            }
+        });
     }
 
     pub(super) fn attach(app: &AppHandle, wv: &Webview) {

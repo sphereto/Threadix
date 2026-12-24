@@ -77,6 +77,24 @@ function Browser() {
     void (document.fonts?.ready ?? Promise.resolve()).then(() => call("app_ready"));
   }, []);
 
+  // Full screen (F11, or a video's full-screen button) is the page alone, as in Chrome. The engine
+  // puts the window in full screen for a video; this takes the toolbars out of the way.
+  useEffect(() => {
+    if (!IS_TAURI) return;
+    let live = true;
+    const check = () =>
+      void import("@tauri-apps/api/window")
+        .then(({ getCurrentWindow }) => getCurrentWindow().isFullscreen())
+        .then((full) => live && document.documentElement.toggleAttribute("data-fullscreen", full))
+        .catch(() => {});
+    window.addEventListener("resize", check);
+    check();
+    return () => {
+      live = false;
+      window.removeEventListener("resize", check);
+    };
+  }, []);
+
   return (
     <div className="app" onPointerDown={() => mock && closeOverlay()}>
       <Welcome />
@@ -92,7 +110,7 @@ function Browser() {
       {!IS_TAURI && mock && (
         <div
           className="ov mock-ov"
-          style={{ position: "absolute", left: mock.x, top: mock.y, width: mock.view === "bookmark" ? 232 : 412, height: mock.view === "bookmark" ? 168 : mock.view === "settings" ? 404 : 440, zIndex: 90 }}
+          style={{ position: "absolute", left: mock.x, top: mock.y, width: mock.view === "bookmark" ? 232 : 412, height: mock.view === "bookmark" ? 168 : mock.view === "settings" ? 394 : 440, zIndex: 90 }}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <OverlayContent view={mock.view as never} payload={mock.payload as never} />

@@ -44,6 +44,7 @@ pub fn create(app: &tauri::App, main: &Window) -> tauri::Result<()> {
     let mut overlay = WebviewBuilder::new("overlay", WebviewUrl::App("index.html".into()))
         .transparent(true)
         .auto_resize()
+        .additional_browser_args(util::BROWSER_ARGS)
         // see lib.rs: all webviews must share the real download handler (Linux shared context)
         .on_download({
             let app = app.handle().clone();
@@ -145,9 +146,21 @@ pub fn hide(app: &AppHandle, remember_for_toggle: bool) {
         }
         v
     };
-    if let Some(overlay) = app.get_window("overlay") {
-        let _ = overlay.hide();
-    }
+    // A hidden page keeps its last picture and shows it for a frame next time. Clear it while it
+    // can still draw, then hide, unless another popout was opened meanwhile.
+    util::emit_ui(app, "overlay://clear", json!({}));
+    let later = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(34));
+        let reopened = later
+            .try_state::<OverlayState>()
+            .is_some_and(|s| s.0.lock().unwrap().view.is_some());
+        if !reopened {
+            if let Some(overlay) = later.get_window("overlay") {
+                let _ = overlay.hide();
+            }
+        }
+    });
     if let Some(view) = closed_view {
         util::emit_main(app, "overlay://closed", json!({ "view": view }));
     }

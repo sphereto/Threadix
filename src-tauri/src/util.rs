@@ -6,6 +6,11 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, EventTarget};
 
+/// The engine's switches. Every view must be given the same ones, or it fails to start. The
+/// wrapper's own default also turns off SmartScreen (phishing and malware protection).
+pub const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=no-user-gesture-required";
+
 /// Send an event to the UI webview and the popout overlay only. Web pages
 /// loaded from the internet never receive app events.
 pub fn emit_ui<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {

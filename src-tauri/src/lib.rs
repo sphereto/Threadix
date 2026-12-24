@@ -84,6 +84,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .to_logical::<f64>(window.scale_factor()?);
     let mut ui = WebviewBuilder::new("ui", WebviewUrl::App("index.html".into()))
         .auto_resize()
+        .additional_browser_args(util::BROWSER_ARGS)
         .background_color(BG)
         .zoom_hotkeys_enabled(false)
         // On Linux every webview registers a download handler on ONE shared WebKit context and the

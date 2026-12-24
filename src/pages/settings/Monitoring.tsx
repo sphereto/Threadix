@@ -36,9 +36,6 @@ export function Monitoring() {
           options={[{ value: "error", label: "Errors" }, { value: "warn", label: "And warnings" }, { value: "all", label: "Everything" }]}
         />
       </Row>
-      <Row title="Include private tabs" hint="When off, a private tab's address and title are left out of the logs">
-        <Toggle on={s.monitorPrivate} onChange={(v) => patchSettings({ monitorPrivate: v })} label="Include private tabs" />
-      </Row>
       <Row title="Size limit" hint="The oldest days are deleted when the logs grow past this">
         <input className="field" type="number" min={5} max={1000} style={{ width: 90 }} aria-label="Log size limit" value={cap} onChange={(e) => setCap(e.target.value)} onBlur={saveCap} onKeyDown={(e) => e.key === "Enter" && saveCap()} />
         <span>MB</span>
