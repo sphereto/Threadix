@@ -157,6 +157,11 @@ class App:
         """A fresh look at every page: views come and go."""
         self.detach()
         self.browser = self.p.chromium.connect_over_cdp(f"http://127.0.0.1:{self.port}", timeout=5000)
+        # attaching takes downloads over from the app; hand them back
+        try:
+            self.browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "default"})
+        except Exception as e:
+            print(f"(download behaviour not reset: {str(e).splitlines()[0]})")
         return [pg for c in self.browser.contexts for pg in c.pages]
 
     def wait(self, what, probe, timeout=30):
@@ -320,6 +325,15 @@ def run(app, base):
         app.wait("one more tab", lambda: app.tab_count() == before + 1, 20)
 
     check(app, "Ctrl+click opens a tab behind the current one", ctrl_click)
+    def window_open():
+        # with the debugger gone, so only the app and the engine take part
+        before = app.tab_count()
+        app.go(base + "/opener").evaluate("url => setTimeout(() => window.open(url), 800)", base + "/opened")
+        app.detach()
+        time.sleep(2.5)
+        app.wait("one more tab", lambda: app.tab_count() == before + 1, 15)
+
+    check(app, "a page's window.open opens a tab", window_open)
     check(app, "download shows its size, pauses, resumes and cancels", lambda: download(app, base))
 
     def handoff():
@@ -392,7 +406,10 @@ def same_tab(app, base):
 
 
 def download(app, base):
-    app.go(base + "/download").click("#file")
+    # clicked by the page itself once the debugger has gone, as it would otherwise take the file
+    app.go(base + "/download").evaluate("setTimeout(() => document.querySelector('#file').click(), 800)")
+    app.detach()
+    time.sleep(2.5)
 
     def mine():
         return next((d for d in app.invoke("downloads_list") if d["url"].endswith("/slow.bin")), None)

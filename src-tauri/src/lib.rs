@@ -119,7 +119,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     let app = window.app_handle();
     match (window.label(), event) {
-        ("main", WindowEvent::CloseRequested { .. }) => app.exit(0),
+        ("main", WindowEvent::CloseRequested { api, .. }) => {
+            // Kept alive until quitting has saved: letting the window close destroys every page,
+            // and with them the only way to read the cookies that keep people signed in.
+            api.prevent_close();
+            let _ = window.hide(); // it looks closed at once
+            app.exit(0);
+        }
         ("main", WindowEvent::Moved(_) | WindowEvent::Resized(_)) => {
             window_state::track(window);
             overlay::hide(app, false);

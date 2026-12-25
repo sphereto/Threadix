@@ -28,6 +28,8 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      react: # these only install at matching versions
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
       all-patches:
         update-types: ["patch"]
     ignore:

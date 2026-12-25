@@ -84,8 +84,8 @@ jobs:
           DRAFT: ${{ github.event_name == 'push' || inputs.draft }}
           PRERELEASE: ${{ inputs.prerelease || contains(needs.verify.outputs.version, '-') }}
         run: |
-          FLAGS=""
-          [ "$DRAFT" = "true" ] && FLAGS="$FLAGS --draft"
-          [ "$PRERELEASE" = "true" ] && FLAGS="$FLAGS --prerelease"
+          flags=()
+          if [ "$DRAFT" = "true" ]; then flags+=(--draft); fi
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
           gh release create "v$VERSION" release/* \
-            --title "Threadix v$VERSION" --generate-notes --target "$GITHUB_SHA" $FLAGS
+            --title "Threadix v$VERSION" --generate-notes --target "$GITHUB_SHA" "${flags[@]}"

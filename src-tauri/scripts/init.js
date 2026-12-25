@@ -240,17 +240,18 @@
     sendShortcut(e, name);
   }
 
-  /* ── 4b. Ctrl/Shift/middle-click on a link ─────────────────────────────
-     Ordinary clicks, target=_blank included, are left to the engine, which asks the app for the
-     new tab itself. Only these need the page's help, to open behind the current tab. Runs in the
-     bubble phase so a page's own handler can still preventDefault. */
+  /* ── 4b. Links that open a tab (target=_blank, Ctrl/Shift/middle-click) ──
+     Asked for from here, because the engine's own new-window report did not open a tab in the
+     Windows test. If the message cannot be sent, window.open tries the engine instead. Runs in
+     the bubble phase so a page's own handler can still preventDefault. */
   function onLinkClick(e) {
     if (!e.isTrusted || e.defaultPrevented) return;
     var aux = e.type === 'auxclick';
     if (aux ? e.button !== 1 : e.button !== 0) return;
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a || a.hasAttribute('download')) return;
-    if (!(aux || e.ctrlKey || e.metaKey || e.shiftKey)) return;
+    var t = (a.getAttribute('target') || '').toLowerCase();
+    if (!(aux || e.ctrlKey || e.metaKey || e.shiftKey || t === '_blank' || t === '_new')) return;
     var href = a.href;
     if (typeof href !== 'string' || !/^https?:/i.test(href)) return;
     e.preventDefault();
