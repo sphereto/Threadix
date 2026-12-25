@@ -31,7 +31,7 @@
     "allow-site-settings-set",
     "allow-site-settings-reset",
     "allow-overlay-open", "allow-overlay-ready", "allow-overlay-close",
-    "allow-downloads-list", "allow-download-open", "allow-download-reveal", "allow-download-remove",
+    "allow-downloads-list", "allow-download-open", "allow-download-control", "allow-take-links", "allow-open-default-apps", "allow-download-reveal", "allow-download-remove",
     "allow-downloads-clear", "allow-downloads-open-folder",
     "allow-settings-get", "allow-settings-patch", "allow-kv-get", "allow-kv-set",
     "allow-app-ready", "allow-app-info", "allow-app-stats", "allow-win-minimize",

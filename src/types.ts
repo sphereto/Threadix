@@ -122,6 +122,8 @@ export interface Bookmark {
   /** brand colour used when no favicon has loaded */
   color?: string;
   folder?: string;
+  /** the site's icon: from an imported file, or from the last visit */
+  icon?: string;
 }
 
 export interface HistoryEntry {
@@ -159,6 +161,7 @@ export interface Download {
   started: number;
   finished: number | null;
   error: string | null;
+  paused?: boolean;
 }
 
 export interface DayUsage {

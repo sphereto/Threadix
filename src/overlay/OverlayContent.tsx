@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { DialogView } from "./DialogView";
 import type { PageDialog } from "../state/pagedialog";
 import type { MenuRow } from "../state/pagemenu";
@@ -111,7 +112,8 @@ function TabMenu({ data }: { data: { id: string; pinned?: boolean; muted?: boole
   );
 }
 
-function BookmarkMenu({ data }: { data: { id: string; url: string; title: string } }) {
+function BookmarkMenu({ data }: { data: { id: string; url: string; title: string; folder?: string; folders?: string[] } }) {
+  const [folder, setFolder] = useState(data.folder ?? "");
   return (
     <div className="pp">
       <div className="mn" role="menu">
@@ -122,8 +124,20 @@ function BookmarkMenu({ data }: { data: { id: string; url: string; title: string
           <Icon name="split" /> <span>Add to AI workstation</span>
         </button>
         <button className="mi danger" role="menuitem" onClick={() => sendAction("bookmark", "bookmark.remove", data.id)}>
-          <Icon name="trash" /> <span>Remove from toolbar</span>
+          <Icon name="trash" /> <span>Remove bookmark</span>
         </button>
+        <input
+          className="field"
+          aria-label="Folder"
+          placeholder="Folder (Enter to move)"
+          list="bm-move"
+          value={folder}
+          onChange={(e) => setFolder(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && sendAction("bookmark", "bookmark.folder", { id: data.id, folder: folder.trim() })}
+        />
+        <datalist id="bm-move">
+          {data.folders?.map((f) => <option key={f} value={f} />)}
+        </datalist>
       </div>
     </div>
   );

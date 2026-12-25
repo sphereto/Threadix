@@ -2,7 +2,7 @@ import { isObserved, repeatCommand } from "./lib/keys";
 import { FindBar } from "./components/FindBar";
 import { useEffect } from "react";
 import { MotionRoot } from "./lib/motion";
-import { IS_TAURI, call } from "./lib/tauri";
+import { IS_TAURI, call, on } from "./lib/tauri";
 import { Welcome } from "./features/flow/Welcome";
 import { LockGate, useLock } from "./features/lock";
 import { toast } from "./features/panes/toast";
@@ -30,6 +30,24 @@ export default function App() {
 function Browser() {
   const scrim = useApp((s) => s.blockers.includes("omnibox"));
   const mock = useApp((s) => s.mockOverlay);
+
+  // Web addresses Windows asked Threadix to open (it may be the default browser).
+  const unlocked = useLock((s) => !!s.status?.unlocked);
+  useEffect(() => {
+    if (!unlocked) return;
+    const take = () =>
+      void call<string[]>("take_links")
+        .then((links) => links?.forEach((u) => useApp.getState().openUrl(u, { newTab: true })))
+        .catch(() => {});
+    take();
+    let off: (() => void) | undefined;
+    let live = true;
+    void on("app://links", take).then((f) => (live ? (off = f) : f()));
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [unlocked]);
 
   // A portable copy without a password can be read by anyone who has the drive: say so once.
   const open = useLock((s) => s.status?.unlocked && !s.status.protected);
@@ -110,7 +128,7 @@ function Browser() {
       {!IS_TAURI && mock && (
         <div
           className="ov mock-ov"
-          style={{ position: "absolute", left: mock.x, top: mock.y, width: mock.view === "bookmark" ? 232 : 412, height: mock.view === "bookmark" ? 168 : mock.view === "settings" ? 394 : 440, zIndex: 90 }}
+          style={{ position: "absolute", left: mock.x, top: mock.y, width: mock.view === "bookmark" ? 232 : 412, height: mock.view === "bookmark" ? 210 : mock.view === "settings" ? 394 : 440, zIndex: 90 }}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <OverlayContent view={mock.view as never} payload={mock.payload as never} />

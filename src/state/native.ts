@@ -19,6 +19,7 @@ import { clearLoadError, showLoadError } from "./loaderror";
 import { showPageDialog, type PageDialog } from "./pagedialog";
 import { showPageMenu, type PageMenu } from "./pagemenu";
 import { isPrivate } from "../lib/private";
+import { hostOf } from "../lib/url";
 import { applyTabView } from "./tabview";
 import { call, on } from "../lib/tauri";
 import { toast } from "../features/panes/toast";
@@ -212,6 +213,14 @@ function parse(label: string): Target | null {
   return t ? { kind: "tab", id: t[1] } : null;
 }
 
+/** Keeps a bookmarked site's icon up to date, so bookmarks show it without the site being open. */
+function rememberIcon(url: string, icon: string) {
+  if (icon.length > 12_000) return;
+  const site = hostOf(url);
+  const stale = (b: { url: string; icon?: string }) => b.icon !== icon && hostOf(b.url) === site;
+  if (useApp.getState().bookmarks.some(stale)) useApp.setState((s) => ({ bookmarks: s.bookmarks.map((b) => (stale(b) ? { ...b, icon } : b)) }));
+}
+
 let lastNewWindow = 0;
 let wired = false;
 
@@ -288,6 +297,7 @@ export async function initNative() {
         settledUrl: rep.url || prev.settledUrl,
       });
       if (rep.url && rep.url !== prev.url) app().recordVisit(rep.url, rep.title || prev.title);
+      if (rep.favicon && !isPrivate(r.id)) rememberIcon(rep.url || prev.url, rep.favicon);
     },
   );
 

@@ -13,3 +13,12 @@ test("reads folders and web links from an exported file", () => {
     { url: "http://c.example", title: "C" },
   ]);
 });
+
+test("keeps the icon a browser wrote into the file", () => {
+  const icon = "data:image/png;base64,iVBORw0KGgo=";
+  const [b] = parseBookmarks(`<DL><A HREF="https://a.com/" ADD_DATE="1" ICON="${icon}">A</A></DL>`);
+  assert.equal(b.url, "https://a.com/");
+  assert.equal(b.icon, icon);
+  const [c] = parseBookmarks('<DL><A ICON="javascript:x" HREF="https://c.com/">C</A></DL>');
+  assert.equal(c.icon, undefined);
+});

@@ -19,7 +19,7 @@ const COMMANDS: &[&str] = &[
     // popout overlay
     "overlay_open", "overlay_ready", "overlay_close",
     // downloads
-    "downloads_list", "download_open", "download_reveal", "download_remove", "downloads_clear",
+    "downloads_list", "download_open", "download_control", "take_links", "open_default_apps", "download_reveal", "download_remove", "downloads_clear",
     "downloads_open_folder",
     // storage
     "settings_get", "settings_patch", "kv_get", "kv_set",

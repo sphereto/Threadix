@@ -88,3 +88,10 @@ button.row { font: inherit; }
 .nt .bmrow button, .nt .bmrow select { display: inline-flex; align-items: center; gap: var(--sp-3); height: var(--h-md); padding: 0 var(--sp-4) 0 var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--s1); color: var(--tx2); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: color .15s, background .15s, border-color .15s; }
 .nt .bmrow select { padding: 0 var(--sp-3); }
 .nt .bmrow button:hover, .nt .bmrow select:hover { color: var(--tx); background: var(--s2); border-color: var(--line-strong); }
+.nt .bmrow button span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nt .bms { margin-top: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
+.nt .bms .bmrow { margin-top: 0; }
+.nt .bmf summary { cursor: pointer; text-align: center; color: var(--tx3); font-size: var(--fs-xs); letter-spacing: .08em; text-transform: uppercase; padding: var(--sp-2); }
+.nt .bmf summary:hover { color: var(--tx); }
+.nt .bmf summary em { font-style: normal; opacity: .6; }
+.nt .bmf[open] summary { margin-bottom: var(--sp-3); }

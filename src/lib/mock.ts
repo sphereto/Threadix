@@ -59,6 +59,9 @@ H.kv_get = ({ key }: any) => {
 };
 H.kv_set = ({ key, value }: any) => localStorage.setItem("threadix:kv-" + key, value);
 H.downloads_list = () => (demo ? DEMO_DL : []);
+H.download_control = () => null;
+H.take_links = () => [];
+H.open_default_apps = () => null;
 // The browser preview has no network or native pages: a few fixed suggestions, no picture.
 H.search_suggest = ({ query }: any) => (String(query).startsWith("how to fix") ? [`${query}one if the screen is frozen`, `${query}one battery draining fast`] : []);
 H.view_snapshot = () => null;

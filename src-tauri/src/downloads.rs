@@ -1,6 +1,6 @@
 //! Real downloads. The webview performs the transfer; we choose the destination,
 //! sample the growing file for progress/speed, and keep a persistent history.
-//! (Webview engines expose no pause/cancel hook, so the UI doesn't offer them.)
+//! Size, pause, resume and cancel come from the engine itself (`download_engine.rs`).
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -19,6 +19,7 @@ use threadix_security::{
 };
 
 use crate::{
+    download_engine::{self, Action},
     persist::{guard, Imported, Persisted},
     store::{keep_encrypted, Store},
     util::{self, now_ms},
@@ -44,6 +45,8 @@ pub struct Download {
     pub started: i64,
     pub finished: Option<i64>,
     pub error: Option<String>,
+    #[serde(default)]
+    pub paused: bool,
 }
 
 /// What is saved: the list, encrypted, in `downloads.bin`.
@@ -77,6 +80,10 @@ fn finish_in(
     path: Option<&Path>,
     success: bool,
 ) -> Option<Download> {
+    // Pausing makes the engine report the transfer as ended without success. It has not.
+    if !success && path.is_none() && items.iter().any(|d| d.paused && d.url == url) {
+        return None;
+    }
     let d = items.iter_mut().find(|d| {
         d.state == "progress"
             && match path {
@@ -87,6 +94,7 @@ fn finish_in(
     d.bytes = fs::metadata(&d.path).map(|m| m.len()).unwrap_or(d.bytes);
     d.total = success.then_some(d.bytes);
     d.speed = 0.0;
+    d.paused = false;
     d.finished = Some(now_ms());
     if success {
         d.state = "done".into();
@@ -340,6 +348,7 @@ pub fn handle(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
                 started: now_ms(),
                 finished: None,
                 error: None,
+                paused: false,
             };
             guard(&state.active).insert(d.id.clone());
             let recorded = state.list.edit(|doc| {
@@ -402,10 +411,12 @@ fn spawn_poller(app: AppHandle, id: String, path: PathBuf) {
         }
         let mut last = 0u64;
         let mut smooth = 0.0f64;
-        for _ in 0..(6 * 3600 * 2) {
+        // until it ends: a paused download may wait for hours
+        loop {
             std::thread::sleep(Duration::from_millis(500));
             let state = app.state::<Downloads>();
-            let len = written_len(&path).max(last);
+            let known = download_engine::progress(&path.to_string_lossy());
+            let len = known.map_or_else(|| written_len(&path), |k| k.0).max(last);
             let inst = len.saturating_sub(last) as f64 / 0.5;
             let polled = state.list.edit(|doc| {
                 let Some(d) = doc
@@ -422,7 +433,8 @@ fn spawn_poller(app: AppHandle, id: String, path: PathBuf) {
                 };
                 last = len;
                 d.bytes = len;
-                d.speed = smooth;
+                d.total = known.and_then(|k| k.1);
+                d.speed = if d.paused { 0.0 } else { smooth };
                 Poll::Tick(Box::new(d.clone()))
             });
             match polled {
@@ -433,6 +445,51 @@ fn spawn_poller(app: AppHandle, id: String, path: PathBuf) {
         }
         guard(&app.state::<Downloads>().active).remove(&id);
     });
+}
+
+/// Pause, resume or cancel a running download.
+#[tauri::command]
+pub async fn download_control(
+    app: AppHandle,
+    state: State<'_, Downloads>,
+    id: String,
+    action: String,
+) -> Result<(), String> {
+    let action = Action::parse(&action).ok_or("unknown action")?;
+    let before = find(&state, &id)?;
+    if before.state != "progress" {
+        return Err("That download has already ended".into());
+    }
+    let set = |change: &dyn Fn(&mut Download)| {
+        let changed = state.list.edit(|doc| {
+            doc.items.iter_mut().find(|d| d.id == id).map(|d| {
+                change(d);
+                d.clone()
+            })
+        });
+        if let Some(Some(d)) = changed {
+            broadcast(&app, &d);
+            state.persist();
+        }
+    };
+    // Recorded first: the engine reports the change while it is being made.
+    match action {
+        Action::Pause => set(&|d| (d.paused, d.speed) = (true, 0.0)),
+        Action::Resume => {}
+        Action::Cancel => set(&|d| {
+            d.state = "failed".into();
+            d.error = Some("Cancelled".into());
+            (d.paused, d.speed, d.finished) = (false, 0.0, Some(now_ms()));
+        }),
+    }
+    if !download_engine::control(&app, &before.path, action) {
+        set(&|d| *d = before.clone());
+        return Err("This download can't be changed now".into());
+    }
+    if action == Action::Resume {
+        set(&|d| d.paused = false);
+    }
+    Ok(())
 }
 
 #[tauri::command]

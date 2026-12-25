@@ -253,6 +253,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
     if !private {
         permissions::attach(&app, &webview); // T08
         crate::page_dialogs::offer_to_save_passwords(&webview);
+        crate::download_engine::track(&webview);
     }
     trackers::attach(&app, &webview); // T08
     crate::context_menu::attach(&app, &webview); // UI stage 1

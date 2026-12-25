@@ -1,10 +1,13 @@
+import { toast } from "../features/panes/toast";
 import { ago, bytes, eta, fileBadge } from "../lib/format";
+import { call } from "../lib/tauri";
 import type { Download } from "../types";
 import { Icon } from "./Icon";
 
 export function downloadMeta(d: Download, compact: boolean): { text: string; error: boolean } {
   if (d.state === "progress") {
     const parts = [d.total ? `${bytes(d.bytes)} of ${bytes(d.total)}` : `${bytes(d.bytes)} downloaded`];
+    if (d.paused) parts.push("Paused");
     if (d.speed > 1024) parts.push(`${bytes(d.speed)}/s`);
     if (d.total && d.speed > 0) parts.push(eta((d.total - d.bytes) / d.speed));
     return { text: parts.join(" · "), error: false };
@@ -36,6 +39,8 @@ export function DownloadRow({
 }) {
   const { text, error } = downloadMeta(d, compact);
   const inProgress = d.state === "progress";
+  const control = (action: "pause" | "resume" | "cancel") =>
+    void call("download_control", { id: d.id, action }).catch((e) => toast(String(e)));
   const pct = d.total ? Math.min(100, (d.bytes / d.total) * 100) : null;
   return (
     <div className={`dr${missing ? " gone" : ""}`}>
@@ -49,6 +54,16 @@ export function DownloadRow({
           </div>
         )}
       </div>
+      {inProgress && (
+        <>
+          <button className="ib" title={d.paused ? "Resume" : "Pause"} aria-label={d.paused ? "Resume download" : "Pause download"} onClick={() => control(d.paused ? "resume" : "pause")}>
+            <Icon name={d.paused ? "download" : "pause"} />
+          </button>
+          <button className="ib" title="Cancel" aria-label="Cancel download" onClick={() => control("cancel")}>
+            <Icon name="close" />
+          </button>
+        </>
+      )}
       {d.state === "done" && !missing && (
         <button className="ib" title="Show in folder" aria-label="Show in folder" onClick={onReveal}>
           <Icon name="folder" />

@@ -95,6 +95,9 @@ export function SettingsPage({ section }: { section?: string }) {
             <Row title="Search engine" hint="Used when you type something that isn’t an address">
               <Segmented<EngineId> label="Search engine" value={s.searchEngine} onChange={(v) => set("searchEngine", v)} options={(Object.keys(ENGINES) as EngineId[]).map((k) => ({ value: k, label: ENGINES[k].name.replace(" Search", "") }))} />
             </Row>
+            <Row title="Default browser" hint="For the installed version: pick Threadix in Windows Settings">
+              <button className="btn" onClick={() => void call("open_default_apps").catch(() => {})}>Open Windows settings</button>
+            </Row>
             <Row title="On startup" hint="What opens when you launch Threadix">
               <Segmented label="On startup" value={s.startup} onChange={(v) => set("startup", v)} options={[{ value: "restore", label: "Last session" }, { value: "newtab", label: "New tab" }, { value: "page", label: "A page" }]} />
               {s.startup === "page" && <input aria-label="Start page address" placeholder="https://example.com" value={s.startUrl} onChange={(e) => set("startUrl", e.target.value)} />}

@@ -167,3 +167,6 @@
 
 /* full screen is the page alone */
 :root[data-fullscreen] .app > .bar, :root[data-fullscreen] .app > .nav { display: none; }
+
+/* the folder box in a bookmark's menu */
+.pp .mn .field { box-sizing: border-box; width: 100%; margin-top: var(--sp-2); }

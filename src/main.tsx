@@ -108,6 +108,10 @@ async function boot() {
     const s = useApp.getState();
     switch (action) {
       case "bookmark.remove": return s.removeBookmark(String(data));
+      case "bookmark.folder": {
+        const { id, folder } = data as { id: string; folder: string };
+        return useApp.setState((st) => ({ bookmarks: st.bookmarks.map((b) => (b.id === id ? { ...b, folder: folder || undefined } : b)) }));
+      }
       case "download.retry": return retryDownload(String(data));
       case "ws.add": return void ensureSessionForUrl(String(data));
       default: return runCommand(action, data);

@@ -2,6 +2,7 @@ mod app;
 mod content;
 mod context_menu;
 mod diag; // T07: small log and "Copy diagnostics"
+mod download_engine;
 mod downloads;
 mod find;
 mod idle;
@@ -187,6 +188,9 @@ pub fn run() {
             overlay::overlay_ready,
             overlay::overlay_close,
             downloads::downloads_list,
+            downloads::download_control,
+            single::take_links,
+            single::open_default_apps,
             downloads::download_open,
             downloads::download_reveal,
             downloads::download_remove,

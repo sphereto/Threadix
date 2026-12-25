@@ -20,6 +20,7 @@ fn entry(id: &str, state: &str) -> Download {
         started: 1,
         finished: None,
         error: None,
+        paused: false,
     }
 }
 
@@ -267,8 +268,8 @@ fn the_saved_list_is_ciphertext_and_round_trips_with_the_field_names_the_ui_read
     assert_eq!(
         keys_of(&entry("a", "done")),
         [
-            "bytes", "error", "finished", "host", "id", "name", "path", "speed", "started",
-            "state", "total", "url"
+            "bytes", "error", "finished", "host", "id", "name", "path", "paused", "speed",
+            "started", "state", "total", "url"
         ]
     );
     state.flush_and_forget();
@@ -314,4 +315,13 @@ fn programs_cannot_be_opened() {
         assert!(openable(name).is_err(), "{name}");
     }
     assert!(openable("report.pdf").is_ok());
+}
+
+#[test]
+fn pausing_is_not_failing() {
+    let mut items = vec![entry("a", "progress")];
+    items[0].paused = true;
+    let url = items[0].url.clone();
+    assert!(finish_in(&mut items, &url, None, false).is_none());
+    assert_eq!(items[0].state, "progress");
 }
