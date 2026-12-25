@@ -1,0 +1,4 @@
+rules:
+  # "./path" is the form every tool understands; the newer "$/path" syntax is not needed here.
+  self-repository:
+    disable: true

@@ -1,0 +1,55 @@
+name: Windows app
+
+# One build of the real exe, used twice: tested end to end, then packaged for download.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  e2e:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          cache-key: windows-app
+          python: "true"
+      - name: Build the exe (quick profile)
+        run: npm run tauri -- build --no-bundle -- --profile ci
+
+      - name: Package the portable zip
+        shell: pwsh
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          $v = (node -p "require('./package.json').version")
+          ./scripts/package-portable.ps1 -Version $v -Suffix "-$($env:SHA.Substring(0, 7))" -Exe target/ci/threadix.exe
+      # uploaded before the tests, so a build can be tried even when a check fails
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: threadix-portable-${{ github.run_number }}
+          path: release/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: End-to-end test
+        run: python tests/e2e_windows.py target/ci/threadix.exe
+        timeout-minutes: 10
+        env:
+          THREADIX_SHOTS: ${{ runner.temp }}/shots
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 7

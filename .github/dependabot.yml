@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      all-patches:
+        update-types: ["patch"]
     ignore:
       # Tauri's crate and npm packages must move together (see scripts/check-tauri-versions.mjs),
       # so minor and major bumps are done by hand. Patch updates are fine on their own.
@@ -20,6 +25,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      all-patches:
+        update-types: ["patch"]
     ignore:
       # Tauri's crate and npm packages must move together (see scripts/check-tauri-versions.mjs),
       # so minor and major bumps are done by hand. Patch updates are fine on their own.
@@ -34,3 +44,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      all-patches:
+        update-types: ["patch"]

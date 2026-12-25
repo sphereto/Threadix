@@ -3,7 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**/*.md", "docs/**"]
+  workflow_dispatch:
   workflow_call: # also run before every release
 
 permissions:
@@ -14,81 +17,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    # Windows is the only supported platform, so test where it ships.
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: node scripts/check-versions.mjs
-      - run: node scripts/check-tauri-versions.mjs
-      - run: node scripts/check-contract.mjs
-      - run: node scripts/check-filenames.mjs
-      - run: npm run test:ui
-      - name: UI typecheck
-        run: npm run typecheck
-      - name: Build UI (the Rust shell embeds it)
-        run: npm run build
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
+  frontend:
+    uses: ./.github/workflows/reusable-frontend.yml
+  rust:
+    uses: ./.github/workflows/reusable-rust.yml
+  app:
+    uses: ./.github/workflows/reusable-app.yml
 
-  ui:
-    # Interface behaviour in a plain browser, against the mock backend (no Rust involved).
-    runs-on: windows-latest
-    timeout-minutes: 20
+  # One name to require in branch protection.
+  passed:
+    if: always()
+    needs: [frontend, rust, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: npm ci
-      - run: pip install -r tests/requirements.txt
-      - run: python -m playwright install chromium
-      - run: npm run build
-      - name: UI behaviour tests
-        run: python tests/run_ui.py
+      - name: Every part succeeded
         env:
-          THREADIX_SHOTS: ${{ runner.temp }}/shots
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: ui-screenshots
-          path: ${{ runner.temp }}/shots
-          if-no-files-found: ignore
-          retention-days: 7
-
-  smoke:
-    # The real exe on Windows: it starts, a window appears, the interface renders, no crash.
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: npm ci
-      - run: pip install -r tests/requirements.txt
-      - name: Build the release exe
-        run: npm run tauri -- build --no-bundle
-      - name: Smoke test
-        run: python tests/smoke_windows.py target/release/threadix.exe
-        timeout-minutes: 5
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success" ]

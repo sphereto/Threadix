@@ -1,0 +1,506 @@
+"""WINDOWS-ONLY end-to-end test of a built threadix.exe, driven over the engine's debugging port
+against a small web server on this computer. It stands in for trying the app by hand.
+
+    python tests/e2e_windows.py [target/ci/threadix.exe]
+
+Every check is reported on its own, so one failure does not hide the next. In GitHub Actions each
+failure is also an annotation on the run's page (readable without signing in), with a summary table
+and screenshots.
+
+Needs: pip install -r tests/requirements.txt. On a CI runner (an elevated account, which makes
+WebView2 ignore the environment variable) the debugging switch is set by registry policy instead.
+"""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+TITLE = "Threadix"
+UI_HOST = "tauri.localhost"
+EXE_NAME = "threadix-e2e.exe"
+PIN = "135790"  # throwaway, for the temp folder only
+POLICY = r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+BOX = 'input[aria-label="Search or enter address"]'
+# the toolbar is drawn under a lock screen too, but is inert there
+UI = f"#root:not([inert]) {BOX}"
+LOCK = ".lk-root .lk-hidden"
+TABS = ".tab:not([aria-hidden])"
+SITE = "stay-signed-in.example"  # only a cookie domain; nothing is loaded from it
+FILE_SIZE = 12 * 1024 * 1024
+ON_CI = os.environ.get("GITHUB_ACTIONS") == "true"
+SHOTS = os.environ.get("THREADIX_SHOTS")
+
+
+# ---- the test website ------------------------------------------------------------------------
+
+PAGE = """<!doctype html><meta charset="utf-8"><title>{title}</title>
+<body style="font:20px sans-serif">
+<p>{title}</p>
+<p><a id="blank" href="/target" target="_blank">opens in a new tab</a></p>
+<p><a id="plain" href="/other">plain link</a></p>
+<p><a id="file" href="/slow.bin">download</a></p>
+"""
+
+
+class Site(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path.startswith("/slow"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", 'attachment; filename="threadix-e2e.bin"')
+            self.send_header("Content-Length", str(FILE_SIZE))
+            self.end_headers()
+            try:
+                for _ in range(FILE_SIZE // 65536):  # about 100 KB a second
+                    self.wfile.write(b"\0" * 65536)
+                    time.sleep(0.6)
+            except OSError:
+                pass
+            return
+        body = PAGE.format(title=self.path.strip("/") or "home").encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        if self.path.startswith("/strict"):  # like a mail site that forbids almost everything
+            self.send_header("Content-Security-Policy", "default-src 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+# ---- reporting -------------------------------------------------------------------------------
+
+results = []  # (name, ok, detail)
+
+
+class Failed(Exception):
+    pass
+
+
+def escape(text):
+    return str(text).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def report(name, ok, detail=""):
+    results.append((name, ok, detail))
+    print(f"{'PASS' if ok else 'FAIL'} {name}{'' if ok else ': ' + str(detail)}", flush=True)
+    if not ok and ON_CI:
+        print(f"::error title=E2E {escape(name)}::{escape(detail)[:900]}", flush=True)
+
+
+def note(message, level="notice"):
+    print(f"::{level} title=E2E::{escape(message)}" if ON_CI else message, flush=True)
+
+
+def summary():
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("### Windows end-to-end\n\n| Check | Result |\n|---|---|\n")
+        for name, ok, detail in results:
+            cell = "passed" if ok else "**failed**: " + str(detail).replace("|", "/").replace("\n", " ")[:300]
+            f.write(f"| {name} | {cell} |\n")
+
+
+# ---- the app ---------------------------------------------------------------------------------
+
+class App:
+    def __init__(self, playwright, exe, folder):
+        self.p, self.folder = playwright, folder
+        self.exe = os.path.join(folder, EXE_NAME)
+        shutil.copy(exe, self.exe)
+        with open(os.path.join(folder, "portable.txt"), "w") as f:
+            f.write("end-to-end test\n")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.env = dict(os.environ)
+        if ON_CI:
+            self.env.pop("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", None)
+            set_policy(self.port)
+        else:
+            self.env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={self.port}"
+        self.proc = None
+        self.browser = None
+
+    def start(self):
+        self.proc = subprocess.Popen([self.exe], cwd=self.folder, env=self.env)
+
+    def stop(self):
+        self.detach()
+        if self.proc and self.proc.poll() is None:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)], check=False, capture_output=True)
+
+    def alive(self):
+        if self.proc.poll() is not None:
+            code = self.proc.returncode
+            raise Failed(f"Threadix exited by itself, code {code} (0x{code & 0xFFFFFFFF:08X})")
+
+    def detach(self):
+        if self.browser:
+            try:
+                self.browser.close()  # detaches; the app keeps running
+            except Exception:
+                pass
+            self.browser = None
+
+    def pages(self):
+        """A fresh look at every page: views come and go."""
+        self.detach()
+        self.browser = self.p.chromium.connect_over_cdp(f"http://127.0.0.1:{self.port}", timeout=5000)
+        return [pg for c in self.browser.contexts for pg in c.pages]
+
+    def wait(self, what, probe, timeout=30):
+        """Calls `probe()` until it returns something true. Says what was seen last if it never does."""
+        end, last = time.monotonic() + timeout, "nothing yet"
+        while time.monotonic() < end:
+            self.alive()
+            try:
+                got = probe()
+                if got:
+                    return got
+                last = f"got {got!r}"
+            except Exception as e:  # not there yet, or a page closing under us
+                last = str(e).splitlines()[0][:300]
+            time.sleep(0.4)
+        raise Failed(f"timed out after {timeout} s waiting for {what} ({last})")
+
+    def page(self, what, match, timeout=30):
+        def probe():
+            pages = self.pages()
+            for pg in pages:
+                if match(pg):
+                    return pg
+            raise Failed(f"pages: {[pg.url for pg in pages]}")
+
+        return self.wait(what, probe, timeout)
+
+    def ui(self, marker=UI, timeout=30):
+        return self.page("the interface", lambda pg: UI_HOST in pg.url and pg.locator(marker).count() > 0, timeout)
+
+    def web(self, url, timeout=30):
+        return self.page(url, lambda pg: pg.url == url, timeout)
+
+    def invoke(self, command, args=None):
+        return self.ui().evaluate("([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a)", [command, args or {}])
+
+    def tab_count(self):
+        return self.ui().locator(TABS).count()
+
+    def go(self, url):
+        ui = self.ui()
+        ui.click(BOX)
+        ui.fill(BOX, url)
+        ui.press(BOX, "Enter")
+        return self.web(url)
+
+
+def set_policy(port):
+    import winreg
+
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, POLICY, 0, winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as key:
+        winreg.SetValueEx(key, EXE_NAME, 0, winreg.REG_SZ, f"--remote-debugging-port={port}")
+
+
+def clear_policy():
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, POLICY, 0, winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as key:
+            winreg.DeleteValue(key, EXE_NAME)
+    except OSError:
+        pass
+
+
+def visible_window(pid):
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    found = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def visit(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd):
+            text = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, text, 256)
+            if text.value == TITLE:
+                found.append(hwnd)
+        return True
+
+    user32.EnumWindows(proto(visit), 0)
+    return bool(found)
+
+
+def engine_command_lines():
+    done = subprocess.run(["powershell", "-NoProfile", "-Command",
+                           "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object CommandLine"],
+                          check=False, capture_output=True, text=True, timeout=60)
+    return done.stdout
+
+
+def cookies(app, url_page):
+    cdp = url_page.context.new_cdp_session(url_page)
+    return cdp, cdp.send("Network.getCookies", {"urls": [f"https://{SITE}/"]})["cookies"]
+
+
+# ---- checks ----------------------------------------------------------------------------------
+
+def check(app, name, fn):
+    try:
+        fn()
+        report(name, True)
+        return True
+    except Exception as e:
+        report(name, False, str(e).splitlines()[0] if str(e) else repr(e))
+        screenshot(app, name)
+        return False
+
+
+def screenshot(app, name):
+    if not SHOTS:
+        return
+    try:
+        os.makedirs(SHOTS, exist_ok=True)
+        stem = "".join(c if c.isalnum() else "-" for c in name)[:60]
+        for i, pg in enumerate(app.pages()):
+            pg.screenshot(path=os.path.join(SHOTS, f"{stem}-{i}.png"), timeout=5000)
+    except Exception as e:
+        print(f"(no screenshot: {str(e).splitlines()[0]})")
+
+
+def expect_new_tab(app, act, url):
+    before = app.tab_count()
+    act()
+    app.wait("one more tab", lambda: app.tab_count() == before + 1, 20)
+    app.web(url)
+    app.invoke("ws_get")  # the app still answers
+    app.ui().keyboard.press("Control+w")
+    app.wait("the tab to close", lambda: app.tab_count() == before, 15)
+
+
+def run(app, base):
+    def boots():
+        app.start()
+        app.wait("a window", lambda: visible_window(app.proc.pid), 60)
+        app.wait("the portable data folder", lambda: os.path.isdir(os.path.join(app.folder, "ThreadixData")))
+
+    if not check(app, "starts and shows a window", boots):
+        return
+    if not check(app, "a fresh copy opens without a password", lambda: app.ui(timeout=60)):
+        return
+
+    check(app, "Enter in the address bar loads the page in the same tab", lambda: same_tab(app, base))
+
+    def new_tab_link(path):
+        def fn():
+            app.go(base + path)
+            expect_new_tab(app, lambda: app.web(base + path).click("#blank"), base + "/target")
+        return fn
+
+    check(app, "a new-tab link opens a tab", new_tab_link("/links"))
+    check(app, "a new-tab link opens on a strict site (mail-like)", new_tab_link("/strict"))
+
+    def ctrl_click():
+        app.go(base + "/ctrl")
+        before = app.tab_count()
+        # it opens behind this one, and a tab that was never shown has no page yet
+        app.web(base + "/ctrl").click("#plain", modifiers=["Control"])
+        app.wait("one more tab", lambda: app.tab_count() == before + 1, 20)
+
+    check(app, "Ctrl+click opens a tab behind the current one", ctrl_click)
+    check(app, "download shows its size, pauses, resumes and cancels", lambda: download(app, base))
+
+    def handoff():
+        before = app.tab_count()
+        second = subprocess.Popen([app.exe, base + "/handoff"], cwd=app.folder, env=app.env)
+        second.wait(timeout=30)
+        app.web(base + "/handoff")
+        app.wait("one more tab", lambda: app.tab_count() == before + 1, 15)
+
+    check(app, "a second launch opens its address in the running window", handoff)
+
+    def tabs_speed():
+        ui = app.ui()
+        times = []
+        for _ in range(5):
+            before, start = ui.locator(TABS).count(), time.monotonic()
+            ui.keyboard.press("Control+t")
+            until_tabs(ui, before + 1)
+            times.append(time.monotonic() - start)
+            ui.keyboard.press("Control+w")
+            until_tabs(ui, before)
+        worst = max(times) * 1000
+        note(f"new tab on screen: {sum(times) / len(times) * 1000:.0f} ms on average, {worst:.0f} ms at worst")
+        if worst > 1500:
+            raise Failed(f"a new tab took {worst:.0f} ms")
+
+    check(app, "new and close tab are quick", tabs_speed)
+
+    def protection():
+        lines = engine_command_lines()
+        if not lines.strip():
+            raise Failed("no engine process found")
+        if "msSmartScreenProtection" in lines:
+            raise Failed("the engine was started with SmartScreen switched off")
+
+    check(app, "phishing protection is on", protection)
+
+    def snapshot():
+        app.go(base + "/shot")
+        label = "tab-" + app.invoke("ws_get")["activeTab"]
+        data = app.invoke("view_snapshot", {"label": label})
+        if not (data or "").startswith("data:image/jpeg;base64,") or len(data) < 500:
+            raise Failed(f"no picture of the page: {str(data)[:60]!r}")
+
+    check(app, "a picture of the page can be taken for the address bar", snapshot)
+
+    try:  # depends on Google, so only reported
+        found = app.invoke("search_suggest", {"query": "how to fix your iph"})
+        note(f"Google suggestions returned {len(found)}: {found[:3]}", "notice" if found else "warning")
+    except Exception as e:
+        note(f"Google suggestions failed: {str(e).splitlines()[0]}", "warning")
+
+    persistence(app)
+
+
+def until_tabs(ui, n):
+    # polled from here: the interface's content policy forbids the in-page kind of wait
+    end = time.monotonic() + 5
+    while ui.locator(TABS).count() != n:
+        if time.monotonic() > end:
+            raise Failed(f"the tab strip did not reach {n} tabs within 5 s")
+        time.sleep(0.02)
+
+
+def same_tab(app, base):
+    before = app.tab_count()
+    app.go(base + "/first")
+    if app.tab_count() != before:
+        raise Failed(f"tabs went from {before} to {app.tab_count()}")
+
+
+def download(app, base):
+    app.go(base + "/download").click("#file")
+
+    def mine():
+        return next((d for d in app.invoke("downloads_list") if d["url"].endswith("/slow.bin")), None)
+
+    d = app.wait("the download with its full size", lambda: (x := mine()) and x["total"] == FILE_SIZE and x, 20)
+    app.invoke("download_control", {"id": d["id"], "action": "pause"})
+    time.sleep(1.5)
+    paused = mine()
+    if paused["state"] != "progress" or not paused["paused"]:
+        raise Failed(f"after pause: {paused['state']}, paused={paused['paused']}, {paused['error']}")
+    time.sleep(1.5)
+    if mine()["bytes"] > paused["bytes"] + 65536:
+        raise Failed("bytes kept arriving while paused")
+    app.invoke("download_control", {"id": d["id"], "action": "resume"})
+    app.wait("more bytes after resume", lambda: mine()["bytes"] > paused["bytes"] + 65536, 20)
+    app.invoke("download_control", {"id": d["id"], "action": "cancel"})
+    time.sleep(1)
+    end = mine()
+    if end["state"] != "failed" or end["error"] != "Cancelled":
+        raise Failed(f"after cancel: {end['state']}, {end['error']}")
+
+
+def persistence(app):
+    def prepare():
+        ui = app.ui()
+        cdp = ui.context.new_cdp_session(ui)
+        later = int(time.time()) + 86400
+        for name, extra in (("kept", {"expires": later}), ("session", {})):
+            ok = cdp.send("Network.setCookie", {"name": name, "value": "1", "domain": SITE, "path": "/", "secure": True, **extra})
+            if not ok.get("success"):
+                raise Failed(f"could not set the {name} cookie")
+        app.invoke("security_change_secret", {"old": "", "new": PIN})
+
+    if not check(app, "a password can be set", prepare):
+        return
+
+    def quits():
+        ui = app.ui()
+        try:
+            ui.click('button[aria-label="Close window"]', no_wait_after=True, timeout=5000)
+        except Exception as e:  # the page can go before the click is confirmed
+            print(f"(close click: {str(e).splitlines()[0]})")
+        app.detach()
+        try:
+            app.proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            raise Failed("did not quit within 30 s of closing its window")
+        if app.proc.returncode != 0:
+            raise Failed(f"quit with code {app.proc.returncode}")
+        time.sleep(3)  # the engine finishes writing after the app has gone
+
+    check(app, "quits cleanly", quits)
+    app.stop()
+
+    def asks():
+        app.start()
+        app.ui(LOCK, timeout=60).keyboard.type(PIN)
+        app.ui()
+
+    if not check(app, "asks for the password after a restart, and it opens", asks):
+        return
+
+    def still_signed_in():
+        ui = app.ui()
+        names = sorted(c["name"] for c in cookies(app, ui)[1])
+        if names != ["kept", "session"]:
+            raise Failed(f"cookies after a restart: {names}, expected ['kept', 'session']")
+
+    check(app, "still signed in after quitting", still_signed_in)
+
+
+def main():
+    if sys.platform != "win32":
+        sys.exit("e2e_windows.py runs on Windows only")
+    from playwright.sync_api import sync_playwright
+
+    exe = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "target/ci/threadix.exe")
+    if not os.path.isfile(exe):
+        sys.exit(f"not found: {exe}")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    folder = tempfile.mkdtemp(prefix="threadix-e2e-")
+    app = None
+    try:
+        with sync_playwright() as p:
+            app = App(p, exe, folder)
+            try:
+                run(app, base)
+            except Exception as e:
+                report("the test itself", False, repr(e))
+            finally:
+                if any(not ok for _, ok, _ in results):
+                    print("--- engine processes:\n" + engine_command_lines()[:3000])
+                app.stop()
+    finally:
+        if ON_CI:
+            clear_policy()
+        summary()
+        time.sleep(2)  # the engine releases its files a moment after exit
+        shutil.rmtree(folder, ignore_errors=True)
+    failed = [name for name, ok, _ in results if not ok]
+    print(f"{len(results) - len(failed)} passed, {len(failed)} failed")
+    sys.exit(1 if failed or not results else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,39 @@
+name: Frontend
+
+# Guards, types, unit tests and the browser behaviour tests. No Rust, so it runs on Linux and answers first.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          python: "true"
+      - run: node scripts/check-versions.mjs
+      - run: node scripts/check-tauri-versions.mjs
+      - run: node scripts/check-contract.mjs
+      - run: node scripts/check-filenames.mjs
+      - run: npm run typecheck
+      - run: npm run test:ui
+      - run: npm run build
+      - run: python -m playwright install --with-deps chromium
+      - name: Behaviour tests in a browser (mock backend)
+        run: python tests/run_ui.py
+        env:
+          THREADIX_SHOTS: ${{ runner.temp }}/shots
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 7

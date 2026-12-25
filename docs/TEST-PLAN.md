@@ -3,7 +3,7 @@
 M1 is the browser build running inside the Threadix repo. It should behave **exactly like the build you already
 tested**. Anything that differs is a bug in the merge.
 
-Use a portable build from **Actions > Test build** (artifact `threadix-portable-N`): unzip, run `Threadix.exe`.
+Use a portable build from **Actions > CI** (artifact `threadix-portable-N`): unzip, run `Threadix.exe`.
 
 - [ ] Starts without a white flash, window is draggable, minimise / maximise / close work.
 - [ ] A `ThreadixData` folder appears beside the exe (portable mode), and no data goes to your Windows profile.
@@ -19,3 +19,12 @@ Use a portable build from **Actions > Test build** (artifact `threadix-portable-
 - [ ] F12 opens developer tools. Ctrl+T / Ctrl+W / Ctrl+L / Ctrl+Tab work, including when a page has focus.
 
 Report differences from the build you tested, with **Settings > diagnostics** if it has them.
+
+## What CI checks without you
+
+`tests/e2e_windows.py` runs the built exe on a Windows runner against a local website: first start, the address
+bar, new-tab links (including a strict site), Ctrl+click, downloads with pause/resume/cancel, a second launch
+handing over a link, tab speed, SmartScreen, the page snapshot, a password, and staying signed in after a quit.
+Failures show as annotations on the run. Still only checkable by hand: Google and other real sign-ins, Gmail
+itself, drag and drop into a page, password saving, video full screen, the installer and default browser, and
+how it all feels.

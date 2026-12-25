@@ -16,7 +16,8 @@ By [Sphereto](https://github.com/Sphereto) · [github.com/Sphereto/Threadix](htt
 ## Try the latest build
 
 Every push to `main` and every pull request builds a portable app: open the run in the **Actions** tab (the
-*Test build* workflow), download the **threadix-portable-N** artifact, unzip it and run `Threadix.exe`.
+*CI* workflow), download the **threadix-portable-N** artifact, unzip it and run `Threadix.exe`.
+It is built with a quicker, less optimised profile than a release, and is there even if a later test fails.
 Artifacts are kept for 14 days. Installer and release packaging are in the *Build* and *Release* workflows.
 
 Portable mode is switched on by the `portable.txt` file beside the exe: all data then stays in `ThreadixData/`
