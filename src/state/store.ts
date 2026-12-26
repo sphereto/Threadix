@@ -14,7 +14,7 @@ import * as sessions from "./sessions";
 import { runWs, tryWs } from "./wsrun";
 import type { Bookmark, ClosedTab, DayUsage, HistoryEntry, Notice, Shortcut, Tab, TabKind } from "../types";
 
-const MAX_HISTORY = 3000;
+export const MAX_HISTORY = 3000;
 const MAX_NOTICES = 30;
 const MAX_CLOSED = 20;
 

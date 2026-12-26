@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseBookmarks } from "./bookmarks.ts";
+import { exportBookmarks, parseBookmarks } from "./bookmarks.ts";
 
 test("reads folders and web links from an exported file", () => {
   const file = `<DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bar</H3><DL><p>
@@ -21,4 +21,13 @@ test("keeps the icon a browser wrote into the file", () => {
   assert.equal(b.icon, icon);
   const [c] = parseBookmarks('<DL><A ICON="javascript:x" HREF="https://c.com/">C</A></DL>');
   assert.equal(c.icon, undefined);
+});
+
+test("what is exported can be imported again", () => {
+  const list = [
+    { title: 'A & "B" <c>', url: "https://a.com/?x=1&y=2" },
+    { title: "Work", url: "https://w.com/", folder: "Job", icon: "data:image/png;base64,iVBORw0KGgo=" },
+  ];
+  const back = parseBookmarks(exportBookmarks(list));
+  assert.deepEqual(back.map((b) => [b.title, b.url, b.folder, b.icon]), list.map((b) => [b.title, b.url, b.folder, b.icon]));
 });

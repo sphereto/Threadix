@@ -32,3 +32,16 @@ export function parseBookmarks(html: string): Imported[] {
   }
   return out;
 }
+
+const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** The HTML file every browser can import. */
+export function exportBookmarks(list: { title: string; url: string; folder?: string; icon?: string }[]): string {
+  const link = (b: (typeof list)[number]) => `<DT><A HREF="${escape(b.url)}"${b.icon?.startsWith("data:") ? ` ICON="${escape(b.icon)}"` : ""}>${escape(b.title)}</A>`;
+  const folders = [...new Set(list.flatMap((b) => (b.folder ? [b.folder] : [])))];
+  const body = [
+    ...list.filter((b) => !b.folder).map(link),
+    ...folders.flatMap((f) => [`<DT><H3>${escape(f)}</H3>`, "<DL><p>", ...list.filter((b) => b.folder === f).map(link), "</DL><p>"]),
+  ];
+  return ["<!DOCTYPE NETSCAPE-Bookmark-file-1>", '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">', "<TITLE>Bookmarks</TITLE>", "<H1>Bookmarks</H1>", "<DL><p>", ...body, "</DL><p>", ""].join("\n");
+}

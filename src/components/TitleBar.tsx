@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { isPrivate } from "../lib/private";
-import { hostOf } from "../lib/url";
+import { TabPreview, hidePreview, previewTab } from "./TabPreview";
 import { openOverlay } from "../state/overlay";
 import { useReorder } from "../features/panes/useReorder";
 import { call } from "../lib/tauri";
@@ -31,14 +31,16 @@ const TabItem = memo(function TabItem({ tab, index, listRef }: { tab: Tab; index
       aria-selected={active}
       tabIndex={active ? 0 : -1}
       className={`tab${active ? " on" : ""}${dragging ? " dragging" : ""}${tab.pinned ? " pinned" : ""}${isPrivate(tab.id) ? " private" : ""}`}
-      title={kind === "web" && tab.url ? `${tab.title}\n${hostOf(tab.url)}` : tab.title}
+      onPointerEnter={(e) => e.pointerType === "mouse" && !e.buttons && previewTab(tab.id, e.currentTarget)}
       onPointerDown={(e) => {
+        hidePreview();
         // selected as soon as it is pressed, as in Chrome
         if (e.button === 0 && !(e.target as HTMLElement).closest(".tab-x")) activate(tab.id);
         bind.onPointerDown(e);
       }}
       onContextMenu={(e) => {
         e.preventDefault();
+        hidePreview();
         const web = tab.kind === "web";
         void openOverlay("menu", e.currentTarget, { rows: web ? 6 : 5, data: { id: tab.id, pinned: tab.pinned, muted: tab.muted, web } });
       }}
@@ -178,12 +180,13 @@ export function TitleBar() {
 
   return (
     <div className="bar" data-tauri-drag-region>
+      <TabPreview />
       <div className="brand" data-tauri-drag-region>
         <i />
         <span>Threadix</span>
       </div>
       <div className="tabs" data-tauri-drag-region role="tablist" aria-label="Tabs">
-        <div className="tab-list" ref={listRef}>
+        <div className="tab-list" ref={listRef} onPointerLeave={hidePreview}>
           <ActiveTabPill listRef={listRef} order={order} />
           {tabs.map((t, i) => (
             <TabItem key={t.id} tab={t} index={i} listRef={listRef} />

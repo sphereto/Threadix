@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { mergeHistory, parseChromeHistory } from "../lib/chromeHistory";
 import { call, IS_TAURI } from "../lib/tauri";
 import { ENGINES } from "../lib/url";
 import { Row, Segmented, Swatches, Toggle } from "../components/Controls";
 import { SHORTCUT_LIST } from "../state/commands";
 import { patchSettings, useSettings } from "../state/settings";
-import { useApp } from "../state/store";
+import { MAX_HISTORY, useApp } from "../state/store";
 import type { EngineId, Settings } from "../types";
 import { defaultUnit, geocode } from "./Weather";
 import { EXTRA_SECTIONS } from "./settings";
@@ -24,6 +25,18 @@ export function SettingsPage({ section }: { section?: string }) {
   const s = useSettings();
   const historyN = useApp((x) => x.history.length);
   const clearHistory = () => useApp.setState({ history: [] });
+  const [imported, setImported] = useState("");
+  const importHistory = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setImported("Reading…");
+      const found = parseChromeHistory(new Uint8Array(await file.arrayBuffer()));
+      useApp.setState((x) => ({ history: mergeHistory(x.history, found, MAX_HISTORY) }));
+      setImported(`Read ${found.length.toLocaleString()} addresses. The ${MAX_HISTORY.toLocaleString()} most used are kept.`);
+    } catch (e) {
+      setImported(e instanceof Error && e.name !== "NotReadableError" ? e.message : "Could not read it. Close that browser first.");
+    }
+  };
   const scroller = useRef<HTMLElement>(null);
   const [current, setCurrent] = useState<string>("general");
   const [info, setInfo] = useState<{ version: string; tauri: string; os: string; arch: string; portable?: boolean } | null>(null);
@@ -156,6 +169,12 @@ export function SettingsPage({ section }: { section?: string }) {
             </Row>
             <Row title="Send Do Not Track" hint="Asks sites not to follow you (also sets Global Privacy Control)">
               <Toggle label="Send Do Not Track" on={s.sendDnt} onChange={(v) => set("sendDnt", v)} />
+            </Row>
+            <Row title="Import history" hint={imported || "Close Chrome, then choose the file named History in %LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default"}>
+              <label className="btn">
+                Choose file
+                <input type="file" hidden aria-label="Import history" onChange={(e) => (void importHistory(e.target.files?.[0]), (e.target.value = ""))} />
+              </label>
             </Row>
             <Row title="Browsing history" hint={`${historyN.toLocaleString()} page${historyN === 1 ? "" : "s"} remembered on this device`}>
               <button className="btn" onClick={clearHistory} disabled={historyN === 0}>Clear history</button>

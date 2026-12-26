@@ -380,6 +380,57 @@ def run(app, base):
 
     check(app, "a picture of the page can be taken for the address bar", snapshot)
 
+    def hover_card():
+        app.go(base + "/hover")
+        ui = app.ui()
+        ui.hover(".tab.on")
+        ui.wait_for_selector(".tab-card", timeout=5000)
+        if not ui.locator(".page-shot").count():
+            raise Failed("the card is up but there is no picture of the page behind it")
+        ui.hover(BOX)
+        ui.wait_for_selector(".tab-card", state="detached", timeout=5000)
+
+    check(app, "resting on a tab shows its card over a picture of the page", hover_card)
+
+    def history_import():
+        import sqlite3
+
+        path = os.path.join(app.folder, "History")
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE urls(id INTEGER PRIMARY KEY, url LONGVARCHAR, title LONGVARCHAR, visit_count INTEGER, "
+                   "typed_count INTEGER, last_visit_time INTEGER, hidden INTEGER)")
+        now = int((time.time() + 11644473600) * 1_000_000)
+        db.execute("INSERT INTO urls VALUES (1, 'https://imported-from-chrome.example/', 'Imported', 40, 9, ?, 0)", (now,))
+        db.commit()
+        db.close()
+        ui = app.ui()
+        ui.keyboard.press("Control+,")
+        ui.set_input_files('input[aria-label="Import history"]', path)
+        ui.get_by_text("Read 1 addresses").wait_for(timeout=10000)
+        ui.click(BOX)
+        ui.keyboard.type("impor", delay=30)
+        value = ui.input_value(BOX)
+        ui.keyboard.press("Escape")
+        ui.keyboard.press("Escape")
+        if value != "imported-from-chrome.example":
+            raise Failed(f"the address bar did not complete it: {value!r}")
+
+    check(app, "history imported from Chrome completes in the address bar", history_import)
+
+    def bookmark_export():
+        ui = app.ui()
+        ui.keyboard.press("Control+Shift+o")
+        button = ui.get_by_role("button", name="Export", exact=True)
+        button.scroll_into_view_if_needed()
+        # pressed by the page once the debugger has gone, as it would otherwise take the file
+        ui.evaluate("setTimeout(() => [...document.querySelectorAll('button')].find(b => b.textContent === 'Export').click(), 800)")
+        app.detach()
+        time.sleep(2.5)
+        app.wait("the exported file", lambda: any(
+            d["name"].startswith("threadix-bookmarks") and d["state"] == "done" for d in app.invoke("downloads_list")), 20)
+
+    check(app, "bookmarks export to a file", bookmark_export)
+
     try:  # depends on Google, so only reported
         found = app.invoke("search_suggest", {"query": "how to fix your iph"})
         note(f"Google suggestions returned {len(found)}: {found[:3]}", "notice" if found else "warning")

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Row } from "../../components/Controls";
 import { Flow } from "../../features/flow/Flow";
-import { parseBookmarks } from "../../lib/bookmarks";
+import { exportBookmarks, parseBookmarks } from "../../lib/bookmarks";
 import { uid } from "../../lib/format";
 import { useApp } from "../../state/store";
 
@@ -20,6 +20,13 @@ export default function Bookmarks() {
     setFound(fresh);
     setMsg(fresh.length ? "" : "No new bookmarks in that file.");
   };
+  const save = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([exportBookmarks(useApp.getState().bookmarks)], { type: "text/html" }));
+    link.download = "threadix-bookmarks.html";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  };
   const add = () => {
     const added = (found ?? []).map((b) => ({ ...b, id: uid(6) }));
     useApp.setState((s) => ({ bookmarks: [...s.bookmarks, ...added] }));
@@ -31,6 +38,9 @@ export default function Bookmarks() {
     <>
       <Row title="Import bookmarks" hint={msg || "An HTML file exported from Chrome, Edge or Firefox"}>
         <button className="btn" onClick={() => (setFound([]), setMsg(""))}>Import…</button>
+      </Row>
+      <Row title="Export bookmarks" hint="Saves an HTML file to Downloads that any browser can import">
+        <button className="btn" disabled={!items.length} onClick={save}>Export</button>
       </Row>
       {found && (
         <Flow
