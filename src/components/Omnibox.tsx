@@ -226,6 +226,14 @@ export function Omnibox() {
 
   const picked = showPanel && omni.sel > 0 ? items[omni.sel] : undefined;
 
+  // switching tabs can end editing while the box still holds the focus: let it go, so the next
+  // click starts afresh
+  useLayoutEffect(() => {
+    if (!omni.focused && document.activeElement === inputRef.current) inputRef.current?.blur();
+  }, [omni.focused]);
+  /** When focus last arrived, to tell the click that brought it from a later one. */
+  const focusedAt = useRef(-Infinity);
+
   // the completed part is selected, so the next letter types over it
   useLayoutEffect(() => {
     const el = inputRef.current;
@@ -305,14 +313,19 @@ export function Omnibox() {
         aria-autocomplete="list"
         placeholder="Search or enter address"
         title="Enter uses this tab. Ctrl+Enter opens a new one."
-        // first click selects the whole address, the next one places the cursor
+        // The click that brings focus selects the whole address; the next one places the cursor.
+        // Coming back from a web page, the focus event can arrive just before this press, so a
+        // press right after it counts as the same click.
         onMouseDown={(e) => {
-          if (document.activeElement !== e.currentTarget) {
-            e.preventDefault();
-            e.currentTarget.focus();
-          }
+          const el = e.currentTarget;
+          if (document.activeElement === el && performance.now() - focusedAt.current > 600) return;
+          e.preventDefault(); // no cursor is placed, so the selection stays
+          el.focus();
+          el.select();
+          focusedAt.current = -Infinity;
         }}
         onFocus={() => {
+          focusedAt.current = performance.now();
           takeShot();
           setOmni({ focused: true, value: away ? "" : fullValue(tab), dirty: false, sel: 0 });
         }}

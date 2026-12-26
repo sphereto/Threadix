@@ -90,8 +90,10 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
 
+  # Needs GitHub's dependency graph. Without it the API answers "Forbidden", so this stays off until
+  # the repository variable DEPENDENCY_REVIEW is set to "on". Advisories are checked above either way.
   review:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && vars.DEPENDENCY_REVIEW == 'on'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

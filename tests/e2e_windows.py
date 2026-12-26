@@ -408,6 +408,10 @@ def run(app, base):
         ui.set_input_files('input[aria-label="Import history"]', path)
         ui.get_by_text("Read 1 addresses").wait_for(timeout=10000)
         ui.click(BOX)
+        state = ui.evaluate("""box => { const e = document.querySelector(box); return [document.hasFocus(),
+            document.activeElement === e, e.selectionStart, e.selectionEnd, e.value.length] }""", BOX)
+        if state[2] != 0 or state[3] != state[4]:
+            raise Failed(f"a click did not select the address [page focus, box focus, from, to, length] = {state}")
         ui.keyboard.type("impor", delay=30)
         value = ui.input_value(BOX)
         ui.keyboard.press("Escape")
