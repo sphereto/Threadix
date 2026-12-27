@@ -22,7 +22,6 @@ import { isPrivate } from "../lib/private";
 import { captureActive } from "./thumbs";
 import { hostOf } from "../lib/url";
 import { applyTabView } from "./tabview";
-import { getSettings, patchSettings } from "./settings";
 import { call, on } from "../lib/tauri";
 import { toast } from "../features/panes/toast";
 import { useProblems } from "../features/status/problems";
@@ -215,19 +214,6 @@ function parse(label: string): Target | null {
   return t ? { kind: "tab", id: t[1] } : null;
 }
 
-/** Ctrl+scroll zooms inside the engine: remember it for the site, as the keyboard zoom does. */
-function rememberZoom(z: { label: string; factor: number; url: string }) {
-  const tab = useApp.getState().tabs.find((t) => tabLabel(t.id) === z.label);
-  if (!tab || isPrivate(tab.id) || !/^https?:/i.test(z.url)) return; // a saved zoom would name the site
-  const host = hostOf(z.url);
-  const zoom = { ...getSettings().zoom };
-  const next = Math.round(z.factor * 100) / 100;
-  if ((zoom[host] ?? 1) === next) return;
-  if (next === 1) delete zoom[host];
-  else zoom[host] = next;
-  patchSettings({ zoom });
-}
-
 /** Keeps a bookmarked site's icon up to date, so bookmarks show it without the site being open. */
 function rememberIcon(url: string, icon: string) {
   if (icon.length > 12_000) return;
@@ -321,7 +307,6 @@ export async function initNative() {
   // A page opening a window becomes a tab next to it. Only the page you are looking at may do that, and not in a flood.
   await on<Parameters<typeof showLoadError>[0]>("view://load-error", showLoadError);
   await on<Parameters<typeof findReport>[0]>("view://find", findReport);
-  await on<{ label: string; factor: number; url: string }>("view://zoom", rememberZoom);
   await on<PageDialog>("view://page-dialog", (d) => void showPageDialog(d));
   await on<PageMenu>("view://context-menu", (m) => void showPageMenu(m));
   await on<{ label: string; url: string }>("view://new-window", ({ label, url }) => {

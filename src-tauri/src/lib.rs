@@ -12,7 +12,7 @@ mod navigation; // T08: which addresses a page may go to and which windows it ma
 mod omnibox;
 mod overlay;
 mod page_dialogs;
-mod page_state; // unsaved work and zoom, which only the engine knows // search suggestions and the page picture behind them
+mod page_state; // would closing a page lose work // search suggestions and the page picture behind them
 mod permissions; // T08: what sites may use
 mod persist; // T05: encrypted, lazily loaded documents
 mod portable;
