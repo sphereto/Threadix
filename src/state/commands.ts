@@ -46,7 +46,7 @@ export function runCommand(name: string, arg?: unknown) {
     case "zoom.in": return zoomActive(1);
     case "zoom.out": return zoomActive(-1);
     case "zoom.reset": return zoomActive(0);
-    case "tab.duplicate": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight":
+    case "tab.newRight": case "tab.reload": case "tab.duplicate": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight":
       return void tabAction(name, String(arg));
     case "page.find": return void (tab.kind === "web" && openFind(tabLabel(tab.id)));
     case "find.next": return void (tab.kind === "web" && !s.ws.panes.length && findStep(1, tabLabel(tab.id)));

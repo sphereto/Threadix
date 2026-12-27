@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::{
     collections::HashMap,
+    sync::Mutex,
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, Webview};
@@ -126,6 +127,58 @@ impl Hidden {
     }
 }
 
+/// Pages the person wants left running (pinned tabs): never paused or unloaded.
+static KEEP_AWAKE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+#[tauri::command]
+pub fn power_keep_awake(labels: Vec<String>) {
+    if let Ok(mut keep) = KEEP_AWAKE.lock() {
+        *keep = labels;
+    }
+}
+
+/// A kept page is treated as if it were on screen.
+fn keeping(mut views: Vec<(String, bool)>, keep: &[String]) -> Vec<(String, bool)> {
+    for (label, shown) in &mut views {
+        *shown |= keep.contains(label);
+    }
+    views
+}
+
+/// Whether the page is making sound. Called from the power thread, never the main one.
+#[cfg(windows)]
+fn playing(wv: &Webview) -> bool {
+    #![allow(unsafe_code)]
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = wv.with_webview(move |platform| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+        use windows_core::{Interface, BOOL};
+        // SAFETY: called on the thread that owns the controller, as `with_webview` guarantees.
+        unsafe {
+            let mut on = BOOL::default();
+            let read = platform
+                .controller()
+                .CoreWebView2()
+                .and_then(|c| c.cast::<ICoreWebView2_8>())
+                .and_then(|c| c.IsDocumentPlayingAudio(&mut on));
+            let _ = tx.send(read.is_ok() && on.as_bool());
+        }
+    });
+    asked.is_ok() && rx.recv_timeout(Duration::from_millis(500)).unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn playing(_: &Webview) -> bool {
+    false
+}
+
+/// A video or music playing counts as somebody being there.
+fn anything_playing(app: &AppHandle) -> bool {
+    app.webviews()
+        .iter()
+        .any(|(label, wv)| util::is_content_label(label) && playing(wv))
+}
+
 fn low_memory(sys: &mut sysinfo::System) -> bool {
     sys.refresh_memory();
     sys.available_memory() < sys.total_memory() / 100 * LOW_MEMORY_PERCENT
@@ -201,7 +254,7 @@ fn step(app: &AppHandle, hidden: &mut Hidden, held: &mut Option<Instant>, low: b
         if held.is_some() && !was_held {
             diag::event("lock-held");
         }
-        if due {
+        if due && !anything_playing(app) {
             if failing {
                 diag::event("lock-after-wait");
             }
@@ -211,7 +264,9 @@ fn step(app: &AppHandle, hidden: &mut Hidden, held: &mut Option<Instant>, low: b
     } else {
         *held = None;
     }
-    let due = hidden.check(&sec.view_states(), l, low, Instant::now());
+    let keep = KEEP_AWAKE.lock().map(|k| k.clone()).unwrap_or_default();
+    let views = keeping(sec.view_states(), &keep);
+    let due = hidden.check(&views, l, low, Instant::now());
     for label in due.suspend {
         if let Some(wv) = app.get_webview(&label) {
             suspend(&wv);
@@ -221,7 +276,8 @@ fn step(app: &AppHandle, hidden: &mut Hidden, held: &mut Option<Instant>, low: b
     let downloading = app.try_state::<Downloads>().is_some_and(|d| d.busy());
     if !downloading {
         for label in due.unload {
-            if !unload(app, &label) {
+            let audible = app.get_webview(&label).is_some_and(|wv| playing(&wv));
+            if audible || !unload(app, &label) {
                 hidden.0.remove(&label); // try again after another full wait, not every second
             }
         }
@@ -312,6 +368,13 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_page_counts_as_on_screen() {
+        let views = vec![("tab-a".into(), false), ("tab-b".into(), false)];
+        let out = keeping(views, &["tab-b".into()]);
+        assert_eq!(out, vec![("tab-a".into(), false), ("tab-b".into(), true)]);
+    }
+
+    #[test]
     fn missing_settings_use_the_shared_defaults() {
         assert_eq!(
             limits(&Map::new()),
@@ -319,7 +382,7 @@ mod tests {
                 lock: mins(30),
                 lock_wait: mins(5),
                 suspend: mins(10),
-                unload: mins(60)
+                unload: None
             }
         );
     }
@@ -346,7 +409,7 @@ mod tests {
         let l = limits(&settings(json!({
             "autoLockMinutes": 99999, "suspendAfterMinutes": -3, "unloadAfterMinutes": "soon"
         })));
-        assert_eq!((l.lock, l.suspend, l.unload), (mins(1440), None, mins(60)));
+        assert_eq!((l.lock, l.suspend, l.unload), (mins(1440), None, None));
     }
 
     fn l(lock: u64, wait: u64) -> Limits {
@@ -416,7 +479,7 @@ mod tests {
 
     #[test]
     fn hidden_pages_are_suspended_once_then_unloaded() {
-        let l = limits(&Map::new());
+        let l = limits(&settings(json!({ "unloadAfterMinutes": 60 }))); // off unless chosen
         let views = [("tab-a".to_string(), false), ("tab-b".to_string(), true)];
         let start = Instant::now();
         let at = |m: u64| start + Duration::from_secs(m * 60);

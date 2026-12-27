@@ -92,6 +92,8 @@ function SettingsPopout() {
 
 function TabMenu({ data }: { data: { id: string; pinned?: boolean; muted?: boolean; web: boolean } }) {
   const items = [
+    ["tab.newRight", "New tab to the right"],
+    ...(data.web ? [["tab.reload", "Reload"]] : []),
     ["tab.duplicate", "Duplicate tab"],
     ["tab.pin", data.pinned ? "Unpin tab" : "Pin tab"],
     ...(data.web ? [["tab.mute", data.muted ? "Unmute tab" : "Mute tab"]] : []),

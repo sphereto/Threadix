@@ -14,6 +14,7 @@ import { TitleBar } from "./components/TitleBar";
 import { OverlayContent } from "./overlay/OverlayContent";
 import { matchShortcut, runCommand } from "./state/commands";
 import { closeOverlay } from "./state/overlay";
+import { tabLabel } from "./state/native";
 import { useApp } from "./state/store";
 
 /** T02: the lock wraps the whole app. */
@@ -31,8 +32,14 @@ function Browser() {
   const scrim = useApp((s) => s.blockers.includes("omnibox"));
   const mock = useApp((s) => s.mockOverlay);
 
-  // Web addresses Windows asked Threadix to open (it may be the default browser).
   const unlocked = useLock((s) => !!s.status?.unlocked);
+  // Pinned tabs are never paused or unloaded, so mail and chat keep their unread counts.
+  const pinned = useApp((s) => s.tabs.filter((t) => t.pinned).map((t) => tabLabel(t.id)).join(" "));
+  useEffect(() => {
+    void call("power_keep_awake", { labels: pinned ? pinned.split(" ") : [] }).catch(() => {});
+  }, [pinned, unlocked]);
+
+  // Web addresses Windows asked Threadix to open (it may be the default browser).
   useEffect(() => {
     if (!unlocked) return;
     const take = () =>

@@ -2,7 +2,7 @@ import { isPrivate } from "../lib/private";
 import { call } from "../lib/tauri";
 import { hostOf } from "../lib/url";
 import { nextZoom } from "../lib/zoom";
-import { tabLabel } from "./native";
+import { hasView, tabLabel } from "./native";
 import { getSettings, patchSettings } from "./settings";
 import { useApp } from "./store";
 
@@ -39,7 +39,11 @@ export async function tabAction(action: string, id: string) {
   const from = s.tabs.findIndex((t) => t.id === id);
   const tab = s.tabs[from];
   if (!tab) return;
-  if (action === "tab.duplicate") void s.newTab({ kind: tab.kind, url: tab.url, title: tab.title, after: id, private: isPrivate(id) });
+  if (action === "tab.newRight") void s.newTab({ after: id });
+  else if (action === "tab.reload") {
+    // a tab that has no page yet loads when it is opened anyway
+    if (hasView(tabLabel(id))) void call("view_reload", { label: tabLabel(id) });
+  } else if (action === "tab.duplicate") void s.newTab({ kind: tab.kind, url: tab.url, title: tab.title, after: id, private: isPrivate(id) });
   else if (action === "tab.close") void s.closeTab(id);
   else if (action === "tab.mute") {
     s.patchTab(id, { muted: !tab.muted });

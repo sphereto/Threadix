@@ -195,6 +195,7 @@ pub fn run() {
             overlay::overlay_close,
             downloads::downloads_list,
             downloads::download_control,
+            power::power_keep_awake,
             single::take_links,
             single::open_default_apps,
             downloads::download_open,

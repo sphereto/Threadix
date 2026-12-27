@@ -67,6 +67,8 @@ class Site(BaseHTTPRequestHandler):
                 pass
             return
         body = PAGE.format(title=self.path.strip("/") or "home").encode()
+        if self.path == "/find":
+            body += b"<p>zebra one</p><p>zebra two</p><p>zebra three</p>"
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -444,6 +446,25 @@ def run(app, base):
             d["name"].startswith("threadix-bookmarks") and d["state"] == "done" for d in app.invoke("downloads_list")), 20)
 
     check(app, "bookmarks export to a file", bookmark_export)
+
+    def find_in_page():
+        app.go(base + "/find")
+        ui = app.ui()
+        ui.keyboard.press("Control+f")
+        box = 'input[aria-label="Find in page"]'
+        ui.click(box)
+        ui.keyboard.type("zebra", delay=40)
+        status = ui.locator('.findbar [role="status"]')
+
+        def reads(text):
+            app.wait(f"the find bar to say {text!r}", lambda: status.count() and status.inner_text() == text, 10)
+
+        reads("1 of 3")  # found while typing, before Enter
+        ui.press(box, "Enter")
+        reads("2 of 3")
+        ui.press(box, "Escape")
+
+    check(app, "find in page searches while typing and counts the matches", find_in_page)
 
     try:  # depends on Google, so only reported
         found = app.invoke("search_suggest", {"query": "how to fix your iph"})

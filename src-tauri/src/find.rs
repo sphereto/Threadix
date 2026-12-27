@@ -9,8 +9,8 @@ mod win {
     use tauri::webview::PlatformWebview;
     use tauri::{AppHandle, Webview};
     use webview2_com::{
-        FindMatchCountChangedEventHandler, FindStartCompletedHandler,
-        Microsoft::Web::WebView2::Win32::*,
+        FindActiveMatchIndexChangedEventHandler, FindMatchCountChangedEventHandler,
+        FindStartCompletedHandler, Microsoft::Web::WebView2::Win32::*,
     };
     use windows_core::{Interface, HSTRING};
 
@@ -26,21 +26,30 @@ mod win {
                 let Ok(find) = core.cast::<ICoreWebView2_28>().and_then(|c| c.Find()) else {
                     return;
                 };
+                // the number of matches and which one is highlighted change separately
+                let report = move |find: &ICoreWebView2Find| -> windows_core::Result<()> {
+                    let (mut count, mut index) = (0, 0);
+                    find.MatchCount(&mut count)?;
+                    find.ActiveMatchIndex(&mut index)?;
+                    crate::util::emit_main(
+                        &app,
+                        "view://find",
+                        json!({ "label": label, "count": count, "index": index }),
+                    );
+                    Ok(())
+                };
+                let counted = report.clone();
                 let handler =
                     FindMatchCountChangedEventHandler::create(Box::new(move |find, _| {
-                        if let Some(find) = find {
-                            let mut count = 0;
-                            find.MatchCount(&mut count)?;
-                            crate::util::emit_main(
-                                &app,
-                                "view://find",
-                                json!({ "label": label, "count": count }),
-                            );
-                        }
-                        Ok(())
+                        find.map_or(Ok(()), |f| counted(&f))
                     }));
                 let mut token = 0i64;
                 let _ = find.add_MatchCountChanged(&handler, &mut token);
+                let moved =
+                    FindActiveMatchIndexChangedEventHandler::create(Box::new(move |find, _| {
+                        find.map_or(Ok(()), |f| report(&f))
+                    }));
+                let _ = find.add_ActiveMatchIndexChanged(&moved, &mut token);
             }
         });
     }
