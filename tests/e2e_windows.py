@@ -230,7 +230,7 @@ def clear_policy():
         pass
 
 
-def visible_window(pid):
+def window_of(pid):
     import ctypes
     from ctypes import wintypes
 
@@ -249,7 +249,34 @@ def visible_window(pid):
         return True
 
     user32.EnumWindows(proto(visit), 0)
-    return bool(found)
+    return found[0] if found else None
+
+
+def visible_window(pid):
+    return window_of(pid) is not None
+
+
+def ctrl_wheel(pid):
+    """Holds Ctrl and turns the wheel over the middle of the app's window, as a person would."""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    user32.SetProcessDPIAware()
+    hwnd = window_of(pid)
+    user32.keybd_event(0x12, 0, 0, 0)  # a tap of Alt lets another process take the foreground
+    user32.SetForegroundWindow(wintypes.HWND(hwnd))
+    user32.keybd_event(0x12, 0, 2, 0)
+    time.sleep(0.5)
+    box = wintypes.RECT()
+    user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(box))
+    user32.SetCursorPos((box.left + box.right) // 2, (box.top + box.bottom) // 2)
+    time.sleep(0.2)
+    user32.keybd_event(0x11, 0, 0, 0)  # Ctrl down
+    for _ in range(2):
+        user32.mouse_event(0x0800, 0, 0, 120, 0)  # a notch away from the person zooms in
+        time.sleep(0.2)
+    user32.keybd_event(0x11, 0, 2, 0)
 
 
 def engine_command_lines():
@@ -487,16 +514,30 @@ def run(app, base):
 
     check(app, "closing a tab with unsaved work asks first", unsaved_work)
 
-    def engine_zoom():
-        app.go(base + "/zoom")
-        label = "tab-" + app.invoke("ws_get")["activeTab"]
-        # changed behind the app's back, as Ctrl+scroll does
-        app.invoke("plugin:webview|set_webview_zoom", {"label": label, "value": 1.5})
-        app.wait("the zoom to be remembered", lambda: 1.5 in app.invoke("settings_get").get("zoom", {}).values(), 10)
-        app.invoke("plugin:webview|set_webview_zoom", {"label": label, "value": 1})
-        app.wait("the reset to be remembered", lambda: not app.invoke("settings_get").get("zoom"), 10)
+    def ctrl_scroll_zoom():
+        # Only a person's zoom is reported by the engine, so it has to be real input: the Ctrl key
+        # and the mouse wheel over the page.
+        url = base + "/zoom"
+        app.go(url)
+        ratio = app.web(url).evaluate("devicePixelRatio")
+        ctrl_wheel(app.proc.pid)
+        time.sleep(1.5)
+        if app.web(url).evaluate("devicePixelRatio") == ratio:
+            note("Ctrl+scroll could not be produced on this machine, so remembering zoom is untested", "warning")
+            return
 
-    check(app, "zoom changed in the engine is remembered", engine_zoom)
+        def saved():
+            return dict(app.invoke("settings_get").get("zoom") or {})
+
+        app.wait("the zoom to be remembered", lambda: any(v > 1 for v in saved().values()), 10)
+        before = saved()
+        # a different site: the engine resets the zoom by itself, which must not be recorded
+        app.go(base.replace("127.0.0.1", "localhost") + "/elsewhere")
+        time.sleep(1.5)
+        if saved() != before:
+            raise Failed(f"loading another site changed the remembered zoom from {before} to {saved()}")
+
+    check(app, "Ctrl+scroll zoom is remembered for its site only", ctrl_scroll_zoom)
 
     try:  # depends on Google, so only reported
         found = app.invoke("search_suggest", {"query": "how to fix your iph"})

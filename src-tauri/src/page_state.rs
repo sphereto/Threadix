@@ -16,9 +16,12 @@ catch(_){return false}})()";
 mod win {
     #![allow(unsafe_code)]
     use serde_json::json;
-    use std::sync::mpsc::Sender;
+    use std::{cell::Cell, rc::Rc, sync::mpsc::Sender};
     use tauri::{webview::PlatformWebview, AppHandle, Webview};
-    use webview2_com::{take_pwstr, ExecuteScriptCompletedHandler, ZoomFactorChangedEventHandler};
+    use webview2_com::{
+        take_pwstr, ExecuteScriptCompletedHandler, NavigationCompletedEventHandler,
+        NavigationStartingEventHandler, ZoomFactorChangedEventHandler,
+    };
     use windows_core::{HSTRING, PWSTR};
 
     pub(super) fn ask(platform: &PlatformWebview, tx: Sender<bool>) -> windows_core::Result<()> {
@@ -42,7 +45,32 @@ mod win {
             // SAFETY: `with_webview` runs this on the thread that owns the controller, and the
             // handler is called on it.
             unsafe {
+                let Ok(core) = platform.controller().CoreWebView2() else {
+                    return;
+                };
+                // The engine also changes the zoom by itself while a new page loads (a person's
+                // zoom lasts only for the page they zoomed). Those are not choices to remember.
+                let loading = Rc::new(Cell::new(false));
+                let flag = loading.clone();
+                let _ = core.add_NavigationStarting(
+                    &NavigationStartingEventHandler::create(Box::new(move |_, _| {
+                        flag.set(true);
+                        Ok(())
+                    })),
+                    &mut Default::default(),
+                );
+                let flag = loading.clone();
+                let _ = core.add_NavigationCompleted(
+                    &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
+                        flag.set(false);
+                        Ok(())
+                    })),
+                    &mut Default::default(),
+                );
                 let handler = ZoomFactorChangedEventHandler::create(Box::new(move |c, _| {
+                    if loading.get() {
+                        return Ok(());
+                    }
                     let Some(c) = c else {
                         return Ok(());
                     };
