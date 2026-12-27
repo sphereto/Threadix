@@ -67,6 +67,8 @@ class Site(BaseHTTPRequestHandler):
                 pass
             return
         body = PAGE.format(title=self.path.strip("/") or "home").encode()
+        if self.path == "/draft":
+            body += b"<script>window.onbeforeunload = () => 'unsaved'</script>"
         if self.path == "/find":
             body += b"<p>zebra one</p><p>zebra two</p><p>zebra three</p>"
         self.send_response(200)
@@ -465,6 +467,36 @@ def run(app, base):
         ui.press(box, "Escape")
 
     check(app, "find in page searches while typing and counts the matches", find_in_page)
+
+    def unsaved_work():
+        app.go(base + "/draft").click("p")  # a page may only warn once it has been touched
+        ui = app.ui()
+        before = ui.locator(TABS).count()
+        ask = ui.locator(".leave")
+        ui.keyboard.press("Control+w")
+        ask.wait_for(timeout=5000)
+        ui.get_by_role("button", name="Stay", exact=True).click()
+        ask.wait_for(state="detached", timeout=5000)
+        time.sleep(0.5)
+        if ui.locator(TABS).count() != before:
+            raise Failed("the tab closed although the answer was Stay")
+        ui.keyboard.press("Control+w")
+        ask.wait_for(timeout=5000)
+        ui.get_by_role("button", name="Leave", exact=True).click()
+        until_tabs(ui, before - 1)
+
+    check(app, "closing a tab with unsaved work asks first", unsaved_work)
+
+    def engine_zoom():
+        app.go(base + "/zoom")
+        label = "tab-" + app.invoke("ws_get")["activeTab"]
+        # changed behind the app's back, as Ctrl+scroll does
+        app.invoke("plugin:webview|set_webview_zoom", {"label": label, "value": 1.5})
+        app.wait("the zoom to be remembered", lambda: 1.5 in app.invoke("settings_get").get("zoom", {}).values(), 10)
+        app.invoke("plugin:webview|set_webview_zoom", {"label": label, "value": 1})
+        app.wait("the reset to be remembered", lambda: not app.invoke("settings_get").get("zoom"), 10)
+
+    check(app, "zoom changed in the engine is remembered", engine_zoom)
 
     try:  # depends on Google, so only reported
         found = app.invoke("search_suggest", {"query": "how to fix your iph"})

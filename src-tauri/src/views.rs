@@ -260,6 +260,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
     crate::page_dialogs::attach(&app, &webview); // UI stage 2
     crate::load_errors::attach(&app, &webview); // UI stage 3
     crate::find::attach(&app, &webview); // UI stage 4
+    crate::page_state::watch_zoom(&app, &webview);
     if let Target::Isolated(id) = &target {
         // Saved logins first (off the main thread: this is an async command), then the address.
         if priming {

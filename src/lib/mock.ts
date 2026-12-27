@@ -62,6 +62,7 @@ H.downloads_list = () => (demo ? DEMO_DL : []);
 H.download_control = () => null;
 H.take_links = () => [];
 H.power_keep_awake = () => null;
+H.view_unsaved = () => new URLSearchParams(location.search).has("unsaved");
 H.open_default_apps = () => null;
 // The browser preview has no network or native pages: a few fixed suggestions, no picture.
 H.search_suggest = ({ query }: any) => (String(query).startsWith("how to fix") ? [`${query}one if the screen is frozen`, `${query}one battery draining fast`] : []);

@@ -16,6 +16,7 @@ import { matchShortcut, runCommand } from "./state/commands";
 import { closeOverlay } from "./state/overlay";
 import { tabLabel } from "./state/native";
 import { useApp } from "./state/store";
+import { LeaveDialog } from "./components/LeaveDialog";
 
 /** T02: the lock wraps the whole app. */
 export default function App() {
@@ -126,6 +127,7 @@ function Browser() {
       <TitleBar />
       <Toolbar />
       <FindBar />
+      <LeaveDialog />
       <StorageBanner />
       <PermissionPrompt />
       <div className="content">

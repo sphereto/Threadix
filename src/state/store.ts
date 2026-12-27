@@ -8,6 +8,7 @@ import { providerForUrl } from "../lib/providers";
 import type { Workspace } from "../lib/ws-types";
 import { activeIdOf, defaultTitleFor, isBlankNewTab, mergeTabs, moveItem, wsUrlFor } from "../features/panes/model";
 import { getSettings } from "./settings";
+import { confirmClose } from "./leave";
 import { hasView, navigateView, tabLabel } from "./native";
 import { inTurn } from "./tabqueue";
 import * as sessions from "./sessions";
@@ -251,7 +252,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   async closeTab(id) {
     const tab = get().tabs.find((t) => t.id === id);
-    if (!tab) return;
+    if (!tab || !(await confirmClose(id))) return;
     if (tab.kind !== "newtab" && !isPrivate(id)) set((s) => ({ closed: [{ kind: tab.kind, url: tab.url, title: tab.title } as ClosedTab, ...s.closed].slice(0, MAX_CLOSED) }));
     clearTimeout(syncTimers.get(id));
     syncTimers.delete(id);
