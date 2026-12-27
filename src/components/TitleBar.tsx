@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { isPrivate } from "../lib/private";
 import { TabPreview, hidePreview, previewTab } from "./TabPreview";
+import { captureActive } from "../state/thumbs";
 import { openOverlay } from "../state/overlay";
 import { useReorder } from "../features/panes/useReorder";
 import { call } from "../lib/tauri";
@@ -186,7 +187,7 @@ export function TitleBar() {
         <span>Threadix</span>
       </div>
       <div className="tabs" data-tauri-drag-region role="tablist" aria-label="Tabs">
-        <div className="tab-list" ref={listRef} onPointerLeave={hidePreview}>
+        <div className="tab-list" ref={listRef} onPointerEnter={() => void captureActive()} onPointerLeave={hidePreview}>
           <ActiveTabPill listRef={listRef} order={order} />
           {tabs.map((t, i) => (
             <TabItem key={t.id} tab={t} index={i} listRef={listRef} />

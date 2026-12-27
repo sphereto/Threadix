@@ -19,6 +19,7 @@ import { clearLoadError, showLoadError } from "./loaderror";
 import { showPageDialog, type PageDialog } from "./pagedialog";
 import { showPageMenu, type PageMenu } from "./pagemenu";
 import { isPrivate } from "../lib/private";
+import { captureActive } from "./thumbs";
 import { hostOf } from "../lib/url";
 import { applyTabView } from "./tabview";
 import { call, on } from "../lib/tauri";
@@ -257,6 +258,8 @@ export async function initNative() {
       applyTabView(r.id, url);
       const t = app().tabs.find((x) => x.id === r.id);
       if (t && !isPrivate(t.id)) app().recordVisit(url, t.title);
+      // once it has drawn, keep a picture for the tab's hover card
+      if (r.id === app().activeId) setTimeout(() => void captureActive(), 900);
     }
   });
 

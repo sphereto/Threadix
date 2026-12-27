@@ -23,8 +23,8 @@ jobs:
           rust: "true"
           cache-key: windows-app
           python: "true"
-      - name: Build the exe (quick profile)
-        run: npm run tauri -- build --no-bundle -- --profile ci
+      - name: Build the exe and its installer (quick profile)
+        run: npm run tauri -- build --bundles nsis -- --profile ci
 
       - name: Package the portable zip
         shell: pwsh
@@ -41,11 +41,24 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: threadix-installer-${{ github.run_number }}
+          path: target/ci/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
       - name: End-to-end test
         run: python tests/e2e_windows.py target/ci/threadix.exe
         timeout-minutes: 10
         env:
           THREADIX_SHOTS: ${{ runner.temp }}/shots
+
+      - name: Installer registers Threadix as a browser, and removes it again
+        if: success() || failure() # still worth knowing when a test above failed
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./tests/installer_windows.ps1
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

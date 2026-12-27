@@ -48,8 +48,11 @@ pub fn take_links() -> Vec<String> {
 /// Windows lets only the person choose the default browser; this opens the page where they do.
 #[tauri::command]
 pub fn open_default_apps() -> Result<(), String> {
-    tauri_plugin_opener::open_url("ms-settings:defaultapps", None::<&str>)
-        .map_err(|e| e.to_string())
+    tauri_plugin_opener::open_url(
+        "ms-settings:defaultapps?registeredAppUser=Threadix",
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())
 }
 
 enum Claim {

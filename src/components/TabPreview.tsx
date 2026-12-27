@@ -7,6 +7,7 @@ import { IS_TAURI } from "../lib/tauri";
 import { hasView, tabLabel } from "../state/native";
 import { usePageShot } from "../state/pageshot";
 import { inSessions, useApp } from "../state/store";
+import { keepThumb, useThumbs } from "../state/thumbs";
 
 const DELAY = 600;
 const WIDTH = 260;
@@ -41,7 +42,9 @@ async function show(id: string, el: HTMLElement) {
   if (covered) {
     await usePageShot.getState().take(label);
     // no picture: better no card than a page that blanks under the pointer
-    if (turn !== pending || (IS_TAURI && !usePageShot.getState().src)) return;
+    const full = usePageShot.getState().src;
+    if (turn !== pending || (IS_TAURI && !full)) return;
+    if (full) void keepThumb(app.activeId, full);
   }
   pageHadKeys = covered && !document.hasFocus();
   usePreview.setState({ at });
@@ -56,6 +59,7 @@ export function previewTab(id: string, el: HTMLElement) {
 export function TabPreview() {
   const at = usePreview((s) => s.at);
   const tab = useApp((s) => s.tabs.find((t) => t.id === at?.id));
+  const picture = useThumbs((s) => (at ? s.by[at.id] : undefined));
   // the tab under the pointer can close (middle-click) without the pointer leaving the strip
   useLayoutEffect(() => {
     if (at && !tab) hidePreview();
@@ -65,6 +69,7 @@ export function TabPreview() {
     <div className="tab-card" role="tooltip" style={{ left: at.left, top: at.top, width: WIDTH }}>
       <b>{tab.title || "New Tab"}</b>
       <span>{tab.kind === "web" ? hostOf(tab.url) : internalUrlFor(tab.kind)}</span>
+      {tab.kind === "web" && picture && <img src={picture} alt="" />}
     </div>
   );
 }

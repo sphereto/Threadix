@@ -64,7 +64,11 @@ H.take_links = () => [];
 H.open_default_apps = () => null;
 // The browser preview has no network or native pages: a few fixed suggestions, no picture.
 H.search_suggest = ({ query }: any) => (String(query).startsWith("how to fix") ? [`${query}one if the screen is frozen`, `${query}one battery draining fast`] : []);
-H.view_snapshot = () => null;
+// with ?shots, a drawn stand-in so pictures of pages can be tried in the browser
+H.view_snapshot = ({ label }: any) =>
+  new URLSearchParams(location.search).has("shots")
+    ? `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600"><rect width="960" height="600" fill="#f4f4f6"/><text x="60" y="120" font-size="48">${label}</text></svg>`)}`
+    : null;
 H.app_info = () => ({ version: "0.1.0", tauri: "2.13", os: "browser", arch: "preview" });
 H.app_stats = () => ({ memoryBytes: 412 * 1048576, processes: 6 });
 H.win_toggle_maximize = () => false;

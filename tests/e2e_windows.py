@@ -387,6 +387,16 @@ def run(app, base):
         ui.wait_for_selector(".tab-card", timeout=5000)
         if not ui.locator(".page-shot").count():
             raise Failed("the card is up but there is no picture of the page behind it")
+        ui.wait_for_selector(".tab-card img", timeout=5000)
+        ui.hover(BOX)
+        ui.wait_for_selector(".tab-card", state="detached", timeout=5000)
+        # after switching away, the page left behind keeps its picture
+        ui.keyboard.press("Control+t")
+        time.sleep(1)
+        ui.locator(TABS).nth(active_index(ui) - 1).hover()
+        ui.wait_for_selector(".tab-card img", timeout=5000)
+        ui.hover(BOX)
+        ui.keyboard.press("Control+w")
         ui.hover(BOX)
         ui.wait_for_selector(".tab-card", state="detached", timeout=5000)
 
@@ -451,6 +461,11 @@ def until_tabs(ui, n):
         if time.monotonic() > end:
             raise Failed(f"the tab strip did not reach {n} tabs within 5 s")
         time.sleep(0.02)
+
+
+def active_index(ui):
+    tabs = ui.locator(TABS)
+    return next(i for i in range(tabs.count()) if "on" in (tabs.nth(i).get_attribute("class") or "").split())
 
 
 def same_tab(app, base):
