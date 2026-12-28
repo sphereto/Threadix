@@ -62,6 +62,8 @@ H.downloads_list = () => (demo ? DEMO_DL : []);
 H.download_control = () => null;
 H.take_links = () => [];
 H.power_keep_awake = () => null;
+H.extensions_info = () => ({ folder: "(installed app's data folder)/extensions", running: 0 });
+H.extensions_open_folder = () => null;
 H.view_unsaved = () => new URLSearchParams(location.search).has("unsaved");
 H.open_default_apps = () => null;
 // The browser preview has no network or native pages: a few fixed suggestions, no picture.

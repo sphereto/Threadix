@@ -50,6 +50,7 @@ pub fn create(app: &tauri::App, main: &Window) -> tauri::Result<()> {
             let app = app.handle().clone();
             move |_wv, event| crate::downloads::handle(&app, event)
         });
+    overlay = crate::extensions::apply(overlay, false);
     // T06: the engine's working folder in code too (an administrator run ignores the environment
     // variable), so the overlay page never lands in a different folder from the ui, tabs and sessions.
     if let Some(dir) = crate::vault::work_dir() {

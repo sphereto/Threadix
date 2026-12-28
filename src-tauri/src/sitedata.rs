@@ -235,6 +235,7 @@ fn primer(app: &AppHandle, jar: &str) -> Option<Webview> {
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(blank))
         .focused(false)
         .additional_browser_args(crate::util::BROWSER_ARGS);
+    builder = crate::extensions::apply(builder, false);
     if let Some(dir) = vault::work_dir() {
         builder = builder.data_directory(dir.to_path_buf());
     }

@@ -66,7 +66,17 @@ class Site(BaseHTTPRequestHandler):
             except OSError:
                 pass
             return
+        if self.path == "/ext-blocked.js":
+            body = b"window.extBlockedLoaded = true"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         body = PAGE.format(title=self.path.strip("/") or "home").encode()
+        if self.path == "/ext":
+            body += b'<script src="/ext-blocked.js"></script>'
         if self.path == "/draft":
             body += b"<script>window.onbeforeunload = () => 'unsaved'</script>"
         if self.path == "/find":
@@ -254,6 +264,25 @@ def window_of(pid):
 
 def visible_window(pid):
     return window_of(pid) is not None
+
+
+def add_extension(folder):
+    """A tiny extension that marks pages and blocks one script, as an ad blocker would."""
+    os.makedirs(folder, exist_ok=True)
+    files = {
+        "manifest.json": json.dumps({
+            "manifest_version": 3, "name": "Threadix test", "version": "1.0",
+            "permissions": ["declarativeNetRequest"],
+            "declarative_net_request": {"rule_resources": [{"id": "r", "enabled": True, "path": "rules.json"}]},
+            "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["mark.js"]}],
+        }),
+        "rules.json": json.dumps([{"id": 1, "priority": 1, "action": {"type": "block"},
+                                   "condition": {"urlFilter": "/ext-blocked.js", "resourceTypes": ["script"]}}]),
+        "mark.js": "document.documentElement.dataset.ext = 'on'",
+    }
+    for name, text in files.items():
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+            f.write(text)
 
 
 def engine_command_lines():
@@ -579,6 +608,8 @@ def persistence(app):
 
     check(app, "quits cleanly", quits)
     app.stop()
+    # added while the app is closed, so everything above ran the default way
+    add_extension(os.path.join(app.folder, "ThreadixData", "extensions", "e2e"))
 
     def asks():
         app.start()
@@ -595,6 +626,21 @@ def persistence(app):
             raise Failed(f"cookies after a restart: {names}, expected ['kept', 'session']")
 
     check(app, "still signed in after quitting", still_signed_in)
+
+    def extension():
+        url = app.url_base + "/ext"
+
+        def working():
+            page = app.go(url)  # it may still be starting on the first load
+            if page.evaluate("document.documentElement.dataset.ext") != "on":
+                raise Failed("its content script did not run")
+            if page.evaluate("window.extBlockedLoaded === true"):
+                raise Failed("its blocking rule did not apply")
+            return True
+
+        app.wait("the extension to work", working, 30)
+
+    check(app, "an unpacked extension runs and can block requests", extension)
 
 
 def main():
@@ -616,6 +662,7 @@ def main():
     try:
         with sync_playwright() as p:
             app = App(p, exe, folder)
+            app.url_base = base
             try:
                 run(app, base)
             except Exception as e:

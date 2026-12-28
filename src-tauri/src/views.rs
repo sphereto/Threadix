@@ -241,6 +241,8 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         builder = builder.profile_identifier(bytes);
     }
 
+    // the page's profile gets the extensions; the other views only agree that they are on
+    builder = crate::extensions::apply(builder, true);
     let webview = window
         .add_child(
             builder,

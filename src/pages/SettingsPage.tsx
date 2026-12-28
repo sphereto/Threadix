@@ -25,6 +25,8 @@ export function SettingsPage({ section }: { section?: string }) {
   const s = useSettings();
   const historyN = useApp((x) => x.history.length);
   const clearHistory = () => useApp.setState({ history: [] });
+  const [ext, setExt] = useState<{ folder: string; running: number } | null>(null);
+  useEffect(() => void call<{ folder: string; running: number } | null>("extensions_info").then(setExt).catch(() => {}), []);
   const [imported, setImported] = useState("");
   const importHistory = async (file: File | undefined) => {
     if (!file) return;
@@ -166,6 +168,9 @@ export function SettingsPage({ section }: { section?: string }) {
             </Row>
             <Row title="Search suggestions from Google" hint="Sends what you type in the address bar to Google. Never in private tabs, and never addresses">
               <Toggle label="Search suggestions from Google" on={s.searchSuggestions} onChange={(v) => set("searchSuggestions", v)} />
+            </Row>
+            <Row title="Extensions" hint={ext ? `${ext.running ? `${ext.running} running. ` : ""}Put each unpacked extension in its own folder inside ${ext.folder}, then restart. Only add ones you trust: they can read what you browse, Threadix’s own screens included` : "Unpacked Chrome extensions, such as an ad blocker"}>
+              <button className="btn" onClick={() => void call("extensions_open_folder").catch(() => {})}>Open folder</button>
             </Row>
             <Row title="Send Do Not Track" hint="Asks sites not to follow you (also sets Global Privacy Control)">
               <Toggle label="Send Do Not Track" on={s.sendDnt} onChange={(v) => set("sendDnt", v)} />

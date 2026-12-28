@@ -4,6 +4,7 @@ mod context_menu;
 mod diag; // T07: small log and "Copy diagnostics"
 mod download_engine;
 mod downloads;
+mod extensions; // unpacked browser extensions
 mod find;
 mod idle;
 mod load_errors;
@@ -84,6 +85,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let size = window
         .inner_size()?
         .to_logical::<f64>(window.scale_factor()?);
+    // Decided once, before the first view: every view must agree on it.
+    if let Some(data) = portable::data_dir().or_else(|| app.path().app_data_dir().ok()) {
+        extensions::init(&data);
+    }
     let mut ui = WebviewBuilder::new("ui", WebviewUrl::App("index.html".into()))
         .auto_resize()
         .additional_browser_args(util::BROWSER_ARGS)
@@ -96,6 +101,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let app = handle.clone();
             move |_wv, event| downloads::handle(&app, event)
         });
+    ui = extensions::apply(ui, false);
     // T06: every page gets the engine's working folder in code (an administrator run ignores the
     // environment variable). `views.rs` does the same for tabs and sessions; `overlay.rs` still needs it.
     if let Some(dir) = vault::work_dir() {
@@ -196,6 +202,8 @@ pub fn run() {
             overlay::overlay_close,
             downloads::downloads_list,
             downloads::download_control,
+            extensions::extensions_info,
+            extensions::extensions_open_folder,
             page_state::view_unsaved,
             power::power_keep_awake,
             single::take_links,
