@@ -120,3 +120,26 @@ fn app_links_are_offered_to_windows_and_unknown_ones_are_not() {
         Navigation::Block
     );
 }
+
+#[test]
+fn a_blank_window_waits_for_its_address() {
+    assert_eq!(new_window(&u("about:blank"), false), NewWindow::Blank);
+    assert_eq!(new_window(&u("about:blank"), true), NewWindow::Popup);
+    assert_eq!(new_window(&u("about:config"), false), NewWindow::Deny);
+}
+
+#[test]
+fn a_blank_window_sent_to_a_site_becomes_a_tab() {
+    for (address, step) in [
+        ("about:blank", BlankStep::Wait),
+        ("https://example.com/article", BlankStep::Tab),
+        ("https://www.google.com/url?q=https://a.com", BlankStep::Tab),
+        ("https://accounts.google.com/o/oauth2/auth", BlankStep::Show),
+        ("blob:https://example.com/1234", BlankStep::Show),
+        ("mailto:a@b.c", BlankStep::External),
+        ("file:///C:/x", BlankStep::Refuse),
+        ("javascript:alert(1)", BlankStep::Refuse),
+    ] {
+        assert_eq!(blank_step(&u(address)), step, "{address}");
+    }
+}

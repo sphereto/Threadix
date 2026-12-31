@@ -47,12 +47,39 @@ PAGE = """<!doctype html><meta charset="utf-8"><title>{title}</title>
 <p><a id="file" href="/slow.bin">download</a></p>
 """
 
+# Opens a link the way Google's sites do: a blank window first, then a redirect written into it...
+MAIL = b"""<script>
+function openBlank(send) {
+  const w = window.open('', '_blank');
+  if (!w) return void fetch('/event/no-window');
+  w.opener = null;
+  send(w, location.origin + '/target');
+}
+const written = () => openBlank((w, url) => {
+  w.document.write('<meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0; url=' + url + '">');
+  w.document.close();
+});
+// ...or by setting its address
+const located = () => openBlank((w, url) => { w.location = url; });
+</script>"""
+# tells the server about each key and each scroll, so no debugger is needed while real keys are pressed
+WATCHED = b"""<div style="height:5000px"></div><script>
+addEventListener('keydown', e => fetch('/event/key-' + e.key));
+addEventListener('scroll', () => fetch('/event/scroll' + location.pathname + '/' + Math.round(scrollY)));
+</script>"""
+events = []  # (path after /event/, when)
+
 
 class Site(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
     def do_GET(self):
+        if self.path.startswith("/event/"):
+            events.append((self.path[len("/event/"):], time.time()))
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path.startswith("/slow"):
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
@@ -77,6 +104,10 @@ class Site(BaseHTTPRequestHandler):
         body = PAGE.format(title=self.path.strip("/") or "home").encode()
         if self.path == "/ext":
             body += b'<script src="/ext-blocked.js"></script>'
+        if self.path == "/mail":
+            body += MAIL
+        if self.path.startswith("/watched"):
+            body += WATCHED
         if self.path == "/draft":
             body += b"<script>window.onbeforeunload = () => 'unsaved'</script>"
         if self.path == "/find":
@@ -260,6 +291,32 @@ def window_of(pid):
 
     user32.EnumWindows(proto(visit), 0)
     return found[0] if found else None
+
+
+KEYS = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12}
+
+
+def press_real(app, combo):
+    """Presses a key as the keyboard would, through Windows. False if Threadix cannot be brought to the front."""
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    hwnd = window_of(app.proc.pid)
+    for _ in range(10):
+        if user32.GetForegroundWindow() == hwnd:
+            break
+        user32.keybd_event(0x12, 0, 0, 0)  # a tap of Alt lets this process change the front window
+        user32.SetForegroundWindow(hwnd)
+        user32.keybd_event(0x12, 0, 2, 0)
+        time.sleep(0.3)
+    else:
+        return False
+    codes = [KEYS.get(k) or ord(k.upper()) for k in combo.split("+")]
+    for code in codes:
+        user32.keybd_event(code, 0, 0, 0)
+    for code in reversed(codes):
+        user32.keybd_event(code, 0, 2, 0)
+    return True
 
 
 def visible_window(pid):
@@ -520,6 +577,30 @@ def run(app, base):
 
     check(app, "closing a tab with unsaved work asks first", unsaved_work)
 
+    def blank_first(how):
+        def fn():
+            events.clear()
+            before = app.tab_count()
+            # with the debugger gone, so only the app and the engine take part
+            app.go(base + "/mail").evaluate(f"setTimeout({how}, 800)")
+            app.detach()
+            time.sleep(3)
+            if any(name == "no-window" for name, _ in events):
+                raise Failed("window.open gave the page nothing")
+            app.wait("one more tab", lambda: app.tab_count() == before + 1, 15)
+            app.web(base + "/target")
+            left = [pg.url for pg in app.pages() if pg.url == "about:blank"]
+            if left:
+                raise Failed(f"{len(left)} blank windows left behind")
+            app.ui().keyboard.press("Control+w")
+            app.wait("the tab to close", lambda: app.tab_count() == before, 15)
+        return fn
+
+    check(app, "a blank window that redirects becomes a tab (Gmail links)", blank_first("written"))
+    check(app, "a blank window sent to an address becomes a tab", blank_first("located"))
+    keyboard(app, base)
+    check(app, "open AI panes scroll together only when asked to", lambda: panes_scroll(app, base))
+
     try:  # depends on Google, so only reported
         found = app.invoke("search_suggest", {"query": "how to fix your iph"})
         note(f"Google suggestions returned {len(found)}: {found[:3]}", "notice" if found else "warning")
@@ -527,6 +608,113 @@ def run(app, base):
         note(f"Google suggestions failed: {str(e).splitlines()[0]}", "warning")
 
     persistence(app)
+
+
+def keyboard(app, base):
+    """Real key presses while a page has the keyboard."""
+    def press(combo):
+        if not press_real(app, combo):
+            raise NoKeys()
+
+    def typing():
+        app.go(base + "/watched")
+        # another site, so the engine changes the page's process as it does between real sites
+        app.go(base.replace("127.0.0.1", "localhost") + "/watched")
+        app.detach()
+        time.sleep(1.5)
+        events.clear()
+        press("k")
+        app.wait("the page to get the key", lambda: any(name == "key-k" for name, _ in events), 10)
+
+    def while_busy():
+        app.go(base + "/busy").evaluate("setTimeout(() => { const t = Date.now(); while (Date.now() - t < 7000); }, 2500)")
+        ui = app.ui()
+        before = ui.locator(TABS).count()
+        ui.evaluate("""([sel, n]) => { window.__grew = 0; const id = setInterval(() => {
+            if (document.querySelectorAll(sel).length > n) { window.__grew = Date.now(); clearInterval(id); }
+        }, 20); }""", [TABS, before])
+        app.detach()
+        time.sleep(4)  # the page is busy by now
+        pressed = time.time()
+        press("ctrl+t")
+        time.sleep(6)
+        grew = app.ui().evaluate("window.__grew")
+        if not grew:
+            raise Failed("no tab opened")
+        took = grew / 1000 - pressed
+        note(f"Ctrl+T over a busy page: {took * 1000:.0f} ms")
+        if took > 2:
+            raise Failed(f"the tab only opened after {took:.1f} s, when the page was free again")
+        app.ui().keyboard.press("Control+w")
+
+    def panes():
+        for n in (1, 2):
+            app.invoke("isolated_add", {"name": f"Pane {n}", "input": f"{base}/watched/{n}"})
+        app.go(base + "/watched")
+        ui = app.ui()  # any tab command makes the interface read the new sessions
+        before = ui.locator(TABS).count()
+        ui.keyboard.press("Control+t")
+        until_tabs(ui, before + 1)
+        ui.keyboard.press("Control+w")
+        until_tabs(ui, before)
+        app.go(base + "/watched")
+        app.detach()
+        time.sleep(1.5)
+        press("ctrl+shift+a")
+        app.wait("two open panes", lambda: len(app.invoke("ws_get")["panes"]) == 2, 15)
+
+    for name, fn in (("typing reaches the page after it has loaded", typing),
+                     ("a new tab opens while the page is busy", while_busy),
+                     ("Ctrl+Shift+A in a page opens the AI panes", panes)):
+        try:
+            fn()
+            report(name, True)
+        except NoKeys:
+            note(f"NOT CHECKED: {name} (Windows would not bring Threadix to the front)", "warning")
+        except Exception as e:
+            report(name, False, str(e).splitlines()[0] if str(e) else repr(e))
+            screenshot(app, name)
+
+
+class NoKeys(Exception):
+    pass
+
+
+def panes_scroll(app, base):
+    ws = app.invoke("ws_get")
+    mine = [s["id"] for s in ws["isolated"] if s["url"].startswith(base)]
+    if len(mine) != 2:
+        raise Failed(f"expected the two test sessions, found {len(mine)}")
+    if len(ws["panes"]) != 2:  # when real keys could not be pressed
+        app.ui().keyboard.press("Control+Shift+A")
+        app.wait("two open panes", lambda: len(app.invoke("ws_get")["panes"]) == 2, 15)
+    time.sleep(3)  # both pages load
+
+    def second_after_first_scrolls():
+        for id in mine:
+            app.invoke("view_eval", {"label": f"pane-iso-{id}", "js": "scrollTo(0, 0)"})
+        time.sleep(1)
+        events.clear()
+        app.invoke("view_eval", {"label": f"pane-iso-{mine[0]}", "js": "scrollTo(0, 1500)"})
+        time.sleep(1.5)
+        seen = [name for name, _ in events]
+        if not any(name.startswith("scroll/watched/1/") for name in seen):
+            raise Failed(f"the first pane did not scroll: {seen}")
+        return [int(name.rsplit("/", 1)[1]) for name in seen if name.startswith("scroll/watched/2/")]
+
+    try:
+        if second_after_first_scrolls():
+            raise Failed("the second pane moved with the setting off")
+        app.invoke("settings_patch", {"patch": {"syncScroll": True}})
+        time.sleep(0.5)
+        moved = second_after_first_scrolls()
+        if not moved or abs(moved[-1] - 1500) > 60:
+            raise Failed(f"the second pane went to {moved[-3:]}, expected about 1500")
+    finally:
+        app.invoke("settings_patch", {"patch": {"syncScroll": False}})
+        for id in mine:
+            app.invoke("isolated_remove", {"id": id})
+        app.go(base + "/after-panes")  # back to an ordinary tab
 
 
 def until_tabs(ui, n):

@@ -220,3 +220,14 @@ test("keys that are not shortcuts, typing with an input method, AltGr and script
   p.flush();
   assert.deepEqual(shortcuts(p.calls), []);
 });
+
+test("a scroll from another pane is applied at once and is not sent back", () => {
+  const p = page({ lateTimers: true });
+  const el = { nodeType: 1, scrollHeight: 2100, clientHeight: 100, scrollTo(o) { this.went = o; } };
+  p.window.document.scrollingElement = el;
+  p.window.__tx.config({ sync: true });
+  p.window.__tx.scrollTo(0.5);
+  assert.deepEqual({ ...el.went }, { top: 1000, behavior: "instant" });
+  for (const fn of p.listeners["document:scroll"]) fn({ target: p.window.document });
+  assert.deepEqual(p.calls.filter((c) => c.cmd === "content_scroll"), []);
+});

@@ -7,13 +7,17 @@ backend's allow-list (`src-tauri/src/content.rs`) all read it, so a key means th
 
 ## The rules (from Chrome)
 
-1. **Reserved keys** never reach the web page: new tab, close tab, reopen tab, next and previous tab, private tab.
+1. **Reserved keys** never reach the web page: new tab, close tab, reopen tab, next and previous tab, private tab,
+   and Ctrl+Shift+A, which opens the AI panes and has no meaning a page would expect.
    (Chrome reserves new tab, close tab, reopen tab, next and previous tab, and the new-window keys.)
 2. **Everything else goes to the page first.** The page may handle the key (Google Docs uses Ctrl+S, Ctrl+P and Ctrl+F;
    GitHub and Slack use Ctrl+K). If it calls `preventDefault`, the browser does nothing. If it does not, the browser acts.
 3. **A held key runs once**, except the commands in `repeat`: next and previous tab, move tab, find next and previous.
    This is Chrome's `IsCommandRepeatable`. So a held Ctrl+T opens one tab, and a held Ctrl+W closes one.
 4. **Esc** stops loading but still reaches the page (`observe`).
+
+While a page is loading its own script may not be answering, so on Windows the shell also takes keys straight from the
+engine (`src-tauri/src/page_keys.rs`): reserved keys always, every other shortcut only until the page has loaded.
 
 ## Adding a shortcut
 

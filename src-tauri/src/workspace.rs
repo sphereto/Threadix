@@ -129,20 +129,20 @@ pub fn isolation_available() -> Result<(), String> {
     Err("Isolated sessions need Windows.".into())
 }
 
-/// Which other pages follow a scroll in `label`. Isolated sessions never do: a page in one session
-/// could otherwise steer, and read back, the scroll position of a page in another. (The first
-/// interface's per-tab panes, `pane-<tab>-<n>`, still mirror each other.)
-pub fn scroll_peers<'a>(label: &str, all: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    if label.starts_with("pane-iso-") {
-        return Vec::new();
-    }
-    let Some((tab, _)) = label.strip_prefix("pane-").and_then(|r| r.split_once('-')) else {
+/// Which other pages follow a scroll in `label`: the panes open beside it, given `open`, the ids of
+/// the open panes (always sessions of the shown profile). A tab, a closed pane and a session of
+/// another profile neither lead nor follow. Asked only while "Sync scrolling" is on: with it, a page
+/// can move the others and learn how far down they are, which sessions otherwise never share.
+pub fn scroll_peers(label: &str, open: &[String]) -> Vec<String> {
+    let Some(id) = label.strip_prefix("pane-iso-") else {
         return Vec::new();
     };
-    let prefix = format!("pane-{tab}-");
-    all.into_iter()
-        .filter(|l| *l != label && l.starts_with(&prefix) && !l.starts_with("pane-iso-"))
-        .map(str::to_string)
+    if !open.iter().any(|p| p == id) {
+        return Vec::new();
+    }
+    open.iter()
+        .filter(|p| *p != id)
+        .map(|p| format!("pane-iso-{p}"))
         .collect()
 }
 
@@ -248,6 +248,11 @@ impl WorkspaceState {
         self.doc
             .read(|w| w.isolated.iter().map(|s| s.id.clone()).collect())
             .unwrap_or_default()
+    }
+
+    /// The sessions on screen as panes; empty while locked.
+    pub fn open_panes(&self) -> Vec<String> {
+        self.doc.read(|w| w.panes.clone()).unwrap_or_default()
     }
 
     /// Does this session exist? Asked before a session's page is created.

@@ -36,6 +36,8 @@ pub enum NewWindow {
     Popup,
     /// A new tab.
     Tab,
+    /// Opened blank, to be sent somewhere next (see `blank_window.rs`).
+    Blank,
     /// Nothing.
     Deny,
 }
@@ -78,6 +80,14 @@ pub fn is_sign_in(url: &Url) -> bool {
 
 /// `sized`: the page asked for a window with explicit dimensions, which is how popups are asked for.
 pub fn new_window(url: &Url, sized: bool) -> NewWindow {
+    if is_blank(url) {
+        // Sign-in buttons open a small blank window at the click and send it to the provider after.
+        return if sized {
+            NewWindow::Popup
+        } else {
+            NewWindow::Blank
+        };
+    }
     if !matches!(url.scheme(), "http" | "https") {
         return NewWindow::Deny;
     }
@@ -85,6 +95,36 @@ pub fn new_window(url: &Url, sized: bool) -> NewWindow {
         NewWindow::Popup
     } else {
         NewWindow::Tab
+    }
+}
+
+fn is_blank(url: &Url) -> bool {
+    url.scheme() == "about" && url.path() == "blank"
+}
+
+/// What to do when a window that was opened blank is sent somewhere.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum BlankStep {
+    /// Still blank.
+    Wait,
+    /// Its content only exists for that window, or it is a sign-in that answers its opener.
+    Show,
+    /// Open it as a tab instead.
+    Tab,
+    /// Hand it to the operating system.
+    External,
+    Refuse,
+}
+
+pub fn blank_step(url: &Url) -> BlankStep {
+    if is_blank(url) {
+        return BlankStep::Wait;
+    }
+    match (navigation(url), url.scheme()) {
+        (Navigation::External, _) => BlankStep::External,
+        (Navigation::Allow, "http" | "https") if !is_sign_in(url) => BlankStep::Tab,
+        (Navigation::Allow, "http" | "https" | "blob" | "data") => BlankStep::Show,
+        _ => BlankStep::Refuse,
     }
 }
 

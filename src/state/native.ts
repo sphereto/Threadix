@@ -14,6 +14,7 @@
  */
 import { record, timed } from "../lib/timing";
 import { findReport, openFind } from "./find";
+import { refocusPage } from "./focus";
 import { isHandover } from "./handover";
 import { clearLoadError, showLoadError } from "./loaderror";
 import { showPageDialog, type PageDialog } from "./pagedialog";
@@ -254,6 +255,7 @@ export async function initNative() {
     if (!r) return;
     if (r.kind === "pane") return app().patchPane(r.id, { url });
     app().patchTab(r.id, loading ? { url, loading } : { url, loading, settledUrl: url });
+    refocusPage(r.id);
     if (!loading) {
       applyTabView(r.id, url);
       const t = app().tabs.find((x) => x.id === r.id);

@@ -262,7 +262,7 @@
   document.addEventListener('auxclick', onLinkClick, false);
 
   /* ── 5. Synchronised scrolling between AI panes ─────────────────────── */
-  var applying = false, scrollTimer = 0, lastScroller = null;
+  var applying = 0, scrollTimer = 0, lastScroller = null;
   document.addEventListener('scroll', function (ev) {
     if (!state.sync || applying) return;
     var el = ev.target === document ? document.scrollingElement : ev.target;
@@ -302,8 +302,10 @@
     scrollTo: function (ratio) {
       var el = findScroller(); if (!el) return;
       var max = el.scrollHeight - el.clientHeight; if (max <= 0) return;
-      applying = true; el.scrollTop = ratio * max;
-      setTimeout(function () { applying = false; }, 140);
+      // at once, even on a page that animates its scrolling: the animation would be sent back as a new scroll
+      clearTimeout(applying);
+      applying = setTimeout(function () { applying = 0; }, 140);
+      if (el.scrollTo) el.scrollTo({ top: ratio * max, behavior: 'instant' }); else el.scrollTop = ratio * max;
     }
   });
 })();

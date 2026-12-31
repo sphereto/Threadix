@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::watchdog;
 use crate::{
-    content, diag, downloads, navigation, permissions,
+    blank_window, content, diag, downloads, navigation, page_keys, permissions,
     persist::guard,
     security,
     store::Store,
@@ -157,6 +157,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             let (app, label, hide_blank) = (app.clone(), label.clone(), hide_blank.clone());
             move |url| match navigation::navigation(url) {
                 navigation::Navigation::Allow => {
+                    page_keys::set_loading(&label, true);
                     permissions::withdraw(&app, &label); // a question about the page left behind is over
                     if !(*hide_blank && url.as_str() == "about:blank") {
                         util::emit_main(
@@ -181,6 +182,8 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
                 if *hide_blank && payload.url().as_str() == "about:blank" {
                     return;
                 }
+                // its script answers a little after it appears (content_report); a failed page never does
+                page_keys::set_loading(&label, matches!(payload.event(), PageLoadEvent::Started));
                 if matches!(payload.event(), PageLoadEvent::Finished) {
                     trackers::flush(&app, &label); // the count of blocked requests so far
                 }
@@ -223,7 +226,13 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
                     );
                     NewWindowResponse::Deny
                 }
-                navigation::NewWindow::Deny => NewWindowResponse::Deny,
+                // Sent somewhere right after. Only a tab: a session's page opens no tabs.
+                navigation::NewWindow::Blank if label.starts_with("tab-") => {
+                    blank_window::open(&app, &label, features, private)
+                }
+                navigation::NewWindow::Blank | navigation::NewWindow::Deny => {
+                    NewWindowResponse::Deny
+                }
             }
         })
         .on_download({
@@ -258,6 +267,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         crate::download_engine::track(&webview);
     }
     trackers::attach(&app, &webview); // T08
+    page_keys::attach(&app, &webview);
     crate::context_menu::attach(&app, &webview); // UI stage 1
     crate::page_dialogs::attach(&app, &webview); // UI stage 2
     crate::load_errors::attach(&app, &webview); // UI stage 3
@@ -362,8 +372,20 @@ pub async fn view_close_prefix(app: AppHandle, prefix: String) -> Result<(), Str
     Ok(())
 }
 
+/// `if_active`: only while Threadix is the window in use, for a focus nobody asked for.
 #[tauri::command]
-pub async fn view_focus(app: AppHandle, label: String) -> Result<(), String> {
+pub async fn view_focus(
+    app: AppHandle,
+    label: String,
+    if_active: Option<bool>,
+) -> Result<(), String> {
+    if if_active.unwrap_or(false)
+        && !app
+            .get_window("main")
+            .is_some_and(|w| w.is_focused().unwrap_or(false))
+    {
+        return Ok(());
+    }
     content_view(&app, &label)?
         .set_focus()
         .map_err(|e| e.to_string())
@@ -439,6 +461,7 @@ pub fn lock_cleanup(app: &AppHandle) {
             let _ = wv.eval(CLOSE_POPUPS);
         }
     }
+    blank_window::close_all(app);
 }
 
 #[tauri::command]

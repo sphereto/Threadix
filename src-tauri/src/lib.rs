@@ -1,4 +1,5 @@
 mod app;
+mod blank_window; // windows pages open blank and then send somewhere
 mod content;
 mod context_menu;
 mod diag; // T07: small log and "Copy diagnostics"
@@ -13,6 +14,7 @@ mod navigation; // T08: which addresses a page may go to and which windows it ma
 mod omnibox;
 mod overlay;
 mod page_dialogs;
+mod page_keys; // shortcuts, taken before the page
 mod page_state; // would closing a page lose work // search suggestions and the page picture behind them
 mod permissions; // T08: what sites may use
 mod persist; // T05: encrypted, lazily loaded documents
@@ -157,7 +159,7 @@ pub fn run() {
         builder = builder.plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
-                .with_denylist(&["overlay"])
+                .with_filter(|label| label == "main")
                 .build(),
         );
     }

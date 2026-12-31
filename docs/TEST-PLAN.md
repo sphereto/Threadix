@@ -23,7 +23,8 @@ Report differences from the build you tested, with **Settings > diagnostics** if
 ## What CI checks without you
 
 `tests/e2e_windows.py` runs the built exe on a Windows runner against a local website: first start, the address
-bar, new-tab links (including a strict site), Ctrl+click, downloads with pause/resume/cancel, the tab hover card, Chrome history import, bookmark export, find in page, the unsaved-work prompt, an unpacked extension, a second launch
+bar, new-tab links (including a strict site), Ctrl+click, downloads with pause/resume/cancel, the tab hover card, Chrome history import, bookmark export, find in page, the unsaved-work prompt, links a page opens through a blank window (as Gmail does), real key presses over a
+loading or busy page, Ctrl+Shift+A, sync scrolling between AI panes, an unpacked extension, a second launch
 handing over a link, tab speed, SmartScreen, the page snapshot, a password, and staying signed in after a quit.
 Failures show as annotations on the run. Still only checkable by hand: Google and other real sign-ins, Gmail
 itself, drag and drop into a page, password saving, video full screen, the installer and default browser, and

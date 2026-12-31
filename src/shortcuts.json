@@ -6,7 +6,8 @@
     "tab.reopen",
     "tab.next",
     "tab.prev",
-    "tab.private"
+    "tab.private",
+    "ws.open"
   ],
   "repeat": [
     "tab.next",

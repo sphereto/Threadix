@@ -124,6 +124,9 @@ pub async fn content_report(
     report: Report,
 ) -> Result<(), String> {
     let label = webview.label().to_string();
+    if tokens.check(&label, token.as_deref()) {
+        crate::page_keys::set_loading(&label, false); // its script is there to take shortcuts
+    }
     if !is_content_label(&label)
         || !tokens.check(&label, token.as_deref())
         || !limits.allow(&format!("r:{label}"), Duration::from_millis(80))
@@ -235,7 +238,7 @@ pub async fn content_shortcut(
     Ok(())
 }
 
-/// Mirror a scroll position onto sibling panes of the same AI workstation.
+/// Mirror a scroll position onto the other open panes, if the person turned that on.
 #[tauri::command]
 pub async fn content_scroll(
     app: AppHandle,
@@ -253,8 +256,15 @@ pub async fn content_scroll(
     {
         return Ok(());
     }
-    // Isolated sessions (`pane-iso-<id>`) never follow each other: see `workspace::scroll_peers`.
-    let peers = crate::workspace::scroll_peers(&label, app.webviews().keys().map(String::as_str));
+    // The person's setting decides, not the page: see `workspace::scroll_peers`.
+    if !app.state::<Store>().flag("syncScroll", false) {
+        return Ok(());
+    }
+    let open = app
+        .try_state::<crate::workspace::WorkspaceState>()
+        .map(|s| s.open_panes())
+        .unwrap_or_default();
+    let peers = crate::workspace::scroll_peers(&label, &open);
     if peers.is_empty() {
         return Ok(());
     }

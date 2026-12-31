@@ -21,6 +21,18 @@ export function focusActive(delay = 0) {
   timer = setTimeout(() => void run(mine), delay);
 }
 
+/**
+ * A tab went to another site: the engine swaps the page's process and can leave the keyboard with neither.
+ * Give it back, unless you are using the app itself (the address bar, the find bar, a menu) or another program.
+ */
+export function refocusPage(tabId: string) {
+  const s = useApp.getState();
+  if (s.activeId !== tabId || s.ws.panes.length || s.blockers.length || s.omni.focused) return;
+  if (useOverlay.getState().open || document.querySelector(".lk-root")) return;
+  if (document.hasFocus() && document.activeElement && document.activeElement !== document.body) return;
+  void call("view_focus", { label: tabLabel(tabId), ifActive: true }).catch(() => {});
+}
+
 async function run(mine: number) {
   if (useOverlay.getState().open) return; // a menu or pop-up has the keyboard
   if (document.querySelector(".lk-root")) return; // the lock screen looks after its own input

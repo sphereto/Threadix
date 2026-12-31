@@ -193,7 +193,7 @@ export function SettingsPage({ section }: { section?: string }) {
             <Row title="Default layout" hint="Panes opened by the workstation">
               <Segmented<2 | 3 | 4> label="Default pane count" value={s.paneCount} onChange={(v) => set("paneCount", v)} options={[{ value: 2, label: "2" }, { value: 3, label: "3" }, { value: 4, label: "4" }]} />
             </Row>
-            <Row title="Sync scrolling" hint="Scroll all panes together">
+            <Row title="Sync scrolling" hint="Open AI panes scroll together. Each site can then tell how far down the others are.">
               <Toggle label="Sync scrolling" on={s.syncScroll} onChange={(v) => set("syncScroll", v)} />
             </Row>
           </div>

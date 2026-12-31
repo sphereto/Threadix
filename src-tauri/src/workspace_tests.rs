@@ -119,31 +119,17 @@ fn isolation_is_refused_where_it_cannot_be_provided() {
 }
 
 #[test]
-fn scrolling_never_crosses_between_sessions() {
-    let all = ["tab-a", "pane-iso-s1", "pane-iso-s2", "pane-iso-s3", "ui"];
-    assert!(scroll_peers("pane-iso-s1", all).is_empty());
-    assert!(scroll_peers("pane-iso-iso", all).is_empty());
-    assert!(scroll_peers("tab-a", all).is_empty());
-    assert!(scroll_peers("ui", all).is_empty());
-}
-
-#[test]
-fn the_first_interfaces_panes_still_mirror_each_other_but_not_sessions() {
-    let all = [
-        "pane-t1-p1",
-        "pane-t1-p2",
-        "pane-t2-p1",
-        "pane-iso-s1",
-        "tab-a",
-    ];
+fn only_the_panes_open_side_by_side_scroll_together() {
+    let open = ["s1", "s2", "s3"].map(String::from);
     assert_eq!(
-        scroll_peers("pane-t1-p1", all),
-        vec!["pane-t1-p2".to_string()]
+        scroll_peers("pane-iso-s1", &open),
+        ["pane-iso-s2", "pane-iso-s3"]
     );
-    // a tab that happens to be called "iso" must not pull sessions in
-    let tricky = ["pane-iso-p1", "pane-iso-p2"];
-    assert!(scroll_peers("pane-iso-p1", tricky).is_empty());
-    assert_eq!(scroll_peers("pane-t1-p1", tricky), Vec::<String>::new());
+    // a closed pane (or one of another profile), a tab and the interface neither lead nor follow
+    for outside in ["pane-iso-s4", "tab-s1", "ui", "pane-t1-p1"] {
+        assert!(scroll_peers(outside, &open).is_empty(), "{outside}");
+    }
+    assert!(scroll_peers("pane-iso-s1", &open[..1]).is_empty());
 }
 
 // ---- what the interface receives ----
