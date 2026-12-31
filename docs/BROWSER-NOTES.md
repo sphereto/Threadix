@@ -172,6 +172,9 @@ Serve it with `python3 tests/e2e-native/slow_server.py` (port 8743), point a tab
   stopped. The *Do Not Track* toggle sets `navigator.doNotTrack` / Global Privacy Control; webviews can't add request
   headers.
 - **Downloads can't pause/cancel** — webview engines don't expose it, so the UI doesn't pretend.
+- **The New Tab page is yours to arrange** (pencil, bottom right). `src/lib/home.ts` holds the shape, limits and repair of
+  what was saved (`kv` key `home`); a picture is kept apart (`wallpaper`), shrunk to 2560 px. Widgets sit on 12 columns
+  in list order, so moving one is moving it in the list. Nothing is saved if the page could not be read at start.
 - **Home tiles** (Mail, Calendar, Docs, Repos) are quick links you configure. Showing unread counts or PRs needs
   per-service sign-in, which I deliberately didn't fake.
 - **Google sign-in** inside embedded webviews is sometimes restricted by Google. Claude and ChatGPT email/SSO logins

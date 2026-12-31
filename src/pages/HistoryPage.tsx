@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Favicon } from "../components/Favicon";
-import { dateGroup } from "../lib/format";
+import { dayGroup } from "../lib/format";
 import { Icon } from "../components/Icon";
 import { Toggle } from "../components/Controls";
 import { hostOf } from "../lib/url";
@@ -18,7 +18,7 @@ export function HistoryPage() {
   const shown = found.slice(0, 300);
   const days = new Map<string, typeof shown>();
   for (const h of shown) {
-    const day = dateGroup(h.ts);
+    const day = dayGroup(h.ts);
     days.set(day, [...(days.get(day) ?? []), h]);
   }
   return (

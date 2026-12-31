@@ -28,6 +28,7 @@ import { IS_TAURI, call, surfaceName } from "./lib/tauri";
 import { runCommand } from "./state/commands";
 import { hydrateDownloads, useDownloads } from "./state/downloads";
 import { initNative } from "./state/native";
+import { loadHome } from "./state/home";
 import { initOverlayEvents } from "./state/overlay";
 import { useProfileView, type ProfileView } from "./features/panes/ProfileMenu";
 import { openExtension } from "./pages/ExtensionsPage";
@@ -89,6 +90,7 @@ async function boot() {
 
   let saved: Partial<Persisted> | null = null;
   try {
+    void loadHome();
     const raw = await call<string | null>("kv_get", { key: "app" });
     saved = raw ? JSON.parse(raw) : null;
   } catch {

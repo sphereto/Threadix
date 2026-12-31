@@ -8,6 +8,8 @@ Use a portable build from **Actions > CI** (artifact `threadix-portable-N`): unz
 - [ ] Starts without a white flash, window is draggable, minimise / maximise / close work.
 - [ ] A `ThreadixData` folder appears beside the exe (portable mode), and no data goes to your Windows profile.
 - [ ] New tab page: greeting, weather (if you set a place), shortcuts, recent sites.
+- [ ] New tab page: open Recent activity and Notifications, scroll, swipe a notification left. Smooth, and never past the bottom.
+- [ ] New tab page: pencil, drag and size a widget, choose your own picture, Done, restart. All kept.
 - [ ] Type a site in the address bar: it opens in a new view. Type words: it searches. Suggestions appear and
       do not get hidden behind the page.
 - [ ] Back, forward, reload, stop. Favicons and titles appear on tabs. Tabs reorder and close.

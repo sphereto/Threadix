@@ -251,6 +251,29 @@ class App:
 
         return self.wait(what, probe, timeout)
 
+    def targets(self):
+        """Everything the engine is showing, with the kinds Playwright leaves out of its list of pages."""
+        self.pages()
+        return self.browser.new_browser_cdp_session().send("Target.getTargets", {"filter": [{}]})["targetInfos"]
+
+    def evaluate_in(self, target, expression):
+        """Runs `expression` in any target, a page to Playwright or not."""
+        cdp, answers = self.browser.new_browser_cdp_session(), []
+        cdp.on("Target.receivedMessageFromTarget", lambda e: answers.append(json.loads(e["message"])))
+        session = cdp.send("Target.attachToTarget", {"targetId": target["targetId"], "flatten": False})["sessionId"]
+        call = {"id": 1, "method": "Runtime.evaluate", "params": {"expression": expression, "awaitPromise": True, "returnByValue": True}}
+        cdp.send("Target.sendMessageToTarget", {"sessionId": session, "message": json.dumps(call)})
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            cdp.send("Target.getTargets")  # lets the answer in
+            for a in answers:
+                if a.get("id") == 1:
+                    if "error" in a or "exceptionDetails" in a["result"]:
+                        raise Failed(f"{expression[:60]}: {str(a)[:300]}")
+                    return a["result"]["result"].get("value")
+            time.sleep(0.05)
+        raise Failed(f"no answer to {expression[:60]}")
+
     def ui(self, marker=UI, timeout=30):
         return self.page("the interface", lambda pg: UI_HOST in pg.url and pg.locator(marker).count() > 0, timeout)
 
@@ -516,12 +539,15 @@ def run(app, base):
     def hover_card():
         app.go(base + "/hover")
         ui = app.ui()
+        # The address bar leaves its picture lying behind the page, so look for a new one being put up.
+        ui.evaluate("""() => { window.__shots = 0; new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes)
+            if (n.matches?.('.page-shot') || n.querySelector?.('.page-shot')) window.__shots++ }).observe(document.body, { childList: true, subtree: true }) }""")
         ui.hover(".tab.on")
         card = lambda: app.page("the tab card", lambda pg: UI_HOST in pg.url and pg.locator(".tab-card").count() > 0, 10)
         shown = lambda n: app.wait(f"{n} window(s) on screen", lambda: len(windows_of(app.proc.pid)) == n, 10)
         card().wait_for_selector(".tab-card img", timeout=5000)
         shown(2)
-        if app.ui().locator(".page-shot").count():
+        if app.ui().evaluate("window.__shots"):
             raise Failed("the page was swapped for a picture, which is what made it flicker")
         app.ui().hover(BOX)
         shown(1)
@@ -879,19 +905,32 @@ def persistence(app):
         app.ui().click(".ext-btn")
         menu = app.page("the extensions menu", lambda pg: UI_HOST in pg.url and pg.get_by_role("menuitem", name=title).count() > 0, 10)
         menu.get_by_role("menuitem", name=title).click()
-        return app.page("its popup", lambda pg: pg.url.startswith(f"chrome-extension://{ext_id}/"), 15)
+
+        def there():
+            seen = app.targets()
+            mine = [t for t in seen if t["url"].startswith(f"chrome-extension://{ext_id}/") and t["type"] not in ("service_worker", "background_page")]
+            if mine:
+                return mine[0]
+            said = app.ui().locator(".toast").all_inner_texts()
+            raise Failed(f"windows: {len(windows_of(app.proc.pid))}, message: {said}, showing: {[(t['type'], t['url'][:60]) for t in seen]}")
+
+        found = app.wait("its popup", there, 15)
+        time.sleep(1.5)  # past the moment when menus and windows pass the keyboard around
+        if len(windows_of(app.proc.pid)) != 2:
+            raise Failed(f"the popup did not stay on screen: {len(windows_of(app.proc.pid))} window(s)")
+        return found
 
     def popup():
         item = listed("e2e")
         if not item or not item["running"] or not item["popup"]:
             raise Failed(f"not listed as running with a popup: {item}")
-        page = open_popup("Threadix test", EXT_ID)
-        page.wait_for_selector("#hi", timeout=5000)
-        if page.evaluate("typeof chrome.storage?.local?.get") != "function":
+        found = open_popup("Threadix test", EXT_ID)
+        app.wait("the popup's own page", lambda: app.evaluate_in(found, "!!document.querySelector('#hi')"), 5)
+        if app.evaluate_in(found, "typeof chrome.storage?.local?.get") != "function":
             raise Failed("its page has no extension functions")
         # what an extension is told about the page you are on: for information, not a pass or a fail
-        seen = page.evaluate("chrome.tabs ? chrome.tabs.query({active: true}).then(t => JSON.stringify(t.map(x => x.url)), String) : 'no chrome.tabs'")
-        note(f"chrome.tabs in a popup says: {seen}")
+        seen = app.evaluate_in(found, "chrome.tabs ? chrome.tabs.query({active: true}).then(t => JSON.stringify(t.map(x => x.url)), String) : 'no chrome.tabs'")
+        note(f"a popup is a {found['type']} to the engine; chrome.tabs in it says: {seen}")
 
     check(app, "an extension's popup opens from the toolbar", popup)
 

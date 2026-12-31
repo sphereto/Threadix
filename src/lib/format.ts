@@ -45,15 +45,6 @@ export function dayGroup(ts: number, now = Date.now()): string {
   return diff < 7 ? "Earlier this week" : "Earlier";
 }
 
-/** A day by name: "Today", "Yesterday", then the date, with the year once it is not this one. */
-export function dateGroup(ts: number, now = Date.now()): string {
-  const g = dayGroup(ts, now);
-  if (g === "Today" || g === "Yesterday") return g;
-  const d = new Date(ts);
-  const year = d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric";
-  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year });
-}
-
 export function duration(seconds: number): string {
   const m = Math.floor(seconds / 60);
   if (m < 1) return "0m";

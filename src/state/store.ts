@@ -1,3 +1,4 @@
+import { flushHome } from "./home";
 import { dismissToast, toast } from "../features/panes/toast";
 import { isPrivate } from "../lib/private";
 import { create } from "zustand";
@@ -16,7 +17,7 @@ import { runWs, tryWs } from "./wsrun";
 import type { Bookmark, ClosedTab, DayUsage, HistoryEntry, Notice, Shortcut, Tab, TabKind } from "../types";
 
 export const MAX_HISTORY = 3000;
-const MAX_NOTICES = 30;
+const MAX_NOTICES = 100;
 const MAX_CLOSED = 20;
 
 export interface Persisted {
@@ -522,6 +523,7 @@ export function startPersistence() {
   window.addEventListener("beforeunload", () => {
     flushAllTabSyncs();
     flush();
+    flushHome();
   });
 }
 

@@ -6,9 +6,11 @@
 //! none of the app's commands.
 
 use serde_json::json;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{
-    webview::NewWindowResponse, AppHandle, Manager, PhysicalPosition, WebviewUrl,
+    webview::NewWindowResponse, AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 use url::Url;
@@ -33,9 +35,92 @@ pub fn close_all(app: &AppHandle) {
     close_where(app, PREFIX);
 }
 
+/// While a popup is opening or up, the page behind it must not be handed the keyboard: the menu it
+/// was chosen from closes at that moment, which normally gives it back.
+static OPENING: AtomicBool = AtomicBool::new(false);
+/// When the popup came on screen. None while it is still being made.
+static SHOWN: Mutex<Option<Instant>> = Mutex::new(None);
+/// Long enough for the menu and the main window to finish passing the keyboard around.
+const SETTLE: Duration = Duration::from_millis(700);
+
+pub fn needs_keyboard(app: &AppHandle) -> bool {
+    OPENING.load(Ordering::SeqCst)
+        || (up_for().is_some_and(|t| t < SETTLE)
+            && app.webview_windows().keys().any(|l| l.starts_with(POPUP)))
+}
+
+#[cfg(windows)]
+mod front {
+    #![allow(unsafe_code)]
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    pub(super) fn is(hwnd: tauri::Result<windows::Win32::Foundation::HWND>) -> bool {
+        // SAFETY: takes nothing and returns a handle that is only compared.
+        hwnd.is_ok_and(|h| h == unsafe { GetForegroundWindow() })
+    }
+}
+
+fn popup_in_front(w: &WebviewWindow) -> bool {
+    #[cfg(windows)]
+    return front::is(w.hwnd());
+    #[cfg(not(windows))]
+    w.is_focused().unwrap_or(false)
+}
+
+fn main_in_front(app: &AppHandle) -> bool {
+    let Some(main) = app.get_window("main") else {
+        return false;
+    };
+    #[cfg(windows)]
+    return front::is(main.hwnd());
+    #[cfg(not(windows))]
+    main.is_focused().unwrap_or(false)
+}
+
+#[derive(Debug, PartialEq)]
+enum OnBlur {
+    Keep,
+    TakeBack,
+    Close,
+}
+
+/// `up_for`: how long the popup has been on screen, or None before that.
+fn on_blur(up_for: Option<Duration>, popup_in_front: bool, main_in_front: bool) -> OnBlur {
+    match up_for {
+        None => OnBlur::Keep,
+        Some(_) if popup_in_front => OnBlur::Keep, // the focus only moved inside it
+        Some(t) if t < SETTLE && main_in_front => OnBlur::TakeBack,
+        Some(_) => OnBlur::Close,
+    }
+}
+
+fn up_for() -> Option<Duration> {
+    SHOWN.lock().unwrap().map(|at| at.elapsed())
+}
+
 pub fn on_focus(window: &tauri::Window, event: &WindowEvent) {
-    if window.label().starts_with(POPUP) && matches!(event, WindowEvent::Focused(false)) {
-        close_where(window.app_handle(), window.label());
+    if !window.label().starts_with(POPUP) || !matches!(event, WindowEvent::Focused(false)) {
+        return;
+    }
+    let up = up_for();
+    let (app, label) = (window.app_handle().clone(), window.label().to_string());
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(60)); // the next window is not in front yet
+        let Some(popup) = app.get_webview_window(&label) else {
+            return;
+        };
+        match on_blur(up, popup_in_front(&popup), main_in_front(&app)) {
+            OnBlur::Keep => {}
+            OnBlur::TakeBack => drop(popup.set_focus()),
+            OnBlur::Close => close_where(&app, &label),
+        }
+    });
+}
+
+/// The main window came to the front. A popup that never got the keyboard sends no blur, so close it here.
+pub fn on_main_focus(app: &AppHandle) {
+    if up_for().is_some_and(|t| t >= SETTLE) {
+        close_where(app, POPUP);
     }
 }
 
@@ -43,14 +128,22 @@ fn same_extension(page: &Url, to: &Url) -> bool {
     to.scheme() == page.scheme() && to.host_str() == page.host_str()
 }
 
-/// A link that leaves the extension opens as a tab.
+/// A link that leaves the extension opens as a tab, and the popup makes way for it.
 fn to_tab(app: &AppHandle, url: &Url) {
     if matches!(url.scheme(), "http" | "https") {
+        close_where(app, POPUP);
         util::emit_main(
             app,
             "overlay-action",
             json!({ "view": "extensions", "action": "open-url", "data": url.as_str() }),
         );
+    }
+}
+
+struct Opening;
+impl Drop for Opening {
+    fn drop(&mut self) {
+        OPENING.store(false, Ordering::SeqCst);
     }
 }
 
@@ -68,6 +161,11 @@ pub async fn extension_open(
     let page = extensions::page(&name, which).ok_or("That extension has no such page")?;
     let main = app.get_window("main").ok_or("main window missing")?;
     close_where(&app, POPUP);
+    let _opening = (!options).then(|| {
+        OPENING.store(true, Ordering::SeqCst);
+        *SHOWN.lock().unwrap() = None;
+        Opening
+    });
     let prefix = if options { "ext-options-" } else { POPUP };
     let label = format!("{prefix}{}", NEXT.fetch_add(1, Ordering::Relaxed));
 
@@ -124,6 +222,7 @@ pub async fn extension_open(
         );
         window.set_position(at).map_err(|e| e.to_string())?;
         window.show().map_err(|e| e.to_string())?;
+        *SHOWN.lock().unwrap() = Some(Instant::now());
         let _ = window.set_focus();
     }
     // The lock may have come while the window was being made.
@@ -140,6 +239,16 @@ pub async fn extension_open(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_popup_closes_only_when_you_leave_it() {
+        let (early, late) = (Duration::from_millis(100), Duration::from_secs(5));
+        assert_eq!(on_blur(None, false, true), OnBlur::Keep);
+        assert_eq!(on_blur(Some(late), true, false), OnBlur::Keep);
+        assert_eq!(on_blur(Some(early), false, true), OnBlur::TakeBack);
+        assert_eq!(on_blur(Some(early), false, false), OnBlur::Close); // another program
+        assert_eq!(on_blur(Some(late), false, true), OnBlur::Close);
+    }
 
     #[test]
     fn stays_on_the_extensions_own_pages() {

@@ -44,7 +44,7 @@ H.kv_get = ({ key }: any) => {
         { url: "https://notes.example.com/design", title: "Design notes", ts: now - 40 * 60e3, visits: 2 },
         { url: "https://weather.example.com", title: "Weather", ts: now - 3 * 3600e3, visits: 1 },
       ],
-      notices: [
+      notices: new URLSearchParams(location.search).has("many") ? Array.from({ length: 140 }, (_, i) => ({ id: `m${i}`, title: `Notice ${i + 1}`, ts: now - i * 60e3, kind: "info" })) : [
         { id: "x1", title: "Downloaded brand-guidelines.pdf", ts: now - 5 * 60e3, kind: "download", href: "threadix://downloads" },
         { id: "x2", title: "Trackers blocked on 3 sites", ts: now - 40 * 60e3, kind: "info" },
       ],

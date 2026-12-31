@@ -386,6 +386,9 @@ pub async fn view_focus(
     {
         return Ok(());
     }
+    if crate::extension_window::needs_keyboard(&app) {
+        return Ok(());
+    }
     content_view(&app, &label)?
         .set_focus()
         .map_err(|e| e.to_string())
@@ -485,6 +488,9 @@ pub async fn view_eval(app: AppHandle, label: String, js: String) -> Result<(), 
 
 #[tauri::command]
 pub async fn ui_focus(app: AppHandle) -> Result<(), String> {
+    if crate::extension_window::needs_keyboard(&app) {
+        return Ok(());
+    }
     if let Some(ui) = app.get_webview("ui") {
         ui.set_focus().map_err(|e| e.to_string())?;
     }

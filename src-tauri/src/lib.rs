@@ -143,7 +143,9 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         ("main", WindowEvent::Focused(f)) => {
             util::emit_main(app, "win://focus", *f);
-            if !*f {
+            if *f {
+                extension_window::on_main_focus(app);
+            } else {
                 overlay::hide_card(app);
             }
         }
