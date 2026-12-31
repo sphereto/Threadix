@@ -29,6 +29,9 @@ import { runCommand } from "./state/commands";
 import { hydrateDownloads, useDownloads } from "./state/downloads";
 import { initNative } from "./state/native";
 import { initOverlayEvents } from "./state/overlay";
+import { useProfileView, type ProfileView } from "./features/panes/ProfileMenu";
+import { openExtension } from "./pages/ExtensionsPage";
+import { toast } from "./features/panes/toast";
 import { hydrateSettings, useSettings } from "./state/settings";
 import { startPersistence, useApp, type Persisted } from "./state/store";
 import { retryDownload } from "./state/commands";
@@ -113,6 +116,12 @@ async function boot() {
         return useApp.setState((st) => ({ bookmarks: st.bookmarks.map((b) => (b.id === id ? { ...b, folder: folder || undefined } : b)) }));
       }
       case "download.retry": return retryDownload(String(data));
+      case "profile.switch": return void tryWs("profile_switch", { id: String(data) });
+      case "profile.view": return useProfileView.setState({ view: data as ProfileView });
+      case "extension.open": {
+        const button = document.querySelector<HTMLElement>(".ext-btn");
+        return button ? void openExtension(String(data), false, button).catch(toast) : undefined;
+      }
       case "ws.add": return void ensureSessionForUrl(String(data));
       default: return runCommand(action, data);
     }

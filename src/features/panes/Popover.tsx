@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useApp } from "../../state/store";
+import { hasView, paneLabel, tabLabel } from "../../state/native";
+import { usePageShot } from "../../state/pageshot";
+import { inSessions, useApp } from "../../state/store";
 
 /**
  * A small panel under an anchor element. Native page views paint above DOM, so while it is open the view manager
@@ -23,8 +25,17 @@ export function Popover({ anchor, label, width = 300, role = "dialog", onClose, 
   }, [anchor, width]);
 
   useEffect(() => {
-    setBlocker("chips", true);
-    return () => setBlocker("chips", false);
+    // a still picture takes the page's place first, so it does not blank behind the panel
+    let live = true;
+    const s = useApp.getState();
+    const labels = (inSessions(s) ? s.ws.panes.map(paneLabel) : [tabLabel(s.activeId)]).filter(hasView);
+    const shots = s.blockers.includes("chips") ? Promise.resolve() : usePageShot.getState().take(...labels);
+    const late = new Promise((r) => setTimeout(r, 400)); // a stuck page gives no picture
+    void Promise.race([shots, late]).then(() => live && setBlocker("chips", true));
+    return () => {
+      live = false;
+      setBlocker("chips", false);
+    };
   }, [setBlocker]);
 
   useEffect(() => {

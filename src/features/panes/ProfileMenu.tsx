@@ -1,19 +1,27 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { create } from "zustand";
 import { Icon } from "../../components/Icon";
+import { call } from "../../lib/tauri";
+import { openOverlay, useOverlay } from "../../state/overlay";
 import { useApp } from "../../state/store";
 import { runWs, tryWs } from "../../state/wsrun";
 import { messageOf } from "./toast";
 import { Popover } from "./Popover";
 import { SessionEditor } from "./SessionEditor";
 
-type View = "list" | "add" | "new" | "rename" | "delete";
+export type ProfileView = "add" | "new" | "rename" | "delete";
+
+/** The step picked in the menu. The menu itself is a popout; the steps with a form are drawn here. */
+export const useProfileView = create<{ view: ProfileView | null }>(() => ({ view: null }));
+const setView = (view: ProfileView | null) => useProfileView.setState({ view });
 
 /** The `v` before the chips: pick the profile (group of sessions) on the toolbar, and add to it. */
 export function ProfileMenu() {
   const profiles = useApp((s) => s.ws.profiles);
   const active = useApp((s) => s.ws.profiles.find((p) => p.id === s.ws.activeProfile));
   const btn = useRef<HTMLButtonElement>(null);
-  const [view, setView] = useState<View | null>(null);
+  const view = useProfileView((s) => s.view);
+  const open = useOverlay((s) => s.open === "profiles");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
 
@@ -21,11 +29,12 @@ export function ProfileMenu() {
     setView(null);
     requestAnimationFrame(() => btn.current?.focus());
   };
-  const go = (v: View) => {
+  useEffect(() => {
+    if (!view) return;
     setError("");
-    setName(v === "rename" ? (active?.name ?? "") : "");
-    setView(v);
-  };
+    setName(view === "rename" ? (useApp.getState().ws.profiles.find((p) => p.id === useApp.getState().ws.activeProfile)?.name ?? "") : "");
+    void call("ui_focus").catch(() => {}); // the popout had the keyboard
+  }, [view]);
   const save = async () => {
     try {
       if (view === "rename") await runWs("profile_rename", { id: active?.id, name });
@@ -43,44 +52,15 @@ export function ProfileMenu() {
         className="ib profile-btn"
         title={`Profile: ${active?.name ?? ""}`}
         aria-label="Profiles and sessions"
-        aria-expanded={view !== null}
-        onClick={() => go("list")}
+        aria-expanded={open || view !== null}
+        onClick={() => void openOverlay("profiles", btn.current!, { rows: profiles.length + 5, seps: 1, data: { profiles: profiles.map(({ id, name }) => ({ id, name })), active: active?.id } })}
       >
         <Icon name="chevron" />
       </button>
 
       {view && btn.current && (
         // keyed so each step focuses its own first control
-        <Popover key={view} anchor={btn.current} label="Profiles and sessions" width={view === "add" ? 320 : 248} role={view === "list" ? "menu" : "dialog"} onClose={close}>
-          {view === "list" && (
-            <div className="mn">
-              <div className="mn-h">Profiles</div>
-              {profiles.map((p) => (
-                <button
-                  key={p.id}
-                  className="mi"
-                  role="menuitemradio"
-                  aria-checked={p.id === active?.id}
-                  onClick={() => (close(), void tryWs("profile_switch", { id: p.id }))}
-                >
-                  <Icon name={p.id === active?.id ? "check" : "folder"} /> <span>{p.name}</span>
-                </button>
-              ))}
-              <hr />
-              <button className="mi" role="menuitem" onClick={() => go("add")}>
-                <Icon name="plus" /> <span>Add session…</span>
-              </button>
-              <button className="mi" role="menuitem" onClick={() => go("new")}>
-                <Icon name="folder" /> <span>New profile…</span>
-              </button>
-              <button className="mi" role="menuitem" onClick={() => go("rename")}>
-                <Icon name="gear" /> <span>Rename profile…</span>
-              </button>
-              <button className="mi" role="menuitem" disabled={profiles.length < 2} onClick={() => go("delete")}>
-                <Icon name="trash" /> <span>Delete profile…</span>
-              </button>
-            </div>
-          )}
+        <Popover key={view} anchor={btn.current} label="Profiles and sessions" width={view === "add" ? 320 : 248} onClose={close}>
           {view === "add" && <SessionEditor onDone={close} />}
           {(view === "new" || view === "rename") && (
             <div className="ed">

@@ -3,6 +3,7 @@ import { DialogView } from "./DialogView";
 import type { PageDialog } from "../state/pagedialog";
 import type { MenuRow } from "../state/pagemenu";
 import { call } from "../lib/tauri";
+import { TabCard } from "../components/TabCard";
 import { DownloadRow } from "../components/DownloadRow";
 import { Row, Segmented, Swatches, Toggle } from "../components/Controls";
 import { Icon } from "../components/Icon";
@@ -79,7 +80,7 @@ function SettingsPopout() {
         </Row>
       </div>
       <div className="ft">
-        <button className="lk" onClick={() => sendAction("settings", "page.downloads")}>Downloads</button>
+        <button className="lk" onClick={() => sendAction("settings", "page.overview")}>Overview</button>
         <button className="lk" onClick={() => sendAction("settings", "page.history")}>History</button>
         <button className="lk" onClick={() => sendAction("settings", "tab.private")}>Private tab</button>
         <button className="lk a" onClick={() => sendAction("settings", "page.settings")}>
@@ -145,6 +146,43 @@ function BookmarkMenu({ data }: { data: { id: string; url: string; title: string
   );
 }
 
+function ProfilesMenu({ data }: { data: { profiles: { id: string; name: string }[]; active?: string } }) {
+  const go = (view: string) => sendAction("profiles", "profile.view", view);
+  return (
+    <div className="pp">
+      <div className="mn ctx" role="menu" aria-label="Profiles and sessions">
+        <div className="mn-h">Profiles</div>
+        {data.profiles.map((p, i) => (
+          <button key={p.id} autoFocus={i === 0} className="mi" role="menuitemradio" aria-checked={p.id === data.active} onClick={() => sendAction("profiles", "profile.switch", p.id)}>
+            <Icon name={p.id === data.active ? "check" : "folder"} /> <span>{p.name}</span>
+          </button>
+        ))}
+        <hr />
+        <button className="mi" role="menuitem" onClick={() => go("add")}><Icon name="plus" /> <span>Add session…</span></button>
+        <button className="mi" role="menuitem" onClick={() => go("new")}><Icon name="folder" /> <span>New profile…</span></button>
+        <button className="mi" role="menuitem" onClick={() => go("rename")}><Icon name="gear" /> <span>Rename profile…</span></button>
+        <button className="mi" role="menuitem" disabled={data.profiles.length < 2} onClick={() => go("delete")}><Icon name="trash" /> <span>Delete profile…</span></button>
+      </div>
+    </div>
+  );
+}
+
+function ExtensionsMenu({ data }: { data: { name: string; title: string; icon: string | null }[] }) {
+  return (
+    <div className="pp">
+      <div className="mn ctx" role="menu" aria-label="Extensions">
+        {data.map((x, i) => (
+          <button key={x.name} autoFocus={i === 0} className="mi" role="menuitem" onClick={() => sendAction("extensions", "extension.open", x.name)}>
+            {x.icon ? <img className="mi-img" src={x.icon} alt="" /> : <Icon name="puzzle" />} <span>{x.title}</span>
+          </button>
+        ))}
+        <hr />
+        <button className="mi" role="menuitem" onClick={() => sendAction("extensions", "page.extensions")}><Icon name="gear" /> <span>Manage extensions</span></button>
+      </div>
+    </div>
+  );
+}
+
 export function OverlayContent({ view, payload }: { view: OverlayView; payload?: { data?: any } }) {
   switch (view) {
     case "downloads":
@@ -173,6 +211,12 @@ export function OverlayContent({ view, payload }: { view: OverlayView; payload?:
           </div>
         </div>
       );
+    case "profiles":
+      return <ProfilesMenu data={payload?.data} />;
+    case "extensions":
+      return <ExtensionsMenu data={payload?.data} />;
+    case "tabcard":
+      return <TabCard {...payload?.data} />;
     case "bookmark":
       return <BookmarkMenu data={payload?.data} />;
     default:

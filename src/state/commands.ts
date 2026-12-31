@@ -38,6 +38,8 @@ export function runCommand(name: string, arg?: unknown) {
     case "page.settings": return s.openInternal("settings", typeof arg === "string" ? arg : undefined);
     case "page.downloads": return s.openInternal("downloads");
     case "page.history": return s.openInternal("history");
+    case "page.extensions": return s.openInternal("extensions");
+    case "page.overview": return s.openInternal("overview");
     case "page.bookmarks": return s.openInternal("settings", "bookmarks");
     case "page.cleardata": return s.openInternal("settings", "sitedata");
     case "bookmark.all": return bookmarkAllTabs();

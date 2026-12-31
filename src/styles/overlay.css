@@ -18,3 +18,5 @@ html.overlay, html.overlay body, html.overlay #root { background: transparent; }
 .mi.danger, .mi.danger .i { color: var(--danger); }
 .mi:disabled { opacity: .4; pointer-events: none; }
 .mn hr { border: 0; border-top: 1px solid var(--line); margin: var(--sp-2) var(--sp-2); }
+.ov .tab-card { position: static; }
+.mi-img { width: 16px; height: 16px; object-fit: contain; flex: none; }

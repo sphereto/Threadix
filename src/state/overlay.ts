@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { IS_TAURI, call, emitApp, on } from "../lib/tauri";
 import { useApp } from "./app-ref";
 
-export type OverlayView = "downloads" | "settings" | "menu" | "bookmark" | "context" | "dialog";
+export type OverlayView = "downloads" | "settings" | "menu" | "bookmark" | "context" | "dialog" | "profiles" | "extensions" | "tabcard";
 
 /** Panel sizes; the window adds a 16px shadow margin on the sides and 28px at the bottom. */
 const SIZE: Record<OverlayView, { w: number; h: number }> = {
@@ -13,6 +13,9 @@ const SIZE: Record<OverlayView, { w: number; h: number }> = {
   bookmark: { w: 232, h: 0 },
   context: { w: 268, h: 0 },
   dialog: { w: 400, h: 0 },
+  profiles: { w: 268, h: 0 },
+  extensions: { w: 300, h: 0 },
+  tabcard: { w: 292, h: 0 },
 };
 
 export const useOverlay = create<{ open: OverlayView | null }>(() => ({ open: null }));
@@ -21,12 +24,15 @@ export function overlayHeight(view: OverlayView, rows: number, seps: number): nu
   return SIZE[view].h || 6 + 28 + 16 + rows * 32 + seps * 9;
 }
 
-/** Open a popout under `anchor`, right-aligned to it. Resolves false if the click was a toggle-off. */
+/** Popouts whose button is on the left hang from its left edge. */
+const FROM_LEFT = new Set<OverlayView>(["profiles"]);
+
+/** Open a popout under `anchor`, right-aligned to it unless listed above. Resolves false if the click was a toggle-off. */
 export async function openOverlay(view: OverlayView, anchor: HTMLElement, payload?: { rows?: number; seps?: number; data?: unknown }) {
   const r = anchor.getBoundingClientRect();
   const w = SIZE[view].w;
   const h = overlayHeight(view, payload?.rows ?? 0, payload?.seps ?? 0);
-  const x = Math.max(0, Math.round(r.right - w + 16));
+  const x = Math.max(0, Math.round(FROM_LEFT.has(view) ? r.left - 16 : r.right - w + 16));
   const y = Math.round(r.bottom);
   if (!IS_TAURI) {
     const open = useApp.getState().mockOverlay?.view === view;
@@ -38,6 +44,14 @@ export async function openOverlay(view: OverlayView, anchor: HTMLElement, payloa
   useOverlay.setState({ open: shown ? view : null });
   return shown;
 }
+
+/** The card for the tab under the pointer: shown without taking the keyboard, and never instead of a menu. */
+export async function openTabCard(left: number, top: number, data: { picture?: string; title: string; sub: string }) {
+  if (useOverlay.getState().open) return;
+  await call("overlay_open", { args: { view: "tabcard", x: Math.max(0, left - 16), y: top - 8, w: SIZE.tabcard.w, h: data.picture ? 290 : 140, payload: { data } } });
+}
+
+export const closeTabCard = () => void call("overlay_close", { card: true }).catch(() => {});
 
 export function closeOverlay() {
   if (!IS_TAURI) {

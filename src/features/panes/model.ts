@@ -16,6 +16,8 @@ export function kindFromWsUrl(url: string): TabKind {
     case "threadix://settings": return "settings";
     case "threadix://downloads": return "downloads";
     case "threadix://history": return "history";
+    case "threadix://extensions": return "extensions";
+    case "threadix://overview": return "overview";
     case "threadix://newtab": return "newtab";
     default: return /^https?:\/\//i.test(url) || url === "about:blank" ? "web" : url.startsWith("threadix://") ? "newtab" : "web";
   }
@@ -27,6 +29,8 @@ export function wsUrlFor(kind: TabKind, url: string): string {
     case "settings": return "threadix://settings";
     case "downloads": return "threadix://downloads";
     case "history": return "threadix://history";
+    case "extensions": return "threadix://extensions";
+    case "overview": return "threadix://overview";
     case "web": return url || NEWTAB_URL;
     default: return NEWTAB_URL;
   }
@@ -38,6 +42,8 @@ export function defaultTitleFor(kind: TabKind, url: string): string {
     case "settings": return "Settings";
     case "downloads": return "Downloads";
     case "history": return "History";
+    case "extensions": return "Extensions";
+    case "overview": return "Overview";
     default: return titleFromUrl(url) || "New Tab";
   }
 }

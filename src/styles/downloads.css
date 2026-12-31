@@ -29,3 +29,30 @@
 .empty .glyph { width: 44px; height: 44px; margin: 0 auto var(--sp-4); border-radius: var(--r-3); background: var(--s2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--tx2); }
 .empty .glyph .i { width: 20px; height: 20px; }
 .dlpg .card { overflow: visible; }
+
+/* extensions */
+.ex-add { display: flex; align-items: center; gap: var(--sp-4); }
+.ex-add .srch { flex: 1; min-width: 0; margin-bottom: 0; }
+.ex-add .btn { margin-top: 20px; }
+.ex-note { margin: var(--sp-4) 0 0; color: var(--tx2); font-size: var(--fs-xs); line-height: 1.5; }
+.ex-note.bad { color: var(--danger); }
+.ex { display: flex; align-items: flex-start; gap: var(--sp-4); padding: var(--sp-5); border-top: 1px solid var(--line); }
+.ex:first-child { border-top: 0; }
+.ex-i { width: 32px; height: 32px; flex: none; display: grid; place-items: center; color: var(--tx2); }
+.ex-i img { width: 32px; height: 32px; object-fit: contain; }
+.ex-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ex-t b { font-weight: 500; }
+.ex-t small { color: var(--tx3); font-weight: 400; }
+.ex-t p, .ex-t ul { margin: var(--sp-2) 0 0; color: var(--tx2); font-size: var(--fs-sm); line-height: 1.45; }
+.ex-t ul { padding-left: var(--sp-5); }
+.ex-f { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-top: var(--sp-3); color: var(--tx3); font-size: var(--fs-xs); }
+
+/* overview */
+.ov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-4); margin-top: 20px; }
+.ov-c { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-5); text-align: left; color: var(--tx); background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-3); transition: background .15s, border-color .15s; }
+.ov-c:hover { background: var(--s2); border-color: var(--line-strong); }
+.ov-c .i { color: var(--tx2); margin-bottom: var(--sp-3); }
+.ov-c b { font-weight: 500; }
+.ov-c span { color: var(--tx2); font-size: var(--fs-sm); line-height: 1.4; }
+.ov-c small { margin-top: auto; padding-top: var(--sp-3); color: var(--tx3); font: 400 var(--fs-xs) var(--font-mono); }
+.ov-links { display: flex; flex-wrap: wrap; gap: var(--sp-3); }

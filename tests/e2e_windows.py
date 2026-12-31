@@ -10,6 +10,8 @@ and screenshots.
 Needs: pip install -r tests/requirements.txt. On a CI runner (an elevated account, which makes
 WebView2 ignore the environment variable) the debugging switch is set by registry policy instead.
 """
+import base64
+import hashlib
 import json
 import os
 import shutil
@@ -286,7 +288,8 @@ def clear_policy():
         pass
 
 
-def window_of(pid):
+def windows_of(pid):
+    """Threadix's windows that are on screen: the browser itself, and a popout when one is up."""
     import ctypes
     from ctypes import wintypes
 
@@ -305,7 +308,21 @@ def window_of(pid):
         return True
 
     user32.EnumWindows(proto(visit), 0)
-    return found[0] if found else None
+    return found
+
+
+def window_of(pid):
+    found = windows_of(pid)
+    # the browser is the largest; a popout has the same title
+    import ctypes
+    from ctypes import wintypes
+
+    def width(hwnd):
+        r = wintypes.RECT()
+        ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(r))
+        return r.right - r.left
+
+    return max(found, key=width) if found else None
 
 
 KEYS = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12}
@@ -338,18 +355,25 @@ def visible_window(pid):
     return window_of(pid) is not None
 
 
+EXT_KEY = base64.b64encode(b"\x07" * 294).decode()
+EXT_ID = "".join(chr(97 + int(c, 16)) for c in hashlib.sha256(b"\x07" * 294).hexdigest()[:32])
+STORE_ID = "ddkjiahejlhfcafbddmgiahcphecmpfh"  # uBlock Origin Lite
+
+
 def add_extension(folder):
     """A tiny extension that marks pages and blocks one script, as an ad blocker would."""
     os.makedirs(folder, exist_ok=True)
     files = {
         "manifest.json": json.dumps({
             "manifest_version": 3, "name": "Threadix test", "version": "1.0",
-            "permissions": ["declarativeNetRequest"],
+            "key": EXT_KEY, "action": {"default_popup": "popup.html"},
+            "permissions": ["declarativeNetRequest", "storage", "tabs"],
             "declarative_net_request": {"rule_resources": [{"id": "r", "enabled": True, "path": "rules.json"}]},
             "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["mark.js"]}],
         }),
         "rules.json": json.dumps([{"id": 1, "priority": 1, "action": {"type": "block"},
                                    "condition": {"urlFilter": "/ext-blocked.js", "resourceTypes": ["script"]}}]),
+        "popup.html": "<!doctype html><p id=hi>popup</p><a id=out href='https://example.com/'>out</a>",
         "mark.js": "document.documentElement.dataset.ext = 'on'",
     }
     for name, text in files.items():
@@ -493,23 +517,27 @@ def run(app, base):
         app.go(base + "/hover")
         ui = app.ui()
         ui.hover(".tab.on")
-        ui.wait_for_selector(".tab-card", timeout=5000)
-        if not ui.locator(".page-shot").count():
-            raise Failed("the card is up but there is no picture of the page behind it")
-        ui.wait_for_selector(".tab-card img", timeout=5000)
-        ui.hover(BOX)
-        ui.wait_for_selector(".tab-card", state="detached", timeout=5000)
+        card = lambda: app.page("the tab card", lambda pg: UI_HOST in pg.url and pg.locator(".tab-card").count() > 0, 10)
+        shown = lambda n: app.wait(f"{n} window(s) on screen", lambda: len(windows_of(app.proc.pid)) == n, 10)
+        card().wait_for_selector(".tab-card img", timeout=5000)
+        shown(2)
+        if app.ui().locator(".page-shot").count():
+            raise Failed("the page was swapped for a picture, which is what made it flicker")
+        app.ui().hover(BOX)
+        shown(1)
         # after switching away, the page left behind keeps its picture
+        ui = app.ui()
         ui.keyboard.press("Control+t")
         time.sleep(1)
         ui.locator(TABS).nth(active_index(ui) - 1).hover()
-        ui.wait_for_selector(".tab-card img", timeout=5000)
+        card().wait_for_selector(".tab-card img", timeout=5000)
+        ui = app.ui()
         ui.hover(BOX)
         ui.keyboard.press("Control+w")
         ui.hover(BOX)
-        ui.wait_for_selector(".tab-card", state="detached", timeout=5000)
+        shown(1)
 
-    check(app, "resting on a tab shows its card over a picture of the page", hover_card)
+    check(app, "resting on a tab shows its card without touching the page", hover_card)
 
     def history_import():
         import sqlite3
@@ -843,6 +871,67 @@ def persistence(app):
         app.wait("the extension to work", working, 30)
 
     check(app, "an unpacked extension runs and can block requests", extension)
+
+    def listed(name):
+        return next((x for x in app.invoke("extensions_info")["items"] if x["name"] == name), None)
+
+    def open_popup(title, ext_id):
+        app.ui().click(".ext-btn")
+        menu = app.page("the extensions menu", lambda pg: UI_HOST in pg.url and pg.get_by_role("menuitem", name=title).count() > 0, 10)
+        menu.get_by_role("menuitem", name=title).click()
+        return app.page("its popup", lambda pg: pg.url.startswith(f"chrome-extension://{ext_id}/"), 15)
+
+    def popup():
+        item = listed("e2e")
+        if not item or not item["running"] or not item["popup"]:
+            raise Failed(f"not listed as running with a popup: {item}")
+        page = open_popup("Threadix test", EXT_ID)
+        page.wait_for_selector("#hi", timeout=5000)
+        if page.evaluate("typeof chrome.storage?.local?.get") != "function":
+            raise Failed("its page has no extension functions")
+        # what an extension is told about the page you are on: for information, not a pass or a fail
+        seen = page.evaluate("chrome.tabs ? chrome.tabs.query({active: true}).then(t => JSON.stringify(t.map(x => x.url)), String) : 'no chrome.tabs'")
+        note(f"chrome.tabs in a popup says: {seen}")
+
+    check(app, "an extension's popup opens from the toolbar", popup)
+
+    store = {"tried": False}
+
+    def from_store():
+        try:
+            app.invoke("extension_add", {"from": f"https://chromewebstore.google.com/detail/x/{STORE_ID}"})
+        except Exception as e:
+            if "Could not reach" in str(e):
+                note("NOT CHECKED: adding from the Chrome Web Store, which this machine could not reach", "warning")
+                return
+            raise
+        item = listed(STORE_ID)
+        if not item or item["on"] or item["running"] or "uBlock" not in item["title"]:
+            raise Failed(f"should be listed, turned off until you allow it: {item}")
+        app.invoke("extension_set", {"name": STORE_ID, "on": True})
+        store["tried"] = True
+
+    check(app, "an extension can be added from the Chrome Web Store", from_store)
+
+    def after_restart():
+        app.invoke("extension_set", {"name": "e2e", "on": False})
+        app.stop()
+        time.sleep(2)  # the engine lets go of its files
+        asks()
+        item = listed("e2e")
+        if not item or item["running"] or item["on"]:
+            raise Failed(f"turned off, but: {item}")
+        page = app.go(app.url_base + "/ext")
+        time.sleep(1)
+        if page.evaluate("document.documentElement.dataset.ext") == "on":
+            raise Failed("an extension that was turned off still ran")
+        if store["tried"]:
+            item = listed(STORE_ID)
+            if not item or not item["running"]:
+                raise Failed(f"turned on, but: {item}")
+            open_popup(item["title"], STORE_ID)
+
+    check(app, "turning extensions on and off takes effect after a restart", after_restart)
 
 
 def main():

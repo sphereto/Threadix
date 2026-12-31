@@ -313,7 +313,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (r.type === "internal") {
       if (r.kind === "workstation") void get().openWorkstation();
       else if (r.kind === "newtab") get().patchTab(tabId, { kind: "newtab", url: "", title: "New Tab", loading: false });
-      else get().openInternal(r.kind as "settings" | "downloads" | "history");
+      else get().openInternal(r.kind as "settings" | "downloads" | "history" | "extensions" | "overview");
       return;
     }
     const url = r.url;
@@ -345,7 +345,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (r.type === "internal") {
       if (r.kind === "workstation") void get().openWorkstation();
       else if (r.kind === "newtab") void get().newTab();
-      else get().openInternal(r.kind as "settings" | "downloads" | "history");
+      else get().openInternal(r.kind as "settings" | "downloads" | "history" | "extensions" | "overview");
       return;
     }
     get().go(r.url, here);

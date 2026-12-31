@@ -16,6 +16,43 @@ use tauri::{
 
 use crate::util;
 
+/// The card for the tab under the pointer. It must not take the keyboard from the page, so it is
+/// shown and hidden without the window library, which always activates what it shows.
+const CARD: &str = "tabcard";
+
+#[cfg(windows)]
+mod quiet {
+    #![allow(unsafe_code)]
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, ShowWindow, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        SW_HIDE,
+    };
+
+    pub(super) fn show(window: &tauri::Window) {
+        if let Ok(hwnd) = window.hwnd() {
+            let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+            // SAFETY: a live window of this process; the call keeps no pointers.
+            let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, flags) };
+        }
+    }
+
+    pub(super) fn hide(window: &tauri::Window) {
+        if let Ok(hwnd) = window.hwnd() {
+            // SAFETY: as above.
+            let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+        }
+    }
+}
+#[cfg(not(windows))]
+mod quiet {
+    pub(super) fn show(window: &tauri::Window) {
+        let _ = window.show();
+    }
+    pub(super) fn hide(window: &tauri::Window) {
+        let _ = window.hide();
+    }
+}
+
 #[derive(Default)]
 pub struct OverlayState(Mutex<Inner>);
 
@@ -120,8 +157,15 @@ pub async fn overlay_ready(
     let Some(overlay) = app.get_window("overlay") else {
         return Ok(());
     };
-    if state.0.lock().unwrap().view.is_none() {
-        return Ok(());
+    let view = state.0.lock().unwrap().view.clone();
+    match view.as_deref() {
+        None => return Ok(()),
+        Some(CARD) => {
+            quiet::show(&overlay);
+            state.0.lock().unwrap().shown = true;
+            return Ok(());
+        }
+        Some(_) => {}
     }
     overlay.show().map_err(|e| e.to_string())?;
     let _ = overlay.set_focus();
@@ -159,6 +203,7 @@ pub fn hide(app: &AppHandle, remember_for_toggle: bool) {
         if !reopened {
             if let Some(overlay) = later.get_window("overlay") {
                 let _ = overlay.hide();
+                quiet::hide(&overlay); // the library does not know a card is showing
             }
         }
     });
@@ -167,8 +212,25 @@ pub fn hide(app: &AppHandle, remember_for_toggle: bool) {
     }
 }
 
+fn showing_card(app: &AppHandle) -> bool {
+    app.try_state::<OverlayState>()
+        .is_some_and(|s| s.0.lock().unwrap().view.as_deref() == Some(CARD))
+}
+
+/// Takes the tab card away, and leaves any other popout alone.
+pub fn hide_card(app: &AppHandle) {
+    if showing_card(app) {
+        hide(app, false);
+    }
+}
+
+/// `card`: only if it is the tab card, which may have made way for a menu already.
 #[tauri::command]
-pub async fn overlay_close(app: AppHandle) -> Result<(), String> {
+pub async fn overlay_close(app: AppHandle, card: Option<bool>) -> Result<(), String> {
+    if card.unwrap_or(false) {
+        hide_card(&app);
+        return Ok(());
+    }
     hide(&app, false);
     let _ = app.emit_to(tauri::EventTarget::webview("ui"), "overlay://refocus", ());
     Ok(())

@@ -62,7 +62,28 @@ H.downloads_list = () => (demo ? DEMO_DL : []);
 H.download_control = () => null;
 H.take_links = () => [];
 H.power_keep_awake = () => null;
-H.extensions_info = () => ({ folder: "(installed app's data folder)/extensions", running: 0 });
+// ?ext lists two, so the page and the toolbar button can be tried in the browser
+const EXT = {
+  folder: "(installed app's data folder)/extensions",
+  stray: null,
+  waiting: false,
+  items: new URLSearchParams(location.search).has("ext")
+    ? [
+        { name: "a".repeat(32), title: "Sample blocker", version: "2.1", description: "Stops ads and trackers.", icon: null, permissions: ["declarativeNetRequest", "storage"], sites: ["<all_urls>"], popup: true, options: true, fromStore: true, on: true, running: true, waiting: false },
+        { name: "local", title: "My own tool", version: "0.1", description: "", icon: null, permissions: [], sites: ["https://example.com/*"], popup: false, options: false, fromStore: false, on: false, running: false, waiting: false },
+      ]
+    : ([] as any[]),
+};
+const extNow = () => {
+  for (const x of EXT.items) x.waiting = x.on !== x.running;
+  EXT.waiting = EXT.items.some((x) => x.waiting);
+  return structuredClone(EXT);
+};
+H.extensions_info = extNow;
+H.extension_add = () => { throw "Extensions can only be added on Windows"; };
+H.extension_set = ({ name, on }: any) => (EXT.items.forEach((x) => x.name === name && (x.on = on)), extNow());
+H.extension_remove = ({ name }: any) => ((EXT.items = EXT.items.filter((x) => x.name !== name)), extNow());
+H.extension_open = () => null;
 H.extensions_open_folder = () => null;
 H.view_unsaved = () => new URLSearchParams(location.search).has("unsaved");
 H.open_default_apps = () => null;

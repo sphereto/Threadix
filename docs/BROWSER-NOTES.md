@@ -178,4 +178,23 @@ Serve it with `python3 tests/e2e-native/slow_server.py` (port 8743), point a tab
   work normally.
 - Windows and macOS are the primary targets. Linux works (WebKitGTK) but multiwebview there is the least mature;
   on Linux every popup becomes a tab (WebKitGTK reports no window size), and popout transparency needs a compositor.
-- Not included yet: history page, find-in-page, default-browser registration, extensions, private windows.
+- Not included yet: several windows, tab groups, sync, automatic updates.
+
+## Extensions
+
+- `extensions/<name>` runs, `extensions-off/<name>` is kept but does not, `extensions-next/<name>` was
+  downloaded and moves in at the next start. `extensions.json` says which are off and which are to go.
+  Every change waits for a restart: the engine holds the files of what is running, and all views must
+  agree on whether extensions are on (`extensions.rs`).
+- Packages come only from the Chrome Web Store, over HTTPS. The header must be about the extension that
+  was asked for; the signature is not checked (`crx.rs`). The store's key is written into the manifest so
+  the extension keeps its real id.
+- A new extension arrives turned off, so what it may do can be read first. An update keeps its choice.
+- WebView2 has no toolbar, so an extension's popup opens in a small window of our own
+  (`extension_window.rs`). The window can call none of the app's commands and stays on that extension's pages.
+- They do not update by themselves. "Get the latest version" on the Extensions page downloads again.
+
+## The tab card
+
+The popout window draws it. `overlay.rs` shows it with `SWP_NOACTIVATE`, because the window library always
+activates what it shows, which would take the keyboard from the page. It never replaces an open menu.

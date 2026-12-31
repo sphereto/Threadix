@@ -8,6 +8,7 @@ import { useDownloads, activeDownloads } from "../state/downloads";
 import { openOverlay, useOverlay } from "../state/overlay";
 import { Icon } from "./Icon";
 import { Omnibox } from "./Omnibox";
+import { AddExtension, ExtensionButton } from "./ExtensionButton";
 
 export function Toolbar() {
   const loading = useApp((s) => (s.tabs.find((t) => t.id === s.activeId) ?? s.tabs[0]).loading);
@@ -22,6 +23,7 @@ export function Toolbar() {
       <ProfileMenu />
       <SessionChips />
       <Omnibox />
+      <AddExtension />
       <button
         ref={dlRef}
         className={`ib dl-btn${busy ? " busy" : ""}`}
@@ -34,6 +36,7 @@ export function Toolbar() {
         <Icon name="download" />
         {busy && <span className="dot" />}
       </button>
+      <ExtensionButton />
       <LockButton />
       <button
         ref={menuRef}

@@ -268,6 +268,7 @@ impl Security {
 /// makes the lock screen visible at all.
 fn hide_everything(app: &AppHandle) {
     overlay::hide(app, false);
+    crate::extension_window::close_all(app);
     crate::views::lock_cleanup(app); // developer tools and sign-in popups (T08)
     for (label, wv) in app.webviews() {
         if util::is_content_label(&label) {

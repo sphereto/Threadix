@@ -11,8 +11,17 @@ export const INTERNAL: Record<string, TabKind> = {
   "threadix://settings": "settings",
   "threadix://downloads": "downloads",
   "threadix://history": "history",
+  "threadix://extensions": "extensions",
+  "threadix://overview": "overview",
   "threadix://workstation": "workstation",
   "threadix://newtab": "newtab",
+  // what hands used to Chrome type
+  "chrome://settings": "settings",
+  "chrome://history": "history",
+  "chrome://downloads": "downloads",
+  "chrome://extensions": "extensions",
+  "chrome://newtab": "newtab",
+  "chrome://about": "overview",
 };
 
 export const internalUrlFor = (kind: TabKind): string =>
@@ -34,7 +43,8 @@ export function resolveInput(raw: string, engine: EngineId): Resolved | null {
   const text = raw.trim();
   if (!text) return null;
   const lower = text.toLowerCase();
-  if (INTERNAL[lower]) return { type: "internal", kind: INTERNAL[lower] };
+  const page = lower.replace(/\/+$/, "");
+  if (INTERNAL[page]) return { type: "internal", kind: INTERNAL[page] };
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
     if (/^https?:\/\//i.test(text)) return { type: "url", url: normalize(text) };
     return { type: "search", url: searchUrl(text, engine), query: text };

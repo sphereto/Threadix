@@ -2,6 +2,8 @@ import { WebPage } from "./WebPage";
 import { useApp } from "../state/store";
 import { SplitView } from "../features/panes/SplitView";
 import { DownloadsPage } from "../pages/DownloadsPage";
+import { ExtensionsPage } from "../pages/ExtensionsPage";
+import { OverviewPage } from "../pages/OverviewPage";
 import { HistoryPage } from "../pages/HistoryPage";
 import { NewTab } from "../pages/NewTab";
 import { SettingsPage } from "../pages/SettingsPage";
@@ -18,6 +20,10 @@ function TabPage({ tab }: { tab: Tab }) {
       return <DownloadsPage />;
     case "history":
       return <HistoryPage />;
+    case "extensions":
+      return <ExtensionsPage />;
+    case "overview":
+      return <OverviewPage />;
     default:
       return <WebPage key={tab.id} tab={tab} />;
   }

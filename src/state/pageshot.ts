@@ -1,28 +1,30 @@
-// A still picture of the page, shown while the address bar's dropdown hides the native view.
+// A still picture of the page, shown while something the interface draws hides the native view.
 import { create } from "zustand";
 import { call } from "../lib/tauri";
 
 interface PageShot {
-  label: string;
-  src: string | null;
-  take(label: string): Promise<void>;
+  /** by view: more than one when AI panes are open side by side */
+  by: Record<string, string>;
+  take(...labels: string[]): Promise<void>;
 }
 
 export const usePageShot = create<PageShot>((set) => ({
-  label: "",
-  src: null,
-  async take(label) {
-    set({ label, src: null });
-    try {
-      const src = await call<string | null>("view_snapshot", { label });
-      if (!src) return;
-      // decode before showing, so hiding the native view never leaves a blank frame
-      const img = new Image();
-      img.src = src;
-      await img.decode().catch(() => {});
-      set({ label, src });
-    } catch {
-      // no picture: the dropdown simply opens over an empty page area
-    }
+  by: {},
+  async take(...labels) {
+    set({ by: {} });
+    const one = async (label: string) => {
+      try {
+        const src = await call<string | null>("view_snapshot", { label });
+        if (!src) return;
+        // decode before showing, so hiding the native view never leaves a blank frame
+        const img = new Image();
+        img.src = src;
+        await img.decode().catch(() => {});
+        set((s) => ({ by: { ...s.by, [label]: src } }));
+      } catch {
+        // no picture: the dropdown simply opens over an empty page area
+      }
+    };
+    await Promise.all(labels.map(one));
   },
 }));

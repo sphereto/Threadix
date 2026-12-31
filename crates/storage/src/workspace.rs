@@ -32,7 +32,14 @@ pub const MAX_PANES: usize = 6;
 pub const TAB_KEY: &str = "tab";
 pub const INTERNAL_PREFIX: &str = "threadix://";
 /// Pages drawn by the interface itself, which have no webview.
-pub const INTERNAL_PAGES: &[&str] = &["newtab", "settings", "downloads", "history"];
+pub const INTERNAL_PAGES: &[&str] = &[
+    "newtab",
+    "settings",
+    "downloads",
+    "history",
+    "extensions",
+    "overview",
+];
 pub const NEWTAB: &str = "threadix://newtab";
 const MAX_NAME: usize = 40;
 const WORKSPACE_VERSION: u32 = 2;
@@ -759,6 +766,8 @@ fn internal_title(url: &str) -> String {
         "settings" => "Settings",
         "downloads" => "Downloads",
         "history" => "History",
+        "extensions" => "Extensions",
+        "overview" => "Overview",
         _ => "",
     }
     .to_string()

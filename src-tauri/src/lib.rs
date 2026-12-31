@@ -2,9 +2,11 @@ mod app;
 mod blank_window; // windows pages open blank and then send somewhere
 mod content;
 mod context_menu;
+mod crx;
 mod diag; // T07: small log and "Copy diagnostics"
 mod download_engine;
 mod downloads;
+mod extension_window;
 mod extensions; // unpacked browser extensions
 mod find;
 mod idle;
@@ -139,9 +141,14 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             window_state::track(window);
             overlay::hide(app, false);
         }
-        ("main", WindowEvent::Focused(f)) => util::emit_main(app, "win://focus", *f),
+        ("main", WindowEvent::Focused(f)) => {
+            util::emit_main(app, "win://focus", *f);
+            if !*f {
+                overlay::hide_card(app);
+            }
+        }
         ("overlay", WindowEvent::Focused(f)) => overlay::on_overlay_focus(app, *f),
-        _ => {}
+        _ => extension_window::on_focus(window, event),
     }
 }
 
@@ -206,6 +213,10 @@ pub fn run() {
             downloads::download_control,
             extensions::extensions_info,
             extensions::extensions_open_folder,
+            extensions::extension_add,
+            extensions::extension_set,
+            extensions::extension_remove,
+            extension_window::extension_open,
             page_state::view_unsaved,
             power::power_keep_awake,
             single::take_links,

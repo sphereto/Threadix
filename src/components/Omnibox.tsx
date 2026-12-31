@@ -10,6 +10,7 @@ import { usePageShot } from "../state/pageshot";
 import { useSettings } from "../state/settings";
 import { Favicon } from "./Favicon";
 import { Icon, type IconName } from "./Icon";
+import { PAGES } from "../lib/pages";
 
 interface Suggestion {
   id: string;
@@ -27,6 +28,9 @@ interface Suggestion {
 const COMMANDS: { words: string[]; title: string; icon: IconName; run: () => void }[] = [
   { words: ["settings", "preferences", "options"], title: "Open Settings", icon: "gear", run: () => useApp.getState().openInternal("settings") },
   { words: ["downloads", "download"], title: "Open Downloads", icon: "download", run: () => useApp.getState().openInternal("downloads") },
+  { words: ["history", "visited"], title: "Open History", icon: "history", run: () => useApp.getState().openInternal("history") },
+  { words: ["extensions", "addons", "adblock", "plugins"], title: "Open Extensions", icon: "puzzle", run: () => useApp.getState().openInternal("extensions") },
+  { words: ["overview", "pages", "threadix"], title: "Open Overview", icon: "grid", run: () => useApp.getState().openInternal("overview") },
   { words: ["workstation", "ai", "panes", "compare", "split", "sessions"], title: "Open AI panes", icon: "split", run: () => void useApp.getState().openWorkstation() },
   { words: ["theme", "dark", "light", "oled", "appearance", "accent"], title: "Appearance settings", icon: "gear", run: () => useApp.getState().openInternal("settings", "appearance") },
   { words: ["privacy", "trackers", "cookies", "security"], title: "Privacy settings", icon: "lock", run: () => useApp.getState().openInternal("settings", "privacy") },
@@ -60,7 +64,7 @@ export function buildSuggestions(raw: string, completion: Completion | null = nu
   } else if (r?.type === "url") {
     add({ id: "url:" + r.url, kind: "go", title: displayUrl(r.url), fill: raw, tag: "Go", icon: "globe", run: (here) => s.go(r.url, here) });
   } else if (r?.type === "internal") {
-    add({ id: "go", kind: "go", title: r.kind === "workstation" ? "AI panes" : r.kind, sub: internalUrlFor(r.kind), fill: raw, tag: "Go", icon: "gear", run: () => s.openAddress(q) });
+    add({ id: "go", kind: "go", title: r.kind === "web" ? "" : PAGES[r.kind].title, sub: internalUrlFor(r.kind), fill: raw, tag: "Go", icon: r.kind === "web" ? "globe" : PAGES[r.kind].icon, run: () => s.openAddress(q) });
   } else {
     search(q, "search", "go");
   }

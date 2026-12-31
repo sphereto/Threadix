@@ -72,7 +72,7 @@ export const DEFAULT_SETTINGS: Settings = {
   downloadDir: null,
 };
 
-export type TabKind = "newtab" | "web" | "settings" | "downloads" | "history" | "workstation";
+export type TabKind = "newtab" | "web" | "settings" | "downloads" | "history" | "extensions" | "overview" | "workstation";
 
 export interface Pane {
   id: string;

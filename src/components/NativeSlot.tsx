@@ -10,7 +10,7 @@ import { usePageShot } from "../state/pageshot";
  */
 export function NativeSlot({ label, className = "", note }: { label: string; className?: string; note?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const shot = usePageShot((s) => (s.label === label ? s.src : null));
+  const shot = usePageShot((s) => s.by[label]);
   useLayoutEffect(() => registerSlot(label, ref.current!), [label]);
   return (
     <div ref={ref} className={`native-slot ${className}`} data-label={label}>

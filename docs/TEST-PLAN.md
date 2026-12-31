@@ -24,8 +24,16 @@ Report differences from the build you tested, with **Settings > diagnostics** if
 
 `tests/e2e_windows.py` runs the built exe on a Windows runner against a local website: first start, the address
 bar, new-tab links (including a strict site), Ctrl+click, downloads with pause/resume/cancel, the tab hover card, Chrome history import, bookmark export, find in page, the unsaved-work prompt, links a page opens through a blank window (as Gmail does), real key presses over a
-loading or busy page, Ctrl+Shift+A, sync scrolling between AI panes, an unpacked extension, a second launch
+loading or busy page, Ctrl+Shift+A, sync scrolling between AI panes, an unpacked extension with its popup, adding one from the Chrome Web Store, turning them on and off, a second launch
 handing over a link, tab speed, SmartScreen, the page snapshot, a password, and staying signed in after a quit.
 Failures show as annotations on the run. Still only checkable by hand: Google and other real sign-ins, Gmail
 itself, drag and drop into a page, password saving, video full screen, the installer and default browser, and
 how it all feels.
+
+## By hand: extensions and popouts
+
+1. Open uBlock Origin Lite in the Chrome Web Store, choose "Add to Threadix", turn it on, restart. Ads are gone.
+2. Do the same with Bitwarden. Sign in from its popup, then try filling a login on a page.
+3. Rest the pointer on a tab while a video plays: the video does not blink, and typing still reaches the page.
+4. Open the profiles menu over a page: the page stays visible.
+5. Lock while an extension's popup is open: it closes.

@@ -8,6 +8,7 @@ import { call } from "../lib/tauri";
 import { inSessions, useApp } from "../state/store";
 import { Favicon } from "./Favicon";
 import { Icon } from "./Icon";
+import { PAGES } from "../lib/pages";
 import type { Tab } from "../types";
 
 const TabItem = memo(function TabItem({ tab, index, listRef }: { tab: Tab; index: number; listRef: React.RefObject<HTMLDivElement | null> }) {
@@ -61,7 +62,7 @@ const TabItem = memo(function TabItem({ tab, index, listRef }: { tab: Tab; index
         } else if (e.key === "Delete") void closeTab(tab.id);
       }}
     >
-      {tab.loading ? <i className="spin" role="status" aria-label="Loading" /> : kind === "web" ? <Favicon src={tab.favicon} /> : <Favicon accent />}
+      {tab.loading ? <i className="spin" role="status" aria-label="Loading" /> : kind === "web" ? <Favicon src={tab.favicon} /> : <Icon name={PAGES[kind].icon} className="i tab-i" />}
       {isPrivate(tab.id) && <em role="img" aria-label="Private">🕶</em>}
       <span>{tab.title || "New Tab"}</span>
       {tab.muted && <em role="img" aria-label="Muted">🔇</em>}

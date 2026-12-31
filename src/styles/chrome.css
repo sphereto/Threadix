@@ -182,3 +182,9 @@
 .leave > div { width: min(380px, calc(100vw - 32px)); box-sizing: border-box; padding: var(--sp-6); background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-3); box-shadow: var(--shadow-pop); }
 .leave p { color: var(--tx3); font-size: var(--fs-sm); margin: var(--sp-3) 0 var(--sp-5); overflow-wrap: anywhere; }
 .leave-btns { display: flex; justify-content: flex-end; gap: var(--sp-3); }
+
+/* Threadix's own pages in the strip, and extensions in the toolbar */
+.tab .tab-i { width: 16px; height: 16px; flex: none; color: var(--tx2); }
+.tab.on .tab-i { color: var(--tx); }
+.add-ext { margin-left: var(--sp-3); }
+.hrow .hgo .fv { width: 16px; height: 16px; align-self: center; }
