@@ -95,6 +95,63 @@ const PATHS = {
     </>
   ),
   pencil: <path d="M4 20l1-4.5L16 4.5a1.8 1.8 0 0 1 2.6 0l.9.9a1.8 1.8 0 0 1 0 2.6L8.5 19zM14 6.5l3.5 3.5" />,
+  copy: (
+    <>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15a1 1 0 0 1-1-1V6a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1" />
+    </>
+  ),
+  duplicate: (
+    <>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15a1 1 0 0 1-1-1V6a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1M14.5 12v5M12 14.5h5" />
+    </>
+  ),
+  cut: (
+    <>
+      <circle cx="6" cy="6.5" r="2.5" />
+      <circle cx="6" cy="17.5" r="2.5" />
+      <path d="M8.2 8L20 18M8.2 16L20 6" />
+    </>
+  ),
+  paste: (
+    <>
+      <rect x="5" y="5" width="14" height="16" rx="2" />
+      <path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2H9z" />
+    </>
+  ),
+  undo: <path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3" />,
+  redo: <path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h3" />,
+  pin: <path d="M9 4h6l-1 6 3.5 3.5h-11L10 10zM12 13.5V20" />,
+  sound: <path d="M4 10v4h3.5L12 18V6L7.5 10zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11" />,
+  mute: <path d="M4 10v4h3.500L12 18V6L7.5 10zM16 10l5 5M21 10l-5 5" />,
+  toLeft: <path d="M4 5v14M20 12H8m5-5l-5 5 5 5" />,
+  toRight: <path d="M20 5v14M4 12h12m-5-5l5 5-5 5" />,
+  eyeOff: <path d="M4 4l16 16M10 6.300A9.5 9.5 0 0 1 12 6c5 0 8 4 9 6a14 14 0 0 1-2.6 3.300M6.5 8A14 14 0 0 0 3 12c1 2 4 6 9 6a9 9 0 0 0 4-.900M10 10a2.9 2.9 0 0 0 4 4" />,
+  shield: <path d="M12 3l7.5 3v5.500c0 4.5-3 7.7-7.5 9.5-4.5-1.8-7.5-5-7.5-9.500V6z" />,
+  print: (
+    <>
+      <path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2" />
+      <path d="M7 14h10v6H7z" />
+    </>
+  ),
+  expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
+  rows: <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />,
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
+    </>
+  ),
+  exit: <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M9 12h11m-4-4l4 4-4 4" />,
+  code: <path d="M8 7l-5 5 5 5M16 7l5 5-5 5" />,
+  image: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <circle cx="9" cy="9" r="1.5" />
+      <path d="M4 16l5-4 4 3 3-2 4 3" />
+    </>
+  ),
   home: <path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z" />,
   grid: (
     <>

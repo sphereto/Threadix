@@ -13,21 +13,35 @@ export function Row({ title, hint, children }: { title: string; hint?: string; c
   );
 }
 
+/** Connected buttons of which exactly one is on. For two to six short choices; `fill` shares the width evenly. */
 export function Segmented<T extends string | number>({
   value,
   options,
   onChange,
   label,
+  fill,
 }: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
   label: string;
+  fill?: boolean;
 }) {
+  const at = options.findIndex((o) => o.value === value);
+  // as with any radio group: Tab reaches the chosen one, arrows choose another
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const to = (Math.max(at, 0) + step + options.length) % options.length;
+    onChange(options[to].value);
+    (e.currentTarget.children[to] as HTMLElement).focus();
+  };
   return (
-    <div className="sg" role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <button type="button" key={String(o.value)} role="radio" aria-checked={o.value === value} className={o.value === value ? "on" : ""} onClick={() => onChange(o.value)}>
+    <div className={`sg${fill ? " fill" : ""}`} role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
+      {options.map((o, i) => (
+        <button type="button" key={String(o.value)} role="radio" aria-checked={i === at} tabIndex={i === Math.max(at, 0) ? 0 : -1} className={i === at ? "on" : ""} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}

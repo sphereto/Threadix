@@ -42,6 +42,14 @@ nothing behind, reopening tabs in place, Undo, history, downloads, editing bookm
 3. Move a downloaded file in Explorer, come back to Downloads: it says "File moved or deleted".
 4. Open a downloaded PDF in a program that locks it, choose Delete file: you are told it could not be deleted.
 
+## By hand: menus and the personal menu
+
+1. Right-click a tab, a bookmark and a page: no empty space at the bottom, icons on the left, keys on the right.
+2. Press just beside an open menu, on the page: it closes.
+3. Open ⋮ on a page and press + three times: the page grows each time and the menu stays open.
+4. Make the window short and open ⋮: the middle scrolls, and Settings, Overview and Exit stay in view.
+5. Exit in that menu closes Threadix. The next start brings your tabs back.
+
 ## By hand: extensions and popouts
 
 1. Open uBlock Origin Lite in the Chrome Web Store, choose "Add to Threadix", turn it on, restart. Ads are gone.

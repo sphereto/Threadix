@@ -38,7 +38,7 @@ import { readSaved } from "./state/saved";
 import { startPersistence, useApp, type Persisted } from "./state/store";
 import { retryDownload } from "./state/commands";
 import { providerById } from "./lib/providers";
-import { untilUnlocked, whenUnlocked } from "./features/lock";
+import { lockNow, untilUnlocked, whenUnlocked } from "./features/lock";
 import type { Workspace } from "./lib/ws-types";
 import { planLegacyImport } from "./features/panes/model";
 import { ensureSessionForUrl } from "./state/sessions";
@@ -121,6 +121,7 @@ async function boot() {
         const button = document.querySelector<HTMLElement>(".ext-btn");
         return button ? void openExtension(String(data), false, button).catch(toast) : undefined;
       }
+      case "lock.now": return void lockNow();
       case "ws.add": return void ensureSessionForUrl(String(data));
       default: return runCommand(action, data);
     }

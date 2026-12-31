@@ -39,7 +39,7 @@ export function Popover({ anchor, label, width = 300, role = "dialog", onClose, 
   }, [setBlocker]);
 
   useEffect(() => {
-    const first = ref.current?.querySelector<HTMLElement>("input, button, [tabindex='0']");
+    const first = ref.current?.querySelector<HTMLElement>("input, button, [tabindex]");
     first?.focus();
   }, []);
 

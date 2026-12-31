@@ -32,7 +32,12 @@ export function OverlayWindow() {
   }, [shown]);
 
   return shown ? (
-    <div className="ov" key={shown.n}>
+    <div
+      className="ov"
+      key={shown.n}
+      // around the panel the window is see-through: a press there is a press outside
+      onPointerDown={(e) => e.target === e.currentTarget && void call("overlay_close")}
+    >
       <OverlayContent view={shown.view} payload={shown.payload} />
     </div>
   ) : null;

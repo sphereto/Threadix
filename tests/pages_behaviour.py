@@ -58,6 +58,48 @@ with sync_playwright() as p:
     pg.locator(".ov-c", has_text="Downloads").click(); pg.wait_for_timeout(300)
     check("the overview opens a page", pg.locator("h1").inner_text() == "Downloads")
 
+    # one look: the same heading, search, filter, row and edges on every page
+    LOOK = """() => { const box = (s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(), c = getComputedStyle(e); return [Math.round(r.left), Math.round(r.width), Math.round(r.height), c.borderRadius] };
+      const h = document.querySelector('.h1').getBoundingClientRect();
+      return { head: [Math.round(h.left), Math.round(h.top), getComputedStyle(document.querySelector('.h1')).fontSize], srch: box('.pg > .ct > .srch'), sg: box('.pg > .ct > .sg'), row: box('.li'), mark: box('.li-i'), card: box('.card')?.slice(0, 2) } }"""
+    looks = {}
+    for page in ("history", "downloads", "extensions", "overview"):
+        go(pg, "threadix://" + page); looks[page] = pg.evaluate(LOOK)
+    check("history and downloads are built the same", looks["history"] == looks["downloads"], looks)
+    check("every page starts at the same place", len({str(x["head"]) for x in looks.values()}) == 1, looks)
+
+    # menus end where their last item ends
+    def gap():
+        return pg.evaluate("(() => { const p = document.querySelector('.pp').getBoundingClientRect(), k = [...document.querySelectorAll('.pp .mi, .pp .field, .pp .ft')].pop().getBoundingClientRect(); return Math.round(p.bottom - k.bottom) })()")
+    pg.locator(".tab-list .tab").nth(1).click(button="right"); pg.wait_for_timeout(250)
+    check("no empty space under the tab menu", 0 <= gap() <= 10, gap())
+    check("the tab menu shows icons and keys", pg.locator(".pp .mi svg").count() == pg.locator(".pp .mi").count() and pg.locator(".pp kbd", has_text="Ctrl+W").count() == 1)
+    pg.keyboard.press("ArrowDown"); pg.keyboard.press("ArrowDown")
+    check("arrow keys move in a menu", pg.evaluate("document.activeElement.textContent") .startswith("Reload"), pg.evaluate("document.activeElement.textContent"))
+    pg.mouse.click(5, 500); pg.wait_for_timeout(150)
+
+    pg.get_by_role("button", name="Menu", exact=True).click(); pg.wait_for_timeout(250)
+    check("no empty space under the personal menu", 0 <= gap() <= 2, gap())
+    check("it has nothing to say about a page when there is none", pg.get_by_role("region", name="This page").count() == 0)
+    pg.get_by_role("switch", name="Compact").click(); pg.wait_for_timeout(200)
+    check("a tile switches in place", pg.get_by_role("switch", name="Compact").get_attribute("aria-checked") == "true" and pg.evaluate("document.documentElement.dataset.density") == "compact")
+    pg.get_by_role("switch", name="Compact").click()
+    pg.get_by_role("radio", name="OLED").focus(); pg.keyboard.press("ArrowRight"); pg.wait_for_timeout(200)
+    check("arrow keys choose in connected buttons", pg.evaluate("document.documentElement.dataset.theme") == "dim")
+    pg.keyboard.press("ArrowLeft"); pg.wait_for_timeout(100)
+    pg.get_by_role("menuitem", name="History").click(); pg.wait_for_timeout(300)
+    check("its items open pages", pg.locator("h1").inner_text() == "History")
+    go(pg, "https://zoom.example/")
+    pg.get_by_role("button", name="Menu", exact=True).click(); pg.wait_for_timeout(250)
+    pg.get_by_role("button", name="Zoom in").click(); pg.wait_for_timeout(250); pg.get_by_role("button", name="Zoom in").click(); pg.wait_for_timeout(250)
+    check("zoom keeps the menu open and shows the new size", pg.get_by_role("button", name="Zoom is 125%").count() == 1, pg.locator(".pm .bgroup").first.inner_text())
+    pg.get_by_role("button", name="Zoom is").click(); pg.mouse.click(5, 500); pg.wait_for_timeout(150)
+    size = pg.viewport_size
+    pg.set_viewport_size({"width": 1000, "height": 520}); pg.wait_for_timeout(200)
+    pg.get_by_role("button", name="Menu", exact=True).click(); pg.wait_for_timeout(250)
+    check("in a short window the personal menu opens at its top, with Exit in view", pg.evaluate("document.querySelector('.pm .scroll').scrollTop") == 0 and pg.evaluate("document.querySelector('.pm .ft').getBoundingClientRect().bottom <= innerHeight"))
+    pg.mouse.click(5, 400); pg.set_viewport_size(size); pg.wait_for_timeout(200)
+
     go(pg, "threadix://extensions")
     check("what an extension can do is in words", pg.get_by_text("Read and change everything on every site").count() == 1)
     pg.get_by_role("switch", name="Sample blocker on").click(); pg.wait_for_timeout(200)

@@ -8,10 +8,10 @@ export type OverlayView = "downloads" | "settings" | "menu" | "bookmark" | "cont
 /** Panel sizes; the window adds a 16px shadow margin on the sides and 28px at the bottom. */
 const SIZE: Record<OverlayView, { w: number; h: number }> = {
   downloads: { w: 412, h: 440 },
-  settings: { w: 412, h: 394 }, // 358px of panel plus the margins
-  menu: { w: 268, h: 0 }, // height computed from item count
-  bookmark: { w: 232, h: 0 },
-  context: { w: 268, h: 0 },
+  settings: { w: 392, h: 720 }, // the most it needs: a panel is only as tall as what is in it
+  menu: { w: 292, h: 0 }, // height computed from item count
+  bookmark: { w: 268, h: 0 },
+  context: { w: 292, h: 0 },
   dialog: { w: 400, h: 0 },
   profiles: { w: 268, h: 0 },
   extensions: { w: 300, h: 0 },
@@ -21,7 +21,7 @@ const SIZE: Record<OverlayView, { w: number; h: number }> = {
 export const useOverlay = create<{ open: OverlayView | null }>(() => ({ open: null }));
 
 export function overlayHeight(view: OverlayView, rows: number, seps: number): number {
-  return SIZE[view].h || 6 + 28 + 16 + rows * 32 + seps * 9;
+  return SIZE[view].h || 8 + 28 + 18 + rows * 32 + seps * 9;
 }
 
 /** Popouts whose button is on the left hang from its left edge. */
@@ -31,12 +31,13 @@ const FROM_LEFT = new Set<OverlayView>(["profiles"]);
 export async function openOverlay(view: OverlayView, anchor: HTMLElement, payload?: { rows?: number; seps?: number; data?: unknown }) {
   const r = anchor.getBoundingClientRect();
   const w = SIZE[view].w;
-  const h = overlayHeight(view, payload?.rows ?? 0, payload?.seps ?? 0);
   const x = Math.max(0, Math.round(FROM_LEFT.has(view) ? r.left - 16 : r.right - w + 16));
   const y = Math.round(r.bottom);
+  // never past the end of the window: what does not fit scrolls
+  const h = Math.min(overlayHeight(view, payload?.rows ?? 0, payload?.seps ?? 0), Math.max(200, window.innerHeight - y));
   if (!IS_TAURI) {
     const open = useApp.getState().mockOverlay?.view === view;
-    useApp.setState({ mockOverlay: open ? null : { view, x, y, payload } });
+    useApp.setState({ mockOverlay: open ? null : { view, x, y, w, h, payload } });
     useOverlay.setState({ open: open ? null : view });
     return !open;
   }
@@ -63,9 +64,10 @@ export function closeOverlay() {
 }
 
 /** Overlay → UI actions travel as app events (works across the two webviews). */
-export function sendAction(view: OverlayView, action: string, data?: unknown) {
+/** `keep`: the menu stays open, for something pressed several times. */
+export function sendAction(view: OverlayView, action: string, data?: unknown, keep = false) {
   emitApp("overlay-action", { view, action, data });
-  closeOverlay();
+  if (!keep) closeOverlay();
 }
 
 export async function initOverlayEvents(handle: (action: string, data: unknown) => void) {

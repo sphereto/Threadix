@@ -3,6 +3,8 @@ import { mergeHistory, parseChromeHistory } from "../lib/chromeHistory";
 import { call, IS_TAURI } from "../lib/tauri";
 import { ENGINES } from "../lib/url";
 import { Row, Segmented, Swatches, Toggle } from "../components/Controls";
+import { Icon } from "../components/Icon";
+import { PageHead } from "../components/List";
 import { SHORTCUT_LIST } from "../state/commands";
 import { patchSettings, useSettings } from "../state/settings";
 import { MAX_HISTORY, useApp } from "../state/store";
@@ -99,7 +101,7 @@ export function SettingsPage({ section }: { section?: string }) {
       </nav>
 
       <div className="ct">
-        <h1 className="h1">Settings</h1>
+        <PageHead title="Settings" />
 
         <section id="sec-general">
           <div className="sec2">General</div>
@@ -112,7 +114,7 @@ export function SettingsPage({ section }: { section?: string }) {
             </Row>
             <Row title="On startup" hint="What opens when you launch Threadix">
               <Segmented label="On startup" value={s.startup} onChange={(v) => set("startup", v)} options={[{ value: "restore", label: "Last session" }, { value: "newtab", label: "New tab" }, { value: "page", label: "A page" }]} />
-              {s.startup === "page" && <input aria-label="Start page address" placeholder="https://example.com" value={s.startUrl} onChange={(e) => set("startUrl", e.target.value)} />}
+              {s.startup === "page" && <input className="field" aria-label="Start page address" placeholder="https://example.com" value={s.startUrl} onChange={(e) => set("startUrl", e.target.value)} />}
             </Row>
             <Row title="Your name" hint="Shown in the New Tab greeting">
               <input className="field" value={s.userName} placeholder="Optional" aria-label="Your name" onChange={(e) => set("userName", e.target.value)} />
@@ -201,7 +203,7 @@ export function SettingsPage({ section }: { section?: string }) {
           <div className="card">
             {SHORTCUT_LIST.map((k) => (
               <div className="kbd-row" key={k.label}>
-                <span>{k.label}</span>
+                <span className="kbd-l"><Icon name={k.icon} /> {k.label}</span>
                 <span className="keys">
                   {k.combos.map((combo, i) => (
                     <span key={combo.join("+")} style={{ display: "contents" }}>

@@ -17,7 +17,7 @@ function Item({ b }: { b: Bookmark }) {
       onContextMenu={(e) => {
         e.preventDefault();
         const folders = [...new Set(app.bookmarks.flatMap((x) => (x.folder ? [x.folder] : [])))];
-        void openOverlay("bookmark", e.currentTarget, { rows: 6, seps: 0, data: { id: b.id, url: b.url, title: b.title, folder: b.folder ?? "", folders } });
+        void openOverlay("bookmark", e.currentTarget, { rows: 5, seps: 2, data: { id: b.id, url: b.url, title: b.title, folder: b.folder ?? "", folders } });
       }}
     >
       <Favicon key={b.icon ?? ""} src={b.icon} color={b.color} letter={b.title} size={16} />

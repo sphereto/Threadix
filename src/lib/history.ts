@@ -3,10 +3,10 @@ import { hostOf } from "./url.ts";
 
 export type Range = "hour" | "today" | "week" | "all";
 export const RANGES: { range: Range; label: string }[] = [
+  { range: "all", label: "Everything" },
   { range: "hour", label: "Last hour" },
   { range: "today", label: "Today" },
   { range: "week", label: "Last 7 days" },
-  { range: "all", label: "Everything" },
 ];
 
 /** Where a range starts. */

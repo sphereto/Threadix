@@ -11,6 +11,8 @@ import { getSettings, patchSettings } from "./settings";
 import { tabAction, zoomActive } from "./tabview";
 import { tabLabel } from "./native";
 import { IS_MAC } from "../lib/tauri";
+import type { IconName } from "../components/Icon";
+import { MOD, tokens } from "../lib/shortcut-text";
 import { hostOf, isWebUrl } from "../lib/url";
 import table from "../shortcuts.json" with { type: "json" };
 
@@ -115,36 +117,25 @@ export function matchShortcut(e: KeyboardEvent): string | null {
   return shortcutFor(e, IS_MAC);
 }
 
-const M = IS_MAC ? "⌘" : "Ctrl";
-const S = IS_MAC ? "⇧" : "Shift";
-const A = IS_MAC ? "⌥" : "Alt";
-
-const TOKEN: Record<string, string> = {
-  ctrl: M, shift: S, alt: A, tab: "Tab", pagedown: "PgDn", pageup: "PgUp", home: "Home", delete: "Del",
-  escape: "Esc", arrowleft: "←", arrowright: "→", "=": "+",
+/** Settings → Shortcuts, built from the same table that decides what the keys do. */
+const ICONS: Record<string, IconName> = {
+  "tab.new": "plus", "tab.close": "close", "tab.reopen": "undo", "tab.next": "forward", "tab.prev": "back", "tab.select.1": "rows",
+  "tab.move.next": "toRight", "tab.move.prev": "toLeft", "tab.private": "eyeOff", "omnibox.focus": "globe", "nav.back": "back",
+  "nav.forward": "forward", "nav.home": "home", "nav.reload": "reload", "nav.stop": "close", "bookmark.toggle": "star", "bookmark.all": "star",
+  "bookmarks.toggle": "star", "page.bookmarks": "folder", "page.history": "history", "page.downloads": "download", "page.cleardata": "trash",
+  "page.find": "search", "find.next": "search", "find.prev": "search", "zoom.in": "plus", "zoom.out": "min", "zoom.reset": "restore",
+  print: "print", "page.fullscreen": "expand", devtools: "code", "ws.open": "split", "page.settings": "gear",
 };
 
-/** "ctrl+shift+t" → ["Ctrl", "Shift", "T"] */
-function tokens(combo: string): string[] {
-  const out: string[] = [];
-  let rest = combo;
-  for (let m = /^(ctrl|alt|shift)\+(.+)$/.exec(rest); m; m = /^(ctrl|alt|shift)\+(.+)$/.exec(rest)) {
-    out.push(TOKEN[m[1]]);
-    rest = m[2];
-  }
-  out.push(TOKEN[rest] ?? (/^f\d+$/.test(rest) ? rest.toUpperCase() : rest.length === 1 ? rest.toUpperCase() : rest));
-  return out;
-}
-
-/** Settings → Shortcuts, built from the same table that decides what the keys do. */
-export const SHORTCUT_LIST: { label: string; combos: string[][] }[] = [
+export const SHORTCUT_LIST: { label: string; icon: IconName; combos: string[][] }[] = [
   ...table.rows.map((r: { label: string; cmd: string; show?: string[] }) => ({
     label: r.label,
+    icon: ICONS[r.cmd] ?? "dots",
     combos: (r.show ?? Object.keys(KEYS).filter((k) => KEYS[k] === r.cmd && !(r.cmd === "zoom.in"))).map(tokens),
   })),
-  { label: "Send prompt to all open panes", combos: [[M, "↵"]] },
+  { label: "Send prompt to all open panes", icon: "arrowUp", combos: [[MOD, "↵"]] },
 ];
-export const MOD_LABEL = M;
+export const MOD_LABEL = MOD;
 
 /**
  * Re-trigger a download. Webviews have no "resume", so we visit the URL again in a

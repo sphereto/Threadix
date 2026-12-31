@@ -1,4 +1,5 @@
 import { Icon } from "../components/Icon";
+import { PageHead } from "../components/List";
 import { internalUrlFor } from "../lib/url";
 import { PAGES, SETTINGS_LINKS } from "../lib/pages";
 import { useApp } from "../state/store";
@@ -16,7 +17,7 @@ export function OverviewPage() {
   return (
     <main className="pg dlpg">
       <div className="ct">
-        <h1 className="h1">Overview</h1>
+        <PageHead title="Overview" />
         <div className="ov-grid">
           {ORDER.map((k) => (
             <button key={k} className="ov-c" onClick={() => go(k)}>
@@ -28,7 +29,7 @@ export function OverviewPage() {
           ))}
         </div>
         <div className="sec2">Settings</div>
-        <div className="ov-links">
+        <div className="ov-grid small">
           {SETTINGS_LINKS.map((l) => (
             <button key={l.section} className="btn" onClick={() => useApp.getState().openInternal("settings", l.section)}>
               <Icon name={l.icon} /> {l.title}

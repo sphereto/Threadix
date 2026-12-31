@@ -44,7 +44,7 @@ const TabItem = memo(function TabItem({ tab, index, listRef }: { tab: Tab; index
         e.preventDefault();
         hidePreview();
         const web = tab.kind === "web";
-        void openOverlay("menu", e.currentTarget, { rows: web ? 11 : 8, seps: 0, data: { id: tab.id, pinned: tab.pinned, muted: tab.muted, web, closed: useApp.getState().closed.length > 0 } });
+        void openOverlay("menu", e.currentTarget, { rows: web ? 11 : 8, seps: 2, data: { id: tab.id, pinned: tab.pinned, muted: tab.muted, web, closed: useApp.getState().closed.length > 0 } });
       }}
       onClick={() => !wasDrag() && activate(tab.id)}
       onAuxClick={(e) => {

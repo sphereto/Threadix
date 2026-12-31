@@ -2,7 +2,7 @@ import { memo, useMemo, useRef, useState } from "react";
 import { providerForUrl } from "../../lib/providers";
 import { hostColor, hostOf } from "../../lib/url";
 import { Favicon } from "../../components/Favicon";
-import { Icon } from "../../components/Icon";
+import { Menu, MenuItem } from "../../components/Menu";
 import { commitSessionMove, previewSessionMove, removeSession, togglePane } from "../../state/sessions";
 import { useApp } from "../../state/store";
 import { tryWs } from "../../state/wsrun";
@@ -87,18 +87,13 @@ export function SessionChips() {
         </Popover>
       )}
       {panel && current && panel.p.kind === "menu" && (
-        <Popover anchor={panel.anchor} label={`${current.name} options`} width={224} role="menu" onClose={close}>
-          <div className="mn">
-            <button className="mi" role="menuitem" onClick={() => (close(), void togglePane(current.id))}>
-              <Icon name="split" /> <span>{panes.includes(current.id) ? "Close pane" : "Open pane"}</span>
-            </button>
-            <button className="mi" role="menuitem" onClick={() => setPanel({ p: { kind: "edit", id: current.id }, anchor: panel.anchor })}>
-              <Icon name="gear" /> <span>Edit…</span>
-            </button>
-            <button className="mi" role="menuitem" onClick={() => setPanel({ p: { kind: "remove", id: current.id }, anchor: panel.anchor })}>
-              <Icon name="trash" /> <span>Remove…</span>
-            </button>
-          </div>
+        <Popover anchor={panel.anchor} label={`${current.name} options`} width={224} onClose={close}>
+          <Menu label={`${current.name} options`}>
+            <MenuItem icon="split" onClick={() => (close(), void togglePane(current.id))}>{panes.includes(current.id) ? "Close pane" : "Open pane"}</MenuItem>
+            <MenuItem icon="pencil" onClick={() => setPanel({ p: { kind: "edit", id: current.id }, anchor: panel.anchor })}>Edit…</MenuItem>
+            <hr />
+            <MenuItem icon="trash" danger onClick={() => setPanel({ p: { kind: "remove", id: current.id }, anchor: panel.anchor })}>Remove…</MenuItem>
+          </Menu>
         </Popover>
       )}
       {panel && current && panel.p.kind === "remove" && (

@@ -101,8 +101,10 @@ function FolderRow({ name, count }: { name: string; count: number }) {
     <Row title={name} hint={`Folder · ${count} bookmark${count === 1 ? "" : "s"}`}>
       <span className="bk-ctl">
         <input className="field" aria-label={`Name of folder ${name}`} value={to} maxLength={100} onChange={(e) => setTo(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
-        <button className="btn" onClick={() => void s.openFolder(name)}>Open all</button>
-        <button className="btn" aria-label={`Remove folder ${name}`} onClick={() => s.removeFolder(name)}>Remove</button>
+        <span className="bgroup">
+          <button className="btn" onClick={() => void s.openFolder(name)}>Open all</button>
+          <button className="btn" aria-label={`Remove folder ${name}`} onClick={() => s.removeFolder(name)}>Remove</button>
+        </span>
       </span>
     </Row>
   );
@@ -115,7 +117,7 @@ function BookmarkRow({ b }: { b: Bookmark }) {
   if (!edit) {
     return (
       <Row title={b.title} hint={b.folder ? `${b.folder} · ${b.url}` : b.url}>
-        <span className="bk-ctl">
+        <span className="bgroup">
           <button className="btn" aria-label={`Edit ${b.title}`} onClick={() => (setError(""), setEdit({ title: b.title, url: b.url, folder: b.folder ?? "" }))}>Edit</button>
           <button className="btn" aria-label={`Remove ${b.title}`} onClick={() => s.removeBookmark(b.id)}>Remove</button>
         </span>
@@ -138,8 +140,10 @@ function BookmarkRow({ b }: { b: Bookmark }) {
       <input className="field" autoFocus aria-label="Name" placeholder="Name" value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
       <input className="field" aria-label="Address" placeholder="Address" value={edit.url} aria-invalid={!!error} spellCheck={false} onChange={(e) => (setError(""), setEdit({ ...edit, url: e.target.value }))} />
       <input className="field" aria-label="Folder" placeholder="Folder" list="bm-folders" value={edit.folder} onChange={(e) => setEdit({ ...edit, folder: e.target.value })} />
-      <button className="btn pri" type="submit">Save</button>
-      <button className="btn" type="button" onClick={() => setEdit(null)}>Cancel</button>
+      <span className="bgroup">
+        <button className="btn pri" type="submit">Save</button>
+        <button className="btn" type="button" onClick={() => setEdit(null)}>Cancel</button>
+      </span>
       {error && <p role="alert">{error}</p>}
     </form>
   );

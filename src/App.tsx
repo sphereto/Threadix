@@ -140,7 +140,7 @@ function Browser() {
       {!IS_TAURI && mock && (
         <div
           className="ov mock-ov"
-          style={{ position: "absolute", left: mock.x, top: mock.y, width: mock.view === "bookmark" ? 232 : mock.view === "profiles" ? 268 : 412, height: mock.view === "bookmark" ? 210 : mock.view === "settings" ? 394 : 440, zIndex: 90 }}
+          style={{ position: "absolute", left: mock.x, top: mock.y, width: mock.w, height: mock.h, zIndex: 90 }}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <OverlayContent view={mock.view as never} payload={mock.payload as never} />

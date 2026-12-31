@@ -1,7 +1,9 @@
-.pg { flex: 1; min-height: 0; display: flex; justify-content: center; gap: 56px; padding: 44px var(--sp-8) var(--sp-7); overflow: auto; scrollbar-width: none; }
+/* Every page of ours sits on the same 12 columns, 960px at most. */
+.pg { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--sp-5); align-content: start; padding: 44px max(var(--sp-8), calc((100% - 960px) / 2)) var(--sp-7); overflow: auto; scrollbar-width: none; }
 .pg::-webkit-scrollbar { display: none; }
-.pg .ct { flex: 1; min-width: 0; max-width: 680px; padding-bottom: var(--sp-5); align-self: flex-start; }
-.sn { width: 220px; flex: none; display: flex; flex-direction: column; gap: var(--sp-1); position: sticky; top: 0; align-self: flex-start; }
+.pg > .ct { grid-column: 1 / -1; min-width: 0; padding-bottom: var(--sp-5); }
+.pg > .sn + .ct { grid-column: span 9; }
+.sn { grid-column: span 3; display: flex; flex-direction: column; gap: var(--sp-1); position: sticky; top: 0; align-self: flex-start; }
 .sn button { height: var(--h-md); display: flex; align-items: center; padding: 0 var(--sp-4); border-radius: var(--r-2); position: relative; color: var(--tx2); font-size: var(--fs-sm); border: 0; background: transparent; text-align: left; transition: background .12s, color .12s; }
 .sn button:hover { color: var(--tx); background: color-mix(in srgb, var(--s2) 55%, transparent); }
 .sn button.on { background: var(--s2); color: var(--tx); }
@@ -17,7 +19,7 @@ kbd { font: 500 var(--fs-xs) var(--font-mono); color: var(--tx2); border: 1px so
 .about .mark::after { content: ""; position: absolute; left: 50%; top: 24%; width: 16%; height: 46%; margin-left: -8%; border-radius: 99px; background: var(--ac-ink); }
 .about h3 { margin: 0; font: 400 var(--fs-xl)/1.1 var(--font-pixel); }
 .about p { margin: var(--sp-2) 0 0; color: var(--tx2); font-size: var(--fs-xs); }
-@media (max-width: 860px) { .sn { display: none; } .pg { padding: 28px 20px; } }
+@media (max-width: 860px) { .sn { display: none; } .pg { padding: 28px 20px; } .pg > .sn + .ct { grid-column: 1 / -1; } }
 .speed { border-collapse: collapse; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .speed th, .speed td { padding: var(--sp-2) var(--sp-4); text-align: right; }
 .speed th:first-child, .speed td:first-child { text-align: left; }
@@ -38,3 +40,5 @@ kbd { font: 500 var(--fs-xs) var(--font-mono); color: var(--tx2); border: 1px so
 .bk-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-4); border-top: 1px solid var(--line); }
 .bk-edit .field { flex: 1 1 120px; width: auto; }
 .bk-edit p { flex-basis: 100%; margin: 0; color: var(--danger); font-size: var(--fs-xs); }
+.kbd-l { display: inline-flex; align-items: center; gap: var(--sp-4); }
+.kbd-l .i { color: var(--tx2); }

@@ -4,6 +4,9 @@ import { copyText } from "../lib/copy";
 import { call } from "../lib/tauri";
 import { dayGroup, fileCategory, type FileCategory } from "../lib/format";
 import { DownloadRow } from "../components/DownloadRow";
+import { Segmented } from "../components/Controls";
+import { PageHead } from "../components/List";
+import { Menu, MenuItem } from "../components/Menu";
 import { Icon } from "../components/Icon";
 import { retryDownload } from "../state/commands";
 import { hydrateDownloads, useDownloads } from "../state/downloads";
@@ -59,24 +62,20 @@ export function DownloadsPage() {
   return (
     <main className="pg dlpg">
       <div className="ct">
-        <div className="head">
-          <h1 className="h1">Downloads</h1>
-          <div className="hist-tools">
-          <div className="fc" role="group" aria-label="Filter by type">
-            {FILTERS.filter((f) => f.id === "all" || f.id === filter || kinds.has(f.id)).map((f) => (
-              <button key={f.id} className={filter === f.id ? "on" : ""} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
-                {f.label}
-              </button>
-            ))}
+        <PageHead title="Downloads">
+          <div className="bgroup">
+            <button className="btn" onClick={() => void call("downloads_open_folder").catch(toast)}><Icon name="folder" /> Open folder</button>
+            <button className="btn" disabled={!finished} title="The files stay where they are" onClick={() => void call("downloads_clear").catch(toast)}><Icon name="close" /> Clear list</button>
           </div>
-            <button className="btn" disabled={!finished} title="The files stay where they are" onClick={() => void call("downloads_clear").catch(toast)}>Clear list</button>
-          </div>
-        </div>
+        </PageHead>
 
         <label className="srch">
           <Icon name="search" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search downloads" aria-label="Search downloads" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search downloads" aria-label="Search downloads" spellCheck={false} />
         </label>
+        {kinds.size > 1 && (
+          <Segmented fill label="Filter by type" value={filter} onChange={setFilter} options={FILTERS.filter((f) => f.id === "all" || f.id === filter || kinds.has(f.id)).map((f) => ({ value: f.id, label: f.label }))} />
+        )}
 
         {groups.count === 0 ? (
           <div className="card">
@@ -87,9 +86,9 @@ export function DownloadsPage() {
             </div>
           </div>
         ) : (
-          groups.out.map((g, gi) => (
-            <div key={g.label}>
-              <div className="sec2" style={gi === 0 ? { marginTop: 20 } : undefined}>{g.label}</div>
+          groups.out.map((g) => (
+            <section key={g.label} aria-label={g.label}>
+              <div className="sec2">{g.label}</div>
               <div className="card">
                 {g.items.map((d) => (
                   <DownloadRow
@@ -112,24 +111,26 @@ export function DownloadsPage() {
                           <Icon name="dotsH" />
                         </button>
                         {menu === d.id && (
-                          <div className="menu-pop" role="menu" onPointerDown={(e) => e.stopPropagation()}>
-                            {d.state === "done" && !d.missing && (
-                              <>
-                                <button role="menuitem" onClick={() => { setMenu(null); void call("download_open", { id: d.id }).catch(toast); }}><Icon name="file" /> Open</button>
-                                <button role="menuitem" onClick={() => { setMenu(null); void call("download_reveal", { id: d.id }).catch(toast); }}><Icon name="folder" /> Show in folder</button>
-                              </>
-                            )}
-                            <button role="menuitem" onClick={() => { setMenu(null); void copyText(d.url, "Link copied"); }}><Icon name="link" /> Copy download link</button>
-                            {/* one that is running is cancelled first: out of the list, nothing could stop it */}
-                            {d.state !== "progress" && (
-                              <>
-                                <hr />
-                                <button role="menuitem" onClick={() => { setMenu(null); void call("download_remove", { id: d.id, deleteFile: false }).catch(toast); }}><Icon name="close" /> Remove from list</button>
-                              </>
-                            )}
-                            {d.state === "done" && !d.missing && (
-                              <button role="menuitem" className="danger" onClick={() => { if (armed !== d.id) return setArmed(d.id); setMenu(null); void call("download_remove", { id: d.id, deleteFile: true }).catch(toast); }}><Icon name="trash" /> {armed === d.id ? "Press again to delete" : "Delete file"}</button>
-                            )}
+                          <div className="menu-pop" onPointerDown={(e) => e.stopPropagation()}>
+                            <Menu label={d.name} onClose={() => setMenu(null)}>
+                              {d.state === "done" && !d.missing && (
+                                <>
+                                  <MenuItem icon="file" onClick={() => { setMenu(null); void call("download_open", { id: d.id }).catch(toast); }}>Open</MenuItem>
+                                  <MenuItem icon="folder" onClick={() => { setMenu(null); void call("download_reveal", { id: d.id }).catch(toast); }}>Show in folder</MenuItem>
+                                </>
+                              )}
+                              <MenuItem icon="link" onClick={() => { setMenu(null); void copyText(d.url, "Link copied"); }}>Copy download link</MenuItem>
+                              {/* one that is running is cancelled first: out of the list, nothing could stop it */}
+                              {d.state !== "progress" && (
+                                <>
+                                  <hr />
+                                  <MenuItem icon="close" onClick={() => { setMenu(null); void call("download_remove", { id: d.id, deleteFile: false }).catch(toast); }}>Remove from list</MenuItem>
+                                </>
+                              )}
+                              {d.state === "done" && !d.missing && (
+                                <MenuItem icon="trash" danger onClick={() => { if (armed !== d.id) return setArmed(d.id); setMenu(null); void call("download_remove", { id: d.id, deleteFile: true }).catch(toast); }}>{armed === d.id ? "Press again to delete" : "Delete file"}</MenuItem>
+                              )}
+                            </Menu>
                           </div>
                         )}
                       </>
@@ -137,7 +138,7 @@ export function DownloadsPage() {
                   />
                 ))}
               </div>
-            </div>
+            </section>
           ))
         )}
       </div>

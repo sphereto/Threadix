@@ -1,9 +1,12 @@
 import { useRef } from "react";
-import { LockButton } from "../features/lock";
+import { LockButton, useLock } from "../features/lock";
 import { ProfileMenu } from "../features/panes/ProfileMenu";
 import { SessionChips } from "../features/panes/SessionChips";
 import { Toast } from "../features/panes/ToastView";
-import { useApp } from "../state/store";
+import { isPrivate } from "../lib/private";
+import { hostOf } from "../lib/url";
+import type { PersonalData } from "../overlay/PersonalMenu";
+import { inSessions, useApp } from "../state/store";
 import { useDownloads, activeDownloads } from "../state/downloads";
 import { openOverlay, useOverlay } from "../state/overlay";
 import { Icon } from "./Icon";
@@ -45,7 +48,12 @@ export function Toolbar() {
         aria-label="Menu"
         aria-expanded={open === "settings"}
         style={open === "settings" ? { background: "var(--s3)", color: "var(--tx)" } : undefined}
-        onClick={() => void openOverlay("settings", menuRef.current!)}
+        onClick={() => {
+          const s = useApp.getState();
+          const tab = s.activeTab();
+          const host = tab.kind === "web" && !inSessions(s) ? hostOf(tab.url) : undefined;
+          void openOverlay("settings", menuRef.current!, { data: { host, private: isPrivate(tab.id), guarded: !!useLock.getState().status?.protected, closed: s.closed.length > 0 } satisfies PersonalData });
+        }}
       >
         <Icon name="dots" />
       </button>

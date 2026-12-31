@@ -1,15 +1,15 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { Menu, MenuItem } from "../components/Menu";
+import { PersonalMenu, type PersonalData } from "./PersonalMenu";
 import { DialogView } from "./DialogView";
 import type { PageDialog } from "../state/pagedialog";
 import type { MenuRow } from "../state/pagemenu";
 import { call } from "../lib/tauri";
 import { TabCard } from "../components/TabCard";
 import { DownloadRow } from "../components/DownloadRow";
-import { Row, Segmented, Swatches, Toggle } from "../components/Controls";
-import { Icon } from "../components/Icon";
+import { Icon, type IconName } from "../components/Icon";
 import { sendAction, type OverlayView } from "../state/overlay";
 import { useDownloads } from "../state/downloads";
-import { patchSettings, useSettings } from "../state/settings";
 
 /** Popout bodies — one-to-one with the Downloads / Settings popout mockups. */
 function DownloadsPopout() {
@@ -44,76 +44,46 @@ function DownloadsPopout() {
         )}
       </div>
       <div className="ft">
-        <button className="lk" onClick={() => call("downloads_open_folder")}>
-          <Icon name="folder" /> Open folder
-        </button>
-        <button className="lk" onClick={() => call("downloads_clear")} disabled={useDownloads.getState().items.every((d) => d.state === "progress")}>
-          Clear all
-        </button>
+        <div className="bgroup fill">
+          <button className="btn" onClick={() => call("downloads_open_folder")}><Icon name="folder" /> Open folder</button>
+          <button className="btn" onClick={() => call("downloads_clear")} disabled={useDownloads.getState().items.every((d) => d.state === "progress")}><Icon name="close" /> Clear list</button>
+        </div>
       </div>
     </div>
   );
 }
 
-function SettingsPopout() {
-  const s = useSettings();
-  return (
-    <div className="pp">
-      <div className="hd">
-        <span>Settings</span>
-        <button className="ib" title="Close" aria-label="Close" onClick={() => call("overlay_close")}>
-          <Icon name="close" />
-        </button>
-      </div>
-      <div className="card inset">
-        <Row title="Theme">
-          <Segmented label="Theme" value={s.theme} onChange={(v) => patchSettings({ theme: v })} options={[{ value: "oled", label: "OLED" }, { value: "dim", label: "Dim" }, { value: "light", label: "Light" }]} />
-        </Row>
-        <Row title="Accent">
-          <Swatches value={s.accent} onChange={(c) => patchSettings({ accent: c })} />
-        </Row>
-        <Row title="Block trackers">
-          <Toggle label="Block trackers" on={s.blockTrackers} onChange={(v) => patchSettings({ blockTrackers: v })} />
-        </Row>
-        <Row title="Sync scrolling">
-          <Toggle label="Sync scrolling" on={s.syncScroll} onChange={(v) => patchSettings({ syncScroll: v })} />
-        </Row>
-      </div>
-      <div className="ft">
-        <button className="lk" onClick={() => sendAction("settings", "page.overview")}>Overview</button>
-        <button className="lk" onClick={() => sendAction("settings", "page.history")}>History</button>
-        <button className="lk" onClick={() => sendAction("settings", "tab.private")}>Private tab</button>
-        <button className="lk a" onClick={() => sendAction("settings", "page.settings")}>
-          All settings <Icon name="arrowRight" />
-        </button>
-      </div>
-    </div>
-  );
-}
+type TabItem = [action: string, label: string, icon: IconName, cmd?: string];
 
 function TabMenu({ data }: { data: { id: string; pinned?: boolean; muted?: boolean; web: boolean; closed?: boolean } }) {
-  const items = [
-    ["tab.newRight", "New tab to the right"],
-    ...(data.web ? [["tab.reload", "Reload"]] : []),
-    ["tab.duplicate", "Duplicate tab"],
-    ["tab.pin", data.pinned ? "Unpin tab" : "Pin tab"],
-    ...(data.web ? [["tab.mute", data.muted ? "Unmute tab" : "Mute tab"]] : []),
-    ...(data.web ? [["tab.copy", "Copy address"]] : []),
-    ["tab.close", "Close tab"],
-    ["tab.closeOthers", "Close other tabs"],
-    ["tab.closeRight", "Close tabs to the right"],
-    ["tab.closeLeft", "Close tabs to the left"],
-    ["tab.reopen", "Reopen closed tab"],
+  const groups: TabItem[][] = [
+    [
+      ["tab.newRight", "New tab to the right", "plus"],
+      ...(data.web ? ([["tab.reload", "Reload", "reload", "nav.reload"]] as TabItem[]) : []),
+      ["tab.duplicate", "Duplicate tab", "duplicate"],
+      ["tab.pin", data.pinned ? "Unpin tab" : "Pin tab", "pin"],
+      ...(data.web ? ([["tab.mute", data.muted ? "Unmute tab" : "Mute tab", data.muted ? "sound" : "mute"], ["tab.copy", "Copy address", "copy"]] as TabItem[]) : []),
+    ],
+    [
+      ["tab.close", "Close tab", "close", "tab.close"],
+      ["tab.closeOthers", "Close other tabs", "restore"],
+      ["tab.closeRight", "Close tabs to the right", "toRight"],
+      ["tab.closeLeft", "Close tabs to the left", "toLeft"],
+    ],
+    [["tab.reopen", "Reopen closed tab", "undo", "tab.reopen"]],
   ];
   return (
     <div className="pp">
-      <div className="mn" role="menu">
-        {items.map(([action, label]) => (
-          <button key={action} className="mi" role="menuitem" disabled={action === "tab.reopen" && !data.closed} onClick={() => sendAction("menu", action, data.id)}>
-            <span>{label}</span>
-          </button>
+      <Menu label="Tab">
+        {groups.map((items, i) => (
+          <Fragment key={i}>
+            {i > 0 && <hr />}
+            {items.map(([action, label, icon, cmd]) => (
+              <MenuItem key={action} icon={icon} cmd={cmd} disabled={action === "tab.reopen" && !data.closed} onClick={() => sendAction("menu", action, data.id)}>{label}</MenuItem>
+            ))}
+          </Fragment>
         ))}
-      </div>
+      </Menu>
     </div>
   );
 }
@@ -122,19 +92,12 @@ function BookmarkMenu({ data }: { data: { id: string; url: string; title: string
   const [folder, setFolder] = useState(data.folder ?? "");
   return (
     <div className="pp">
-      <div className="mn" role="menu">
-        <button className="mi" role="menuitem" onClick={() => sendAction("bookmark", "open-url", data.url)}>
-          <Icon name="external" /> <span>Open in new tab</span>
-        </button>
-        <button className="mi" role="menuitem" onClick={() => sendAction("bookmark", "ws.add", data.url)}>
-          <Icon name="split" /> <span>Add to AI workstation</span>
-        </button>
-        <button className="mi" role="menuitem" onClick={() => sendAction("bookmark", "page.bookmarks")}>
-          <Icon name="gear" /> <span>Edit bookmarks…</span>
-        </button>
-        <button className="mi danger" role="menuitem" onClick={() => sendAction("bookmark", "bookmark.remove", data.id)}>
-          <Icon name="trash" /> <span>Remove bookmark</span>
-        </button>
+      <Menu label={data.title}>
+        <MenuItem icon="external" onClick={() => sendAction("bookmark", "open-url", data.url)}>Open in new tab</MenuItem>
+        <MenuItem icon="split" onClick={() => sendAction("bookmark", "ws.add", data.url)}>Add to AI workstation</MenuItem>
+        <hr />
+        <MenuItem icon="pencil" cmd="page.bookmarks" onClick={() => sendAction("bookmark", "page.bookmarks")}>Edit bookmarks…</MenuItem>
+        <MenuItem icon="trash" danger onClick={() => sendAction("bookmark", "bookmark.remove", data.id)}>Remove bookmark</MenuItem>
         <input
           className="field"
           aria-label="Folder"
@@ -147,7 +110,7 @@ function BookmarkMenu({ data }: { data: { id: string; url: string; title: string
         <datalist id="bm-move">
           {data.folders?.map((f) => <option key={f} value={f} />)}
         </datalist>
-      </div>
+      </Menu>
     </div>
   );
 }
@@ -156,19 +119,17 @@ function ProfilesMenu({ data }: { data: { profiles: { id: string; name: string }
   const go = (view: string) => sendAction("profiles", "profile.view", view);
   return (
     <div className="pp">
-      <div className="mn ctx" role="menu" aria-label="Profiles and sessions">
+      <Menu label="Profiles and sessions">
         <div className="mn-h">Profiles</div>
-        {data.profiles.map((p, i) => (
-          <button key={p.id} autoFocus={i === 0} className="mi" role="menuitemradio" aria-checked={p.id === data.active} onClick={() => sendAction("profiles", "profile.switch", p.id)}>
-            <Icon name={p.id === data.active ? "check" : "folder"} /> <span>{p.name}</span>
-          </button>
+        {data.profiles.map((p) => (
+          <MenuItem key={p.id} icon={p.id === data.active ? "check" : "folder"} checked={p.id === data.active} onClick={() => sendAction("profiles", "profile.switch", p.id)}>{p.name}</MenuItem>
         ))}
         <hr />
-        <button className="mi" role="menuitem" onClick={() => go("add")}><Icon name="plus" /> <span>Add session…</span></button>
-        <button className="mi" role="menuitem" onClick={() => go("new")}><Icon name="folder" /> <span>New profile…</span></button>
-        <button className="mi" role="menuitem" onClick={() => go("rename")}><Icon name="gear" /> <span>Rename profile…</span></button>
-        <button className="mi" role="menuitem" disabled={data.profiles.length < 2} onClick={() => go("delete")}><Icon name="trash" /> <span>Delete profile…</span></button>
-      </div>
+        <MenuItem icon="plus" onClick={() => go("add")}>Add session…</MenuItem>
+        <MenuItem icon="folder" onClick={() => go("new")}>New profile…</MenuItem>
+        <MenuItem icon="pencil" onClick={() => go("rename")}>Rename profile…</MenuItem>
+        <MenuItem icon="trash" disabled={data.profiles.length < 2} onClick={() => go("delete")}>Delete profile…</MenuItem>
+      </Menu>
     </div>
   );
 }
@@ -176,15 +137,13 @@ function ProfilesMenu({ data }: { data: { profiles: { id: string; name: string }
 function ExtensionsMenu({ data }: { data: { name: string; title: string; icon: string | null }[] }) {
   return (
     <div className="pp">
-      <div className="mn ctx" role="menu" aria-label="Extensions">
-        {data.map((x, i) => (
-          <button key={x.name} autoFocus={i === 0} className="mi" role="menuitem" onClick={() => sendAction("extensions", "extension.open", x.name)}>
-            {x.icon ? <img className="mi-img" src={x.icon} alt="" /> : <Icon name="puzzle" />} <span>{x.title}</span>
-          </button>
+      <Menu label="Extensions">
+        {data.map((x) => (
+          <MenuItem key={x.name} icon="puzzle" image={x.icon} onClick={() => sendAction("extensions", "extension.open", x.name)}>{x.title}</MenuItem>
         ))}
         <hr />
-        <button className="mi" role="menuitem" onClick={() => sendAction("extensions", "page.extensions")}><Icon name="gear" /> <span>Manage extensions</span></button>
-      </div>
+        <MenuItem icon="gear" onClick={() => sendAction("extensions", "page.extensions")}>Manage extensions</MenuItem>
+      </Menu>
     </div>
   );
 }
@@ -194,7 +153,7 @@ export function OverlayContent({ view, payload }: { view: OverlayView; payload?:
     case "downloads":
       return <DownloadsPopout />;
     case "settings":
-      return <SettingsPopout />;
+      return <PersonalMenu data={payload?.data as PersonalData | undefined} />;
     case "menu":
       return <TabMenu data={payload?.data} />;
     case "dialog": {
@@ -204,17 +163,11 @@ export function OverlayContent({ view, payload }: { view: OverlayView; payload?:
     case "context":
       return (
         <div className="pp">
-          <div className="mn ctx" role="menu">
+          <Menu label="Page">
             {(payload?.data as MenuRow[]).map((row, i) =>
-              row.sep ? (
-                <hr key={i} />
-              ) : (
-                <button key={i} autoFocus={i === 0} className="mi" role="menuitem" disabled={!row.enabled} onClick={() => sendAction("context", "ctx.pick", row.pick)}>
-                  <span>{row.label}</span>
-                </button>
-              ),
+              row.sep ? <hr key={i} /> : <MenuItem key={i} icon={row.icon} keys={row.keys} disabled={!row.enabled} onClick={() => sendAction("context", "ctx.pick", row.pick)}>{row.label}</MenuItem>,
             )}
-          </div>
+          </Menu>
         </div>
       );
     case "profiles":

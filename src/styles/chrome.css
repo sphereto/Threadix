@@ -133,20 +133,17 @@
 .tab.pinned span, .tab.pinned .tab-x { display: none; }
 .tab em { font-style: normal; font-size: var(--fs-xs); }
 .tab.private { outline: 1px dashed var(--tx2); outline-offset: -3px; }
-.mn.ctx { max-height: calc(100vh - 46px); overflow-y: auto; }
-.mn.ctx hr { border: 0; border-top: 1px solid var(--s3); margin: var(--sp-2) 0; }
-.mn.ctx .mi:disabled { opacity: 0.4; }
 
 /* history */
-.hist-tools { display: flex; align-items: center; gap: var(--sp-5); padding-bottom: var(--sp-3); }
 .hist-save { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--tx2); font-size: var(--fs-sm); }
-.hrow { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-3); border-top: 1px solid var(--line); }
-.hrow:first-child { border-top: 0; }
-.hrow .hgo { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-4); padding: var(--sp-3); border: 0; background: transparent; border-radius: var(--r-2); text-align: left; color: var(--tx); }
-.hrow .hgo:hover { background: var(--s2); }
-.hrow .ht { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hrow .hu { color: var(--tx3); font: var(--fs-xs) var(--font-mono); white-space: nowrap; }
-.hrow time { color: var(--tx3); font-size: var(--fs-xs); white-space: nowrap; }
+/* the box to choose a row waits behind its picture */
+.hpick { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; appearance: none; background: var(--s3); display: grid; place-items: center; cursor: pointer; }
+.hpick::before, .hpick::after { grid-area: 1 / 1; }
+.hpick:checked::after { content: ""; width: 9px; height: 5px; margin-bottom: 3px; border: solid var(--s1); border-width: 0 0 2px 2px; rotate: -45deg; }
+.hpick::before { content: ""; width: 16px; height: 16px; border-radius: var(--r-1); border: 1.5px solid var(--tx2); }
+.hpick:checked::before { border-color: var(--ac-hi); background: var(--ac-hi); }
+.hrow:hover .hpick, .hpick:focus-visible, .picking .hpick { opacity: 1; }
+.hrow.picked { background: var(--s2); }
 .hist-more { color: var(--tx3); font-size: var(--fs-xs); text-align: center; margin-top: var(--sp-4); }
 /* find in page */
 .findbar { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--line); background: var(--s1); flex: none; }
@@ -187,7 +184,4 @@
 .tab .tab-i { width: 16px; height: 16px; flex: none; color: var(--tx2); }
 .tab.on .tab-i { color: var(--tx); }
 .add-ext { margin-left: var(--sp-3); }
-.hrow .hgo .fv { width: 16px; height: 16px; align-self: center; }
-.hist-tools .hist-range { width: 140px; }
-.hist-pick { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: var(--sp-4); margin-top: var(--sp-4); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line-strong); border-radius: var(--r-3); background: var(--s1); }
-.hpick { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--ac); }
+.hist-pick { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin-top: var(--sp-4); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line-strong); border-radius: var(--r-3); background: var(--s1); }

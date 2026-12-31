@@ -107,7 +107,7 @@ export interface AppState extends Persisted {
   pageFocusNonce: number;
   blockers: string[];
   online: boolean; // main window focused
-  mockOverlay: { view: string; x: number; y: number; payload?: unknown } | null;
+  mockOverlay: { view: string; x: number; y: number; w: number; h: number; payload?: unknown } | null;
 
   init(p: Partial<Persisted> | null, w: Workspace): void;
   applyWorkspace(w: Workspace): void;

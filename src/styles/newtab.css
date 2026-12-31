@@ -79,7 +79,7 @@
 .nt .wx .wx-head button { border: 0; background: transparent; color: var(--tx3); font: 500 var(--fs-xs) var(--font-mono); letter-spacing: .12em; text-transform: uppercase; padding: 0; }
 .nt .wx .wx-head button:hover { color: var(--tx); }
 .nt .wx form { display: flex; gap: var(--sp-3); align-items: center; }
-.nt .wx input { flex: 1; min-width: 0; height: var(--h-md); border-radius: 999px; border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--bg) 40%, transparent); padding: 0 var(--sp-4); font-size: var(--fs-sm); outline: none; }
+.nt .wx input { flex: 1; min-width: 0; height: var(--h-md); border-radius: var(--r-2); border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--bg) 40%, transparent); padding: 0 var(--sp-4); font-size: var(--fs-sm); outline: none; }
 .nt .wx .hint { color: var(--tx2); font-size: var(--fs-xs); }
 .nt .bars { display: flex; align-items: flex-end; gap: var(--sp-3); flex: 1; min-height: 84px; margin: var(--sp-4) 0; }
 .nt .bars i { flex: 1; border-radius: var(--r-2); background: var(--s3); min-height: 5px; transition: height .4s var(--ease); }

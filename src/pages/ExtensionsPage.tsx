@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
+import { PageHead } from "../components/List";
 import { Toggle } from "../components/Controls";
 import { messageOf } from "../features/panes/toast";
 import { describeAccess } from "../lib/store-page";
@@ -42,12 +43,12 @@ export function ExtensionsPage() {
   return (
     <main className="pg dlpg expg">
       <div className="ct">
-        <div className="head">
-          <h1 className="h1">Extensions</h1>
-          <button className="btn" onClick={() => useApp.getState().openUrl(STORE, { newTab: true })}>
-            <Icon name="external" /> Chrome Web Store
-          </button>
-        </div>
+        <PageHead title="Extensions">
+          <div className="bgroup">
+            <button className="btn" onClick={() => void call("extensions_open_folder").catch((e) => setError(messageOf(e)))}><Icon name="folder" /> Open folder</button>
+            <button className="btn" onClick={() => useApp.getState().openUrl(STORE, { newTab: true })}><Icon name="external" /> Chrome Web Store</button>
+          </div>
+        </PageHead>
 
         <form className="ex-add" onSubmit={add}>
           <label className="srch">
@@ -60,7 +61,7 @@ export function ExtensionsPage() {
         {info?.waiting && <p className="ex-note" role="status">Close Threadix and open it again to finish. Your tabs come back if Settings is set to restore them.</p>}
         {info?.stray && <p className="ex-note bad" role="alert">No extension can run: “{info.stray}” in the extensions folder is not an extension. Remove it, then restart.</p>}
 
-        <div className="card" style={{ marginTop: 20 }}>
+        <div className="card">
           {!items.length ? (
             <div className="empty">
               <div className="glyph"><Icon name="puzzle" /></div>
@@ -105,8 +106,7 @@ export function ExtensionsPage() {
           )}
         </div>
         <p className="ex-note">
-          Only add extensions you trust: one that can read every site can read Threadix’s own screens too. They don’t update by themselves, and a few won’t work outside Chrome.{" "}
-          <button className="lk" onClick={() => void call("extensions_open_folder").catch(() => {})}>Open folder</button>
+          Only add extensions you trust: one that can read every site can read Threadix’s own screens too. They don’t update by themselves, and a few won’t work outside Chrome.
         </p>
       </div>
     </main>
