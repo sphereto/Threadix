@@ -176,6 +176,7 @@ class App:
             self.env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={self.port}"
         self.proc = None
         self.browser = None
+        self.profiles = False  # see attach
 
     def start(self):
         self.proc = subprocess.Popen([self.exe], cwd=self.folder, env=self.env)
@@ -198,15 +199,29 @@ class App:
                 pass
             self.browser = None
 
+    def attach(self):
+        def connect():
+            return self.p.chromium.connect_over_cdp(f"http://127.0.0.1:{self.port}", timeout=5000, no_defaults=self.profiles)
+
+        try:
+            return connect()
+        except Exception as e:
+            # Once an AI pane has made a second engine profile, WebView2 refuses the download setting
+            # Playwright makes on attaching. From then on, attach without it.
+            if self.profiles or "context management" not in str(e):
+                raise
+            self.profiles = True
+            return connect()
+
     def pages(self):
         """A fresh look at every page: views come and go."""
         self.detach()
-        self.browser = self.p.chromium.connect_over_cdp(f"http://127.0.0.1:{self.port}", timeout=5000)
-        # attaching takes downloads over from the app; hand them back
-        try:
-            self.browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "default"})
-        except Exception as e:
-            print(f"(download behaviour not reset: {str(e).splitlines()[0]})")
+        self.browser = self.attach()
+        if not self.profiles:  # attaching took downloads over from the app; hand them back
+            try:
+                self.browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "default"})
+            except Exception as e:
+                print(f"(download behaviour not reset: {str(e).splitlines()[0]})")
         return [pg for c in self.browser.contexts for pg in c.pages]
 
     def wait(self, what, probe, timeout=30):
@@ -598,8 +613,8 @@ def run(app, base):
 
     check(app, "a blank window that redirects becomes a tab (Gmail links)", blank_first("written"))
     check(app, "a blank window sent to an address becomes a tab", blank_first("located"))
-    keyboard(app, base)
-    check(app, "open AI panes scroll together only when asked to", lambda: panes_scroll(app, base))
+    real_key_checks(app, (("typing reaches the page after it has loaded", lambda: typing(app, base)),
+                          ("a new tab opens while the page is busy", lambda: while_busy(app, base))))
 
     try:  # depends on Google, so only reported
         found = app.invoke("search_suggest", {"query": "how to fix your iph"})
@@ -608,64 +623,73 @@ def run(app, base):
         note(f"Google suggestions failed: {str(e).splitlines()[0]}", "warning")
 
     persistence(app)
+    # Last: panes give the engine more profiles, which changes how the debugger can attach.
+    real_key_checks(app, (("Ctrl+Shift+A in a page opens the AI panes", lambda: panes(app, base)),))
+    check(app, "open AI panes scroll together only when asked to", lambda: panes_scroll(app, base))
 
 
-def keyboard(app, base):
+class NoKeys(Exception):
+    pass
+
+
+def press(app, combo):
+    if not press_real(app, combo):
+        raise NoKeys()
+
+
+def typing(app, base):
+    app.go(base + "/watched")
+    # another site, so the engine changes the page's process as it does between real sites
+    app.go(base.replace("127.0.0.1", "localhost") + "/watched")
+    app.detach()
+    time.sleep(1.5)
+    events.clear()
+    press(app, "k")
+    app.wait("the page to get the key", lambda: any(name == "key-k" for name, _ in events), 10)
+
+
+def while_busy(app, base):
+    app.go(base + "/busy").evaluate("setTimeout(() => { const t = Date.now(); while (Date.now() - t < 7000); }, 2500)")
+    ui = app.ui()
+    before = ui.locator(TABS).count()
+    ui.evaluate("""([sel, n]) => { window.__grew = 0; const id = setInterval(() => {
+        if (document.querySelectorAll(sel).length > n) { window.__grew = Date.now(); clearInterval(id); }
+    }, 20); }""", [TABS, before])
+    app.detach()
+    time.sleep(4)  # the page is busy by now
+    pressed = time.time()
+    press(app, "ctrl+t")
+    time.sleep(6)
+    grew = app.ui().evaluate("window.__grew")
+    if not grew:
+        raise Failed("no tab opened")
+    took = grew / 1000 - pressed
+    note(f"Ctrl+T over a busy page: {took * 1000:.0f} ms")
+    if took > 2:
+        raise Failed(f"the tab only opened after {took:.1f} s, when the page was free again")
+    app.ui().keyboard.press("Control+w")
+
+
+def panes(app, base):
+    for n in (1, 2):
+        app.invoke("isolated_add", {"name": f"Pane {n}", "input": f"{base}/watched/{n}"})
+    app.go(base + "/watched")
+    ui = app.ui()  # any tab command makes the interface read the new sessions
+    before = ui.locator(TABS).count()
+    ui.keyboard.press("Control+t")
+    until_tabs(ui, before + 1)
+    ui.keyboard.press("Control+w")
+    until_tabs(ui, before)
+    app.go(base + "/watched")
+    app.detach()
+    time.sleep(1.5)
+    press(app, "ctrl+shift+a")
+    app.wait("two open panes", lambda: len(app.invoke("ws_get")["panes"]) == 2, 15)
+
+
+def real_key_checks(app, checks):
     """Real key presses while a page has the keyboard."""
-    def press(combo):
-        if not press_real(app, combo):
-            raise NoKeys()
-
-    def typing():
-        app.go(base + "/watched")
-        # another site, so the engine changes the page's process as it does between real sites
-        app.go(base.replace("127.0.0.1", "localhost") + "/watched")
-        app.detach()
-        time.sleep(1.5)
-        events.clear()
-        press("k")
-        app.wait("the page to get the key", lambda: any(name == "key-k" for name, _ in events), 10)
-
-    def while_busy():
-        app.go(base + "/busy").evaluate("setTimeout(() => { const t = Date.now(); while (Date.now() - t < 7000); }, 2500)")
-        ui = app.ui()
-        before = ui.locator(TABS).count()
-        ui.evaluate("""([sel, n]) => { window.__grew = 0; const id = setInterval(() => {
-            if (document.querySelectorAll(sel).length > n) { window.__grew = Date.now(); clearInterval(id); }
-        }, 20); }""", [TABS, before])
-        app.detach()
-        time.sleep(4)  # the page is busy by now
-        pressed = time.time()
-        press("ctrl+t")
-        time.sleep(6)
-        grew = app.ui().evaluate("window.__grew")
-        if not grew:
-            raise Failed("no tab opened")
-        took = grew / 1000 - pressed
-        note(f"Ctrl+T over a busy page: {took * 1000:.0f} ms")
-        if took > 2:
-            raise Failed(f"the tab only opened after {took:.1f} s, when the page was free again")
-        app.ui().keyboard.press("Control+w")
-
-    def panes():
-        for n in (1, 2):
-            app.invoke("isolated_add", {"name": f"Pane {n}", "input": f"{base}/watched/{n}"})
-        app.go(base + "/watched")
-        ui = app.ui()  # any tab command makes the interface read the new sessions
-        before = ui.locator(TABS).count()
-        ui.keyboard.press("Control+t")
-        until_tabs(ui, before + 1)
-        ui.keyboard.press("Control+w")
-        until_tabs(ui, before)
-        app.go(base + "/watched")
-        app.detach()
-        time.sleep(1.5)
-        press("ctrl+shift+a")
-        app.wait("two open panes", lambda: len(app.invoke("ws_get")["panes"]) == 2, 15)
-
-    for name, fn in (("typing reaches the page after it has loaded", typing),
-                     ("a new tab opens while the page is busy", while_busy),
-                     ("Ctrl+Shift+A in a page opens the AI panes", panes)):
+    for name, fn in checks:
         try:
             fn()
             report(name, True)
@@ -674,10 +698,6 @@ def keyboard(app, base):
         except Exception as e:
             report(name, False, str(e).splitlines()[0] if str(e) else repr(e))
             screenshot(app, name)
-
-
-class NoKeys(Exception):
-    pass
 
 
 def panes_scroll(app, base):
@@ -702,19 +722,13 @@ def panes_scroll(app, base):
             raise Failed(f"the first pane did not scroll: {seen}")
         return [int(name.rsplit("/", 1)[1]) for name in seen if name.startswith("scroll/watched/2/")]
 
-    try:
-        if second_after_first_scrolls():
-            raise Failed("the second pane moved with the setting off")
-        app.invoke("settings_patch", {"patch": {"syncScroll": True}})
-        time.sleep(0.5)
-        moved = second_after_first_scrolls()
-        if not moved or abs(moved[-1] - 1500) > 60:
-            raise Failed(f"the second pane went to {moved[-3:]}, expected about 1500")
-    finally:
-        app.invoke("settings_patch", {"patch": {"syncScroll": False}})
-        for id in mine:
-            app.invoke("isolated_remove", {"id": id})
-        app.go(base + "/after-panes")  # back to an ordinary tab
+    if second_after_first_scrolls():
+        raise Failed("the second pane moved with the setting off")
+    app.invoke("settings_patch", {"patch": {"syncScroll": True}})
+    time.sleep(0.5)
+    moved = second_after_first_scrolls()
+    if not moved or abs(moved[-1] - 1500) > 60:
+        raise Failed(f"the second pane went to {moved[-3:]}, expected about 1500")
 
 
 def until_tabs(ui, n):
