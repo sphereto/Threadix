@@ -1,4 +1,6 @@
+import { dismissToast, toast } from "../features/panes/toast";
 import { isPrivate } from "../lib/private";
+import { copyText } from "../lib/copy";
 import { call } from "../lib/tauri";
 import { hostOf } from "../lib/url";
 import { nextZoom } from "../lib/zoom";
@@ -39,7 +41,8 @@ export async function tabAction(action: string, id: string) {
   const from = s.tabs.findIndex((t) => t.id === id);
   const tab = s.tabs[from];
   if (!tab) return;
-  if (action === "tab.newRight") void s.newTab({ after: id });
+  if (action === "tab.newRight") void s.newTab({ after: id, private: isPrivate(id) });
+  else if (action === "tab.copy") void copyText(tab.url, "Address copied");
   else if (action === "tab.reload") {
     // a tab that has no page yet loads when it is opened anyway
     if (hasView(tabLabel(id))) void call("view_reload", { label: tabLabel(id) });
@@ -54,7 +57,20 @@ export async function tabAction(action: string, id: string) {
     s.moveTab(id, to);
     await s.commitTabMove(id, from);
   } else {
-    const rest = action === "tab.closeRight" ? s.tabs.slice(from + 1) : s.tabs.filter((t) => t.id !== id);
-    for (const t of rest) if (!t.pinned) await useApp.getState().closeTab(t.id);
+    const rest = action === "tab.closeRight" ? s.tabs.slice(from + 1) : action === "tab.closeLeft" ? s.tabs.slice(0, from) : s.tabs.filter((t) => t.id !== id);
+    const had = new Set(s.closed);
+    // from the end, so each remembers the place it had
+    for (const t of rest.reverse()) {
+      // "Stay" on a page with unsaved work ends it: the question is not asked again for the next tab
+      if (!t.pinned && useApp.getState().tabs.some((x) => x.id === t.id) && !(await useApp.getState().closeTab(t.id))) break;
+    }
+    const gone = useApp.getState().closed.filter((x) => !had.has(x));
+    if (gone.length < 2) return;
+    toast(`Closed ${gone.length} tabs`, 8000, () => {
+      dismissToast();
+      void (async () => {
+        for (const x of gone) await useApp.getState().reopenClosed(x, true);
+      })();
+    });
   }
 }

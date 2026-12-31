@@ -34,6 +34,7 @@ import { useProfileView, type ProfileView } from "./features/panes/ProfileMenu";
 import { openExtension } from "./pages/ExtensionsPage";
 import { toast } from "./features/panes/toast";
 import { hydrateSettings, useSettings } from "./state/settings";
+import { readSaved } from "./state/saved";
 import { startPersistence, useApp, type Persisted } from "./state/store";
 import { retryDownload } from "./state/commands";
 import { providerById } from "./lib/providers";
@@ -88,17 +89,13 @@ async function boot() {
     return;
   }
 
-  let saved: Partial<Persisted> | null = null;
-  try {
-    void loadHome();
-    const raw = await call<string | null>("kv_get", { key: "app" });
-    saved = raw ? JSON.parse(raw) : null;
-  } catch {
-    saved = null;
-  }
+  void loadHome();
+  const { saved, keep } = await readSaved((key) => call<string | null>("kv_get", { key }), (key, value) => call("kv_set", { key, value }));
   const ws = await call<Workspace>("ws_get");
   useApp.getState().init(saved, ws);
-  startPersistence();
+  // starting empty and then saving would replace your bookmarks and history with nothing
+  if (keep) startPersistence();
+  else toast("Your bookmarks and history could not be read, so nothing will be saved until you restart Threadix.", 20_000);
   await initNative();
   await firstRun(saved, ws, useSettings.getState().startup);
 

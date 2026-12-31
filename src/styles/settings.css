@@ -35,3 +35,6 @@ kbd { font: 500 var(--fs-xs) var(--font-mono); color: var(--tx2); border: 1px so
 /* A table goes under its description instead of squeezing it. */
 .pg .rw:has(.speed) { flex-direction: column; align-items: stretch; }
 .pg .speed { width: 100%; }
+.bk-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-4); border-top: 1px solid var(--line); }
+.bk-edit .field { flex: 1 1 120px; width: auto; }
+.bk-edit p { flex-basis: 100%; margin: 0; color: var(--danger); font-size: var(--fs-xs); }

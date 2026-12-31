@@ -47,3 +47,5 @@
 
 .toast-undo { margin-left: var(--sp-4); border: 0; background: transparent; padding: 0 var(--sp-2); border-radius: var(--r-1); color: var(--ac-text); font: var(--fw-strong) var(--fs-sm) var(--font-ui); pointer-events: auto; }
 .toast:has(.toast-undo) { pointer-events: auto; }
+.crash { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-4); color: var(--tx); background: var(--bg); text-align: center; }
+.crash p { color: var(--tx2); font-size: var(--fs-sm); margin: 0; }

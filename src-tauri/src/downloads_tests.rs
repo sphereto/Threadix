@@ -21,6 +21,7 @@ fn entry(id: &str, state: &str) -> Download {
         finished: None,
         error: None,
         paused: false,
+        missing: false,
     }
 }
 
@@ -324,4 +325,19 @@ fn pausing_is_not_failing() {
     let url = items[0].url.clone();
     assert!(finish_in(&mut items, &url, None, false).is_none());
     assert_eq!(items[0].state, "progress");
+}
+
+#[test]
+fn deleting_a_file_reports_failure_and_accepts_one_already_gone() {
+    let tmp = TempDir::new();
+    let mut d = entry("a", "done");
+    d.path = tmp.path().join("a.zip").to_string_lossy().into_owned();
+    fs::write(&d.path, b"x").unwrap();
+    assert!(delete_download(&d).is_ok());
+    assert!(!Path::new(&d.path).exists());
+    assert!(delete_download(&d).is_ok()); // already gone
+    d.path = tmp.path().to_string_lossy().into_owned(); // a folder cannot be removed as a file
+    assert!(delete_download(&d).is_err());
+    d.state = "progress".into();
+    assert!(delete_download(&d).is_err());
 }

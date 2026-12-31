@@ -188,3 +188,6 @@
 .tab.on .tab-i { color: var(--tx); }
 .add-ext { margin-left: var(--sp-3); }
 .hrow .hgo .fv { width: 16px; height: 16px; align-self: center; }
+.hist-tools .hist-range { width: 140px; }
+.hist-pick { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: var(--sp-4); margin-top: var(--sp-4); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line-strong); border-radius: var(--r-3); background: var(--s1); }
+.hpick { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--ac); }

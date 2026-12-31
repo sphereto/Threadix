@@ -23,7 +23,7 @@ export function downloadMeta(d: Download, compact: boolean): { text: string; err
 export function DownloadRow({
   d,
   compact = false,
-  missing = false,
+  missing = !!d.missing,
   onReveal,
   onRetry,
   onOpen,

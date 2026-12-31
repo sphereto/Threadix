@@ -82,3 +82,23 @@ export function maySuggest(typed: string, engine: EngineId): boolean {
   if (!/\s/.test(t) && (t.includes("/") || t.includes("\\"))) return false;
   return resolveInput(t, engine)?.type === "search";
 }
+
+export type Scope = "tabs" | "bookmarks" | "history";
+export const SCOPES: { scope: Scope; hint: string }[] = [
+  { scope: "tabs", hint: "Search your open tabs" },
+  { scope: "bookmarks", hint: "Search your bookmarks" },
+  { scope: "history", hint: "Search the pages you visited" },
+];
+
+/** "@history invoice" looks only there. `words` is empty while just the place has been typed. */
+export function scopeOf(typed: string): { scope: Scope; words: string[] } | null {
+  const m = /^@(tab|bookmark|history)(s?)(?:\s+(.*))?$/i.exec(typed.trimStart());
+  if (!m || (m[1].toLowerCase() === "history" && m[2])) return null;
+  const name = m[1].toLowerCase();
+  return { scope: name === "history" ? "history" : name === "tab" ? "tabs" : "bookmarks", words: (m[3] ?? "").toLowerCase().split(/\s+/).filter(Boolean) };
+}
+
+export const hasWords = (text: string, words: string[]) => {
+  const hay = text.toLowerCase();
+  return words.every((w) => hay.includes(w));
+};

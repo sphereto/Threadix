@@ -4,10 +4,11 @@ import { isPrivate } from "../lib/private";
 import { create } from "zustand";
 import { call } from "../lib/tauri";
 import { dayKey, uid } from "../lib/format";
+import { putBack, since, type Range } from "../lib/history";
 import { INTERNAL, hostOf, isWebUrl, resolveInput, titleFromUrl } from "../lib/url";
 import { providerForUrl } from "../lib/providers";
 import type { Workspace } from "../lib/ws-types";
-import { activeIdOf, defaultTitleFor, isBlankNewTab, mergeTabs, moveItem, wsUrlFor } from "../features/panes/model";
+import { activeIdOf, clampToPins, defaultTitleFor, isBlankNewTab, mergeTabs, moveItem, wsUrlFor } from "../features/panes/model";
 import { getSettings } from "./settings";
 import { confirmClose } from "./leave";
 import { hasView, navigateView, tabLabel } from "./native";
@@ -16,9 +17,12 @@ import * as sessions from "./sessions";
 import { runWs, tryWs } from "./wsrun";
 import type { Bookmark, ClosedTab, DayUsage, HistoryEntry, Notice, Shortcut, Tab, TabKind } from "../types";
 
+type InternalKind = Exclude<TabKind, "web" | "newtab" | "workstation">;
+/** Tabs opened by one press. */
+const MAX_AT_ONCE = 20;
 export const MAX_HISTORY = 3000;
 const MAX_NOTICES = 100;
-const MAX_CLOSED = 20;
+const MAX_CLOSED = 50;
 
 export interface Persisted {
   /** Mirror of the workspace's tabs, kept so T6 can import them once from kv `app` (CONTRACT.md, Migration). */
@@ -111,10 +115,13 @@ export interface AppState extends Persisted {
   /** M3 startup choice "new tab": one blank tab, the sessions and panes stay */
   startFresh(): Promise<void>;
 
-  newTab(o?: { kind?: TabKind; url?: string; background?: boolean; focusOmni?: boolean; title?: string; after?: string; private?: boolean }): Promise<string>;
+  /** `after`: the tab it belongs next to. `at`: an exact place. */
+  newTab(o?: { kind?: TabKind; url?: string; background?: boolean; focusOmni?: boolean; title?: string; after?: string; at?: number; pinned?: boolean; private?: boolean }): Promise<string>;
   activate(id: string): void;
-  closeTab(id: string): Promise<void>;
-  reopenClosed(): void;
+  /** False if it is still open. */
+  closeTab(id: string): Promise<boolean>;
+  /** The last one closed, or the one named. */
+  reopenClosed(which?: ClosedTab, background?: boolean): Promise<void>;
   /** live reorder while dragging; `commitTabMove` sends it */
   moveTab(id: string, toIndex: number): void;
   commitTabMove(id: string, from: number): Promise<void>;
@@ -139,6 +146,14 @@ export interface AppState extends Persisted {
 
   toggleBookmark(url?: string, title?: string): void;
   removeBookmark(id: string): void;
+  /** False if the address is not one. */
+  editBookmark(id: string, change: { title?: string; url?: string; folder?: string }): boolean;
+  renameFolder(from: string, to: string): void;
+  removeFolder(name: string): void;
+  openFolder(name: string): Promise<void>;
+  /** Removes pages from history, with an Undo. */
+  forgetPages(match: (h: HistoryEntry) => boolean, what?: string): void;
+  clearHistory(range: Range): void;
   addShortcut(title: string, url: string): void;
   removeShortcut(id: string): void;
 
@@ -176,19 +191,21 @@ export const useApp = create<AppState>((set, get) => ({
 
   init(p, w) {
     const base = p ?? {};
+    // one damaged part must not take the rest down with it
+    const list = <T,>(x: T[] | undefined, none: T[]) => (Array.isArray(x) ? x.filter((i) => i && typeof i === "object") : none);
     set({
-      closed: base.closed ?? [],
-      bookmarks: base.bookmarks ?? DEFAULT_BOOKMARKS,
-      history: base.history ?? [],
-      notices: base.notices ?? [],
+      closed: list(base.closed, []),
+      bookmarks: list(base.bookmarks, DEFAULT_BOOKMARKS),
+      history: list(base.history, []),
+      notices: list(base.notices, []),
       usage: base.usage ?? {},
-      shortcuts: base.shortcuts ?? DEFAULT_SHORTCUTS,
+      shortcuts: list(base.shortcuts, DEFAULT_SHORTCUTS),
       legacyImported: !!base.legacyImported,
       ready: true,
     });
     get().applyWorkspace(w);
     // Tabs are rebuilt from the workspace, which doesn't store pins or mutes: put them back.
-    const saved = new Map((base.tabs ?? []).map((t) => [t.id, t]));
+    const saved = new Map(list(base.tabs, []).map((t) => [t.id, t]));
     set((s) => ({ tabs: s.tabs.map((t) => ({ ...t, pinned: saved.get(t.id)?.pinned, muted: saved.get(t.id)?.muted })) }));
   },
 
@@ -230,9 +247,12 @@ export const useApp = create<AppState>((set, get) => ({
       const fresh = w.tabs.filter((t) => !before.has(t.id));
       const id = fresh[fresh.length - 1]?.id ?? "";
       if (!id) return "";
-      if (o.after) {
-        const at = w.tabs.findIndex((t) => t.id === o.after);
-        if (at >= 0 && at + 1 < w.tabs.length - 1) await tryWs("tab_move", { id, to: at + 1 });
+      const opener = o.after ? w.tabs.findIndex((t) => t.id === o.after) : -1;
+      const wanted = o.at ?? (opener < 0 ? undefined : opener + 1);
+      if (o.pinned) get().patchTab(id, { pinned: true });
+      if (wanted !== undefined) {
+        const to = clampToPins(get().tabs, id, wanted);
+        if (to < w.tabs.length - 1) await tryWs("tab_move", { id, to });
       }
       if (o.title) get().patchTab(id, { title: o.title });
       if (!o.background) {
@@ -253,28 +273,40 @@ export const useApp = create<AppState>((set, get) => ({
 
   async closeTab(id) {
     const tab = get().tabs.find((t) => t.id === id);
-    if (!tab || !(await confirmClose(id))) return;
-    if (tab.kind !== "newtab" && !isPrivate(id)) set((s) => ({ closed: [{ kind: tab.kind, url: tab.url, title: tab.title } as ClosedTab, ...s.closed].slice(0, MAX_CLOSED) }));
+    if (!tab || !(await confirmClose(id))) return false;
+    const at = get().tabs.findIndex((t) => t.id === id);
+    if (at < 0) return false; // closed some other way while you were being asked
     clearTimeout(syncTimers.get(id));
     syncTimers.delete(id);
     // The page's native view is closed by the view manager once the tab has left the workspace.
     const w = await tryWs("tab_close", { id });
-    if (!w) return;
-    if (inSessions(get())) return;
+    if (!w) return false;
+    // only now: a tab that could not be closed is not a closed tab
+    if (tab.kind !== "newtab" && !isPrivate(id)) {
+      const gone: ClosedTab = { kind: tab.kind, url: tab.url, title: tab.title, at, pinned: tab.pinned };
+      set((s) => ({ closed: [gone, ...s.closed].slice(0, MAX_CLOSED) }));
+    }
+    if (inSessions(get())) return true;
     set((s) => ({ pageFocusNonce: s.pageFocusNonce + 1 }));
     if (get().activeTab().kind === "newtab") get().focusOmnibox();
+    return true;
   },
 
-  reopenClosed() {
-    const [last, ...rest] = get().closed;
-    if (!last) return;
-    set({ closed: rest });
-    void get().newTab({ kind: last.kind, url: last.url, title: last.title });
+  async reopenClosed(which, background) {
+    const back = which ?? get().closed[0];
+    if (!back || !get().closed.includes(back)) return;
+    set((s) => ({ closed: s.closed.filter((x) => x !== back) })); // now, so a quick second press takes the next one
+    if (back.kind !== "web" && get().tabs.some((t) => t.kind === back.kind)) {
+      if (!background) get().openInternal(back.kind as InternalKind); // Settings and the like are open once
+      return;
+    }
+    const id = await get().newTab({ kind: back.kind, url: back.url || undefined, title: back.title, at: back.at, pinned: back.pinned, background });
+    if (!id) set((s) => ({ closed: [back, ...s.closed].slice(0, MAX_CLOSED) }));
   },
 
   moveTab(id, toIndex) {
     set((s) => {
-      const tabs = moveItem(s.tabs, id, toIndex);
+      const tabs = moveItem(s.tabs, id, clampToPins(s.tabs, id, toIndex));
       return tabs.every((t, i) => t === s.tabs[i]) ? s : { tabs };
     });
   },
@@ -336,7 +368,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (!isWebUrl(url)) return;
     const active = get().activeTab();
     if (here || isBlankNewTab(active)) get().navigate(active.id, url);
-    else void get().newTab({ url });
+    else void get().newTab({ url, private: isPrivate(active.id) }); // a private tab only leads to private tabs
   },
 
   openAddress(input, here = false) {
@@ -429,6 +461,66 @@ export const useApp = create<AppState>((set, get) => ({
     set((s) => ({ bookmarks: s.bookmarks.filter((b) => b.id !== id) }));
   },
 
+  editBookmark(id, change) {
+    const r = change.url === undefined ? null : resolveInput(change.url, "duckduckgo");
+    if (change.url !== undefined && (r?.type !== "url" || !isWebUrl(r.url))) return false;
+    set((s) => ({
+      bookmarks: s.bookmarks.map((b) => {
+        if (b.id !== id) return b;
+        const url = r?.type === "url" ? r.url : b.url;
+        const moved = hostOf(url) !== hostOf(b.url); // another site: its old icon and colour are wrong
+        const folder = change.folder === undefined ? b.folder : change.folder.trim() || undefined;
+        return { ...b, url, title: change.title?.trim().slice(0, 200) || b.title, folder, ...(moved ? { icon: undefined, color: undefined } : {}) };
+      }),
+    }));
+    return true;
+  },
+
+  renameFolder(from, to) {
+    const name = to.trim().slice(0, 100);
+    if (name && name !== from) set((s) => ({ bookmarks: s.bookmarks.map((b) => (b.folder === from ? { ...b, folder: name } : b)) }));
+  },
+
+  removeFolder(name) {
+    const before = get().bookmarks;
+    const gone = before.filter((b) => b.folder === name);
+    if (!gone.length) return;
+    set({ bookmarks: before.filter((b) => b.folder !== name) });
+    toast(`Folder removed, with ${gone.length} bookmark${gone.length === 1 ? "" : "s"}`, 8000, () => {
+      dismissToast();
+      set((s) => ({ bookmarks: [...s.bookmarks, ...gone.filter((g) => !s.bookmarks.some((b) => b.id === g.id))] }));
+    });
+  },
+
+  async openFolder(name) {
+    const all = get().bookmarks.filter((b) => b.folder === name);
+    const some = all.slice(0, MAX_AT_ONCE);
+    for (const b of some) if (!(await get().newTab({ url: b.url, title: b.title, background: true }))) return;
+    if (all.length > some.length) toast(`Opened the first ${some.length} of ${all.length}`);
+  },
+
+  forgetPages(match, what) {
+    const gone = get().history.filter(match);
+    if (!gone.length) return;
+    const out = new Set(gone);
+    set((s) => ({ history: s.history.filter((h) => !out.has(h)) }));
+    toast(what ?? `Removed ${gone.length} page${gone.length === 1 ? "" : "s"} from history`, 8000, () => {
+      dismissToast();
+      set((s) => ({ history: putBack(s.history, gone, MAX_HISTORY) }));
+    });
+  },
+
+  clearHistory(range) {
+    const from = since(range);
+    if (range !== "all") return get().forgetPages((h) => h.ts >= from);
+    const { history, closed } = get();
+    set({ history: [], closed: [] }); // the list of closed tabs is history too
+    toast("History cleared", 8000, () => {
+      dismissToast();
+      set((s) => ({ history: putBack(s.history, history, MAX_HISTORY), closed: [...s.closed, ...closed].slice(0, MAX_CLOSED) }));
+    });
+  },
+
   addShortcut(title, url) {
     const r = resolveInput(url, "duckduckgo");
     if (!r || r.type !== "url") return;
@@ -509,16 +601,30 @@ export function selectPersisted(s: AppState): Persisted {
 export function startPersistence() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last = "";
+  let failures = 0;
+  const parts = (s: AppState) => [s.tabs, s.activeId, s.closed, s.bookmarks, s.history, s.notices, s.usage, s.shortcuts, s.legacyImported];
+  let seen: unknown[] = [];
   const flush = () => {
+    timer = undefined;
     const json = JSON.stringify(selectPersisted(useApp.getState()));
     if (json === last) return;
     last = json;
-    void call("kv_set", { key: "app", value: json });
+    call("kv_set", { key: "app", value: json }).then(
+      () => (failures = 0),
+      () => {
+        // locked, or the drive is away: nothing was kept, so it is not "already saved"
+        if (last === json) last = "";
+        timer ??= setTimeout(flush, Math.min(60_000, 2000 * 2 ** failures++));
+      },
+    );
   };
-  useApp.subscribe(() => {
-    if (!useApp.getState().ready) return;
-    clearTimeout(timer);
-    timer = setTimeout(flush, 600);
+  useApp.subscribe((s) => {
+    if (!s.ready) return;
+    // most changes (typing, focus, a spinner) are not saved: do not write everything out to find that out
+    const now = parts(s);
+    if (now.every((x, i) => x === seen[i])) return;
+    seen = now;
+    timer ??= setTimeout(flush, 600); // not pushed back by later changes, so a busy page cannot put it off for ever
   });
   window.addEventListener("beforeunload", () => {
     flushAllTabSyncs();

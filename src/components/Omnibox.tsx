@@ -1,6 +1,6 @@
 import { record } from "../lib/timing";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { inlineCompletion, matchHistory, maySuggest, type Completion } from "../lib/omnibox";
+import { inlineCompletion, matchHistory, hasWords, maySuggest, scopeOf, SCOPES, type Completion, type Scope } from "../lib/omnibox";
 import { isPrivate } from "../lib/private";
 import { call } from "../lib/tauri";
 import { ENGINES, displayUrl, hostOf, internalUrlFor, resolveInput, searchUrl } from "../lib/url";
@@ -14,7 +14,7 @@ import { PAGES } from "../lib/pages";
 
 interface Suggestion {
   id: string;
-  kind: "go" | "suggest" | "tab" | "bookmark" | "history" | "command";
+  kind: "go" | "suggest" | "tab" | "bookmark" | "history" | "command" | "scope";
   title: string;
   sub?: string;
   tag: string;
@@ -37,9 +37,34 @@ const COMMANDS: { words: string[]; title: string; icon: IconName; run: () => voi
   { words: ["shortcuts", "keyboard", "keys"], title: "Keyboard shortcuts", icon: "gear", run: () => useApp.getState().openInternal("settings", "shortcuts") },
 ];
 
+/** "@history invoice": rows from one place only, as many as fit. */
+function scoped(scope: Scope, words: string[], typed: string): Suggestion[] {
+  const s = useApp.getState();
+  const fits = (title: string, url: string) => hasWords(`${title} ${url}`, words);
+  const page = (x: { url: string; title: string }, kind: "bookmark" | "history", tag: string): Suggestion => ({
+    id: `url:${x.url}`, kind, title: x.title || hostOf(x.url), sub: displayUrl(x.url), fill: x.url, tag, icon: kind === "bookmark" ? "star" : undefined, run: (here) => s.go(x.url, here),
+  });
+  const rows =
+    scope === "tabs"
+      ? s.tabs
+          .filter((t) => fits(t.title, t.url))
+          .map((t): Suggestion => ({ id: "tab:" + t.id, kind: "tab", title: t.title, sub: t.url ? displayUrl(t.url) : internalUrlFor(t.kind), fill: t.url || internalUrlFor(t.kind), tag: "Switch to tab", run: () => s.activate(t.id) }))
+      : scope === "bookmarks"
+        ? s.bookmarks.filter((b) => fits(`${b.title} ${b.folder ?? ""}`, b.url)).map((b) => page(b, "bookmark", b.folder ?? "Bookmark"))
+        : [...s.history].sort((a, b) => b.ts - a.ts).filter((h) => fits(h.title, h.url)).map((h) => page(h, "history", "History"));
+  if (rows.length) return rows.slice(0, 12);
+  return [{ id: "none", kind: "scope", title: words.length ? `Nothing in your ${scope} matches` : `Your ${scope} list is empty`, fill: typed, tag: "", icon: "search", run: () => {} }];
+}
+
 export function buildSuggestions(raw: string, completion: Completion | null = null, remote: string[] = []): Suggestion[] {
   const q = raw.trim();
   if (!q) return [];
+  const only = scopeOf(raw);
+  if (only) return scoped(only.scope, only.words, raw);
+  if (q === "@" || /^@[a-z]+$/i.test(q)) {
+    const some = SCOPES.filter((x) => x.scope.startsWith(q.slice(1).toLowerCase()));
+    if (some.length) return some.map((x) => ({ id: "scope:" + x.scope, kind: "scope", title: "@" + x.scope, sub: x.hint, fill: `@${x.scope} `, tag: "", icon: "search", run: () => {} }));
+  }
   const s = useApp.getState();
   const engine = useSettings.getState().searchEngine;
   const lq = q.toLowerCase();
@@ -196,6 +221,7 @@ export function Omnibox() {
     return list;
   }, [open, omni.value, completion, remote.join("\n"), history, bookmarks, tabs, engine]);
   const showPanel = open && items.length > 0;
+  const wanted = scopeOf(omni.value)?.words.join(" ") ?? omni.value; // "@history" itself is not looked for
 
   // A native page would cover the dropdown, so it is hidden meanwhile and a picture of it shown instead.
   const shot = useRef<Promise<void>>(Promise.resolve());
@@ -261,10 +287,18 @@ export function Omnibox() {
     inputRef.current?.blur();
   };
 
+  /** "@history" is the start of a search, not a place to go: it is put in the box to go on from. */
+  const narrows = (it: Suggestion | undefined) => {
+    if (it?.kind !== "scope") return false;
+    setOmni({ value: it.fill, dirty: true, sel: 0 });
+    return true;
+  };
+
   /** Enter uses this tab; Ctrl+Enter (or Alt+Enter) opens a new one. */
   const commit = (newTab: boolean) => {
     const here = !newTab && !away;
     const pick = items[omni.sel];
+    if (narrows(pick)) return;
     if (pick) pick.run(here);
     else if (omni.value.trim()) useApp.getState().openAddress(omni.value, here);
     done();
@@ -352,19 +386,20 @@ export function Omnibox() {
               className={`sug-row${i === omni.sel ? " on" : ""}`}
               onMouseDown={(e) => e.button === 1 && e.preventDefault()}
               onClick={(e) => {
+                if (narrows(it)) return;
                 it.run(!(e.ctrlKey || e.metaKey || e.altKey) && !away);
                 done();
               }}
               onAuxClick={(e) => {
-                if (e.button !== 1) return;
+                if (e.button !== 1 || narrows(it)) return;
                 it.run(false);
                 done();
               }}
             >
               <span className="gi">{it.icon ? <Icon name={it.icon} /> : <Favicon letter={it.title} />}</span>
               <span className="t">
-                <b>{it.kind === "suggest" ? <Rest text={it.title} q={omni.value} /> : it.kind === "tab" || it.kind === "history" || it.kind === "bookmark" ? <Hl text={it.title} q={omni.value} /> : it.title}</b>
-                {it.sub && <small>{it.kind === "tab" || it.kind === "history" || it.kind === "bookmark" ? <Hl text={it.sub} q={omni.value} /> : it.sub}</small>}
+                <b>{it.kind === "suggest" ? <Rest text={it.title} q={omni.value} /> : it.kind === "tab" || it.kind === "history" || it.kind === "bookmark" ? <Hl text={it.title} q={wanted} /> : it.title}</b>
+                {it.sub && <small>{it.kind === "tab" || it.kind === "history" || it.kind === "bookmark" ? <Hl text={it.sub} q={wanted} /> : it.sub}</small>}
               </span>
               {it.tag && <span className="tag">{it.tag}</span>}
             </div>

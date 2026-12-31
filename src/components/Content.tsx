@@ -1,3 +1,4 @@
+import { ErrorBoundary } from "./ErrorBoundary";
 import { WebPage } from "./WebPage";
 import { useApp } from "../state/store";
 import { SplitView } from "../features/panes/SplitView";
@@ -32,5 +33,5 @@ function TabPage({ tab }: { tab: Tab }) {
 /** The area under the toolbar: the tab's page, then the open session panes beside it. */
 export function Content() {
   const tab = useApp((s) => s.tabs.find((t) => t.id === s.activeId) ?? s.tabs[0]);
-  return <SplitView tabCell={<TabPage tab={tab} />} />;
+  return <SplitView tabCell={<ErrorBoundary page key={tab.id + tab.kind}><TabPage tab={tab} /></ErrorBoundary>} />;
 }

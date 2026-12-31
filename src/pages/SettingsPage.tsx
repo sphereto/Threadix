@@ -24,7 +24,6 @@ const SECTIONS: readonly (readonly [string, string])[] = [
 export function SettingsPage({ section }: { section?: string }) {
   const s = useSettings();
   const historyN = useApp((x) => x.history.length);
-  const clearHistory = () => useApp.setState({ history: [] });
   const [imported, setImported] = useState("");
   const importHistory = async (file: File | undefined) => {
     if (!file) return;
@@ -180,7 +179,7 @@ export function SettingsPage({ section }: { section?: string }) {
               </label>
             </Row>
             <Row title="Browsing history" hint={`${historyN.toLocaleString()} page${historyN === 1 ? "" : "s"} remembered on this device`}>
-              <button className="btn" onClick={clearHistory} disabled={historyN === 0}>Clear history</button>
+              <button className="btn" onClick={() => useApp.getState().openInternal("history")} disabled={historyN === 0}>Open history</button>
             </Row>
           </div>
         </section>

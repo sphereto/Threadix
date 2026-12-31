@@ -201,3 +201,15 @@ Serve it with `python3 tests/e2e-native/slow_server.py` (port 8743), point a tab
 
 The popout window draws it. `overlay.rs` shows it with `SWP_NOACTIVATE`, because the window library always
 activates what it shows, which would take the keyboard from the page. It never replaces an open menu.
+
+## Saving, and when it goes wrong
+
+- Bookmarks, history and closed tabs are one saved item (`app`). `src/state/saved.ts` reads it: if it cannot be read,
+  saving stays off for that run, so an empty start never replaces it. Damaged text is copied to `app-damaged` first.
+- `startPersistence` saves at most 0.6 s after a change and retries a failed save, waiting longer each time (up to 1 min).
+- A mistake while drawing one of our pages shows "This page stopped working" there; the rest goes on (`ErrorBoundary`).
+
+## Address bar
+
+`@tabs`, `@bookmarks` and `@history` search only there and are never sent for suggestions. `@google`, `@bing`, `@brave`
+and `@duckduckgo` use that engine once. Names of files (`notes.txt`, `node.js`) are searched; add a slash to open one as a site.

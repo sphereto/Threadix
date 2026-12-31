@@ -32,11 +32,20 @@ export type Resolved =
   | { type: "search"; url: string; query: string }
   | { type: "internal"; kind: TabKind };
 
-const HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)(?::\d{1,5})?(?:[/?#].*)?$/i;
-const LOCAL_RE = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]+\])(?::\d{1,5})?(?:[/?#].*)?$/i;
+// letters of any alphabet: münchen.de is an address too
+const HOST_RE = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}])?\.)+(\p{L}[\p{L}\p{M}]+|xn--[a-z0-9-]+)(:\d{1,5})?([/?#].*)?$/iu;
+const LOCAL_RE = /^(?:localhost|(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?!$|[:/?#])|(?=$|[:/?#]))){4}|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#].*)?$/i;
+/** A machine on your own network, by its bare name: only with a port or a slash at the end, as in Chrome. */
+const NEARBY_RE = /^[a-z](?:[a-z0-9-]*[a-z0-9])?(?::\d{2,5}(?:[/?#].*)?|\/)$/i;
+/** Endings of files, not of sites. "notes.txt" is something to search for, "notes.txt/a" is not. */
+const FILE_ENDINGS = new Set("txt js mjs ts tsx jsx json xml yml yaml toml ini css scss html htm php cpp hpp java kt csv tsv log doc docx xls xlsx ppt pptx pdf png jpg jpeg gif svg webp bmp ico mp3 wav flac mkv avi exe msi dll bat dmg iso rar gz tar bak tmp cfg conf lock wasm ipynb".split(" "));
+/** "@bing cats": this one search, somewhere else. */
+const ENGINE_RE = /^@(google|bing|brave|duckduckgo|ddg)\s+(\S.*)$/i;
 
 export function searchUrl(query: string, engine: EngineId): string {
-  return ENGINES[engine].url.replace("%s", encodeURIComponent(query));
+  // half of a two-part character (a cut emoji) cannot be written into an address
+  const whole = query.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+  return ENGINES[engine].url.replace("%s", () => encodeURIComponent(whole));
 }
 
 export function resolveInput(raw: string, engine: EngineId): Resolved | null {
@@ -44,15 +53,22 @@ export function resolveInput(raw: string, engine: EngineId): Resolved | null {
   if (!text) return null;
   const lower = text.toLowerCase();
   const page = lower.replace(/\/+$/, "");
-  if (INTERNAL[page]) return { type: "internal", kind: INTERNAL[page] };
+  if (Object.keys(INTERNAL).includes(page)) return { type: "internal", kind: INTERNAL[page] };
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
     if (/^https?:\/\//i.test(text)) return { type: "url", url: normalize(text) };
     return { type: "search", url: searchUrl(text, engine), query: text };
   }
+  const elsewhere = ENGINE_RE.exec(text);
+  if (elsewhere) {
+    const name = elsewhere[1].toLowerCase();
+    return { type: "search", url: searchUrl(elsewhere[2], name === "ddg" ? "duckduckgo" : (name as EngineId)), query: elsewhere[2] };
+  }
   if (lower === "about:blank") return { type: "url", url: "about:blank" };
   if (!/\s/.test(text)) {
     if (LOCAL_RE.test(text)) return { type: "url", url: normalize("http://" + text) };
-    if (HOST_RE.test(text)) return { type: "url", url: normalize("https://" + text) };
+    const site = HOST_RE.exec(text);
+    if (site && (site[2] || site[3] || !FILE_ENDINGS.has(site[1].toLowerCase()))) return { type: "url", url: normalize("https://" + text) };
+    if (NEARBY_RE.test(text)) return { type: "url", url: normalize("http://" + text) };
   }
   return { type: "search", url: searchUrl(text, engine), query: text };
 }

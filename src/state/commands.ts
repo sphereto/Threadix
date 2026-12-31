@@ -1,3 +1,4 @@
+import { toast } from "../features/panes/toast";
 import { KEYS, shortcutFor } from "../lib/keys";
 import { isPrivate } from "../lib/private";
 import { uid } from "../lib/format";
@@ -27,7 +28,7 @@ export function runCommand(name: string, arg?: unknown) {
     case "tab.prev": return s.cycle(-1);
     case "tab.move.next": return moveActiveTab(1);
     case "tab.move.prev": return moveActiveTab(-1);
-    case "tab.reopen": return s.reopenClosed();
+    case "tab.reopen": return void s.reopenClosed();
     case "omnibox.focus": return s.focusOmnibox();
     case "nav.reload": return s.reload();
     case "nav.stop": return void (tab.kind === "web" && tab.loading && !s.ws.panes.length && call("view_stop", { label: tabLabel(tab.id) }));
@@ -48,7 +49,7 @@ export function runCommand(name: string, arg?: unknown) {
     case "zoom.in": return zoomActive(1);
     case "zoom.out": return zoomActive(-1);
     case "zoom.reset": return zoomActive(0);
-    case "tab.newRight": case "tab.reload": case "tab.duplicate": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight":
+    case "tab.newRight": case "tab.reload": case "tab.duplicate": case "tab.mute": case "tab.pin": case "tab.closeOthers": case "tab.closeRight": case "tab.closeLeft": case "tab.copy":
       return void tabAction(name, String(arg));
     case "page.find": return void (tab.kind === "web" && openFind(tabLabel(tab.id)));
     case "find.next": return void (tab.kind === "web" && !s.ws.panes.length && findStep(1, tabLabel(tab.id)));
@@ -82,7 +83,7 @@ function goHome() {
   const home = getSettings().startUrl.trim();
   if (s.ws.panes.length) return;
   if (home && getSettings().startup === "page") s.openAddress(home, true);
-  else s.openAddress("", true);
+  else void s.newTab(); // no start page: the New Tab page is home
 }
 
 /** Ctrl+Shift+D: every open page that is not private and not yet bookmarked goes into a new folder. */
@@ -91,7 +92,8 @@ function bookmarkAllTabs() {
   const have = new Set(s.bookmarks.map((b) => b.url.replace(/\/$/, "")));
   const folder = `Open tabs ${new Date().toLocaleDateString()}`;
   const add = s.tabs.filter((t) => t.kind === "web" && isWebUrl(t.url) && !isPrivate(t.id) && !have.has(t.url.replace(/\/$/, "")));
-  if (!add.length) return;
+  if (!add.length) return toast("Every open page is bookmarked already");
+  toast(`${add.length} page${add.length === 1 ? "" : "s"} added to “${folder}”`);
   useApp.setState((st) => ({
     bookmarks: [...st.bookmarks, ...add.map((t) => ({ id: uid(6), title: (t.title || hostOf(t.url)).slice(0, 24), url: t.url, folder }))],
   }));
@@ -149,6 +151,8 @@ export const MOD_LABEL = M;
  * background tab (which starts the download) and close that tab once it has fired.
  */
 export function retryDownload(url: string) {
+  // made by a page out of its own memory: there is nothing to ask for again
+  if (!isWebUrl(url)) return toast("This file was made by the page. Download it from there again.");
   void useApp.getState().newTab({ url, background: true }).then((id) => {
     if (!id) return;
     setTimeout(() => {

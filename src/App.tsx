@@ -1,4 +1,5 @@
 import { isObserved, repeatCommand } from "./lib/keys";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FindBar } from "./components/FindBar";
 import { useEffect } from "react";
 import { MotionRoot } from "./lib/motion";
@@ -21,11 +22,13 @@ import { LeaveDialog } from "./components/LeaveDialog";
 /** T02: the lock wraps the whole app. */
 export default function App() {
   return (
-    <MotionRoot>
-      <LockGate>
-        <Browser />
-      </LockGate>
-    </MotionRoot>
+    <ErrorBoundary>
+      <MotionRoot>
+        <LockGate>
+          <Browser />
+        </LockGate>
+      </MotionRoot>
+    </ErrorBoundary>
   );
 }
 

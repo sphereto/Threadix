@@ -32,6 +32,16 @@ Failures show as annotations on the run. Still only checkable by hand: Google an
 itself, drag and drop into a page, password saving, video full screen, the installer and default browser, and
 how it all feels.
 
+`tests/depth_behaviour.py` checks, in Chromium with a stand-in for Rust: address bar edge cases, private tabs leaving
+nothing behind, reopening tabs in place, Undo, history, downloads, editing bookmarks, and saves that fail or are damaged.
+
+## By hand: everyday features
+
+1. Close a tab in the middle, press Ctrl+Shift+T: it returns to the same place.
+2. In a private tab, Ctrl+click a link: the new tab is private too. History shows nothing from either.
+3. Move a downloaded file in Explorer, come back to Downloads: it says "File moved or deleted".
+4. Open a downloaded PDF in a program that locks it, choose Delete file: you are told it could not be deleted.
+
 ## By hand: extensions and popouts
 
 1. Open uBlock Origin Lite in the Chrome Web Store, choose "Add to Threadix", turn it on, restart. Ads are gone.

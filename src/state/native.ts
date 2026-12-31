@@ -296,12 +296,12 @@ export async function initNative() {
       app().patchTab(r.id, {
         url: rep.url || prev.url,
         title: rep.title || prev.title,
-        favicon: rep.favicon ?? prev.favicon,
+        favicon: rep.favicon ?? (hostOf(rep.url || prev.url) === hostOf(prev.settledUrl ?? prev.url) ? prev.favicon : undefined),
         canBack: rep.canBack,
         canFwd: rep.canFwd,
         settledUrl: rep.url || prev.settledUrl,
       });
-      if (rep.url && rep.url !== prev.url) app().recordVisit(rep.url, rep.title || prev.title);
+      if (rep.url && rep.url !== prev.url && !isPrivate(r.id)) app().recordVisit(rep.url, rep.title || prev.title);
       if (rep.favicon && !isPrivate(r.id)) rememberIcon(rep.url || prev.url, rep.favicon);
     },
   );
@@ -336,9 +336,9 @@ export async function initNative() {
     }
     if (name === "link.open") {
       const now = Date.now();
-      if (!url || now - lastNewWindow < 250) return;
+      if (!url || now - lastNewWindow < 100) return; // a page cannot flood you, and a quick hand is not a flood
       lastNewWindow = now;
-      void app().newTab({ url, background: !!background, after: app().activeId });
+      void app().newTab({ url, background: !!background, after: app().activeId, private: r.kind === "tab" && isPrivate(r.id) });
       return;
     }
     runCommand(name);

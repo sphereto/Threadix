@@ -47,6 +47,9 @@ pub struct Download {
     pub error: Option<String>,
     #[serde(default)]
     pub paused: bool,
+    /// The file is no longer there. Looked up for the interface each time, never saved as true.
+    #[serde(skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
 }
 
 /// What is saved: the list, encrypted, in `downloads.bin`.
@@ -349,6 +352,7 @@ pub fn handle(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
                 finished: None,
                 error: None,
                 paused: false,
+                missing: false,
             };
             guard(&state.active).insert(d.id.clone());
             let recorded = state.list.edit(|doc| {
@@ -494,10 +498,14 @@ pub async fn download_control(
 
 #[tauri::command]
 pub async fn downloads_list(state: State<'_, Downloads>) -> Result<Vec<Download>, String> {
-    state
+    let mut items = state
         .list
         .read(|d| d.items.clone())
-        .ok_or_else(|| "locked".into())
+        .ok_or_else(|| String::from("locked"))?;
+    for d in &mut items {
+        d.missing = d.state == "done" && !Path::new(&d.path).exists();
+    }
+    Ok(items)
 }
 
 fn find(state: &Downloads, id: &str) -> Result<Download, String> {
@@ -530,6 +538,9 @@ pub async fn download_open(state: State<'_, Downloads>, id: String) -> Result<()
 #[tauri::command]
 pub async fn download_reveal(state: State<'_, Downloads>, id: String) -> Result<(), String> {
     let d = find(&state, &id)?;
+    if !Path::new(&d.path).exists() {
+        return Err("The file has been moved or deleted".into());
+    }
     tauri_plugin_opener::reveal_item_in_dir(&d.path).map_err(|e| e.to_string())
 }
 
@@ -540,6 +551,9 @@ pub async fn download_remove(
     id: String,
     delete_file: bool,
 ) -> Result<(), String> {
+    if delete_file {
+        delete_download(&find(&state, &id)?)?;
+    }
     let removed = state
         .list
         .edit(|doc| {
@@ -550,13 +564,23 @@ pub async fn download_remove(
         })
         .ok_or("locked")?;
     if let Some(d) = removed {
-        if delete_file && d.state == "done" {
-            let _ = fs::remove_file(&d.path);
-        }
         state.persist();
         util::emit_ui(&app, "download://removed", json_id(&d.id));
     }
     Ok(())
+}
+
+/// Deletes the file of a finished download. On failure the entry stays, so you can try again.
+fn delete_download(d: &Download) -> Result<(), String> {
+    if d.state != "done" {
+        return Err("This download has not finished".into());
+    }
+    match fs::remove_file(&d.path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err("The file could not be deleted. It may be open in another program.".into())
+        }
+        _ => Ok(()),
+    }
 }
 
 fn json_id(id: &str) -> serde_json::Value {

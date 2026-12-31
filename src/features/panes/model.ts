@@ -163,3 +163,10 @@ export function planLegacyImport(saved: LegacySaved | null | undefined, w: Works
   if (tabs.length === 0 && providers.length === 0) return null;
   return { tabs, active, providers };
 }
+
+/** Pinned tabs stay in front of the others, wherever a tab is dropped. */
+export function clampToPins(tabs: readonly Pick<Tab, "id" | "pinned">[], id: string, to: number): number {
+  const others = tabs.filter((t) => t.id !== id);
+  const pins = others.filter((t) => t.pinned).length;
+  return tabs.find((t) => t.id === id)?.pinned ? Math.max(0, Math.min(to, pins)) : Math.max(pins, Math.min(to, others.length));
+}

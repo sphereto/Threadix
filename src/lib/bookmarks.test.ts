@@ -31,3 +31,8 @@ test("what is exported can be imported again", () => {
   const back = parseBookmarks(exportBookmarks(list));
   assert.deepEqual(back.map((b) => [b.title, b.url, b.folder, b.icon]), list.map((b) => [b.title, b.url, b.folder, b.icon]));
 });
+
+test("reads numbered characters and names split over lines", () => {
+  const [b] = parseBookmarks('<DT><A HREF="https://a.example/">It&#8217;s\n&#x1F600; &#0;</A>');
+  assert.equal(b.title, "It’s\n😀 &#0;");
+});

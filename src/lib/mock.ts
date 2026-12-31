@@ -10,7 +10,7 @@ import type { EngineId } from "../types";
 
 const H = mockHandlers();
 // Browser tests set `__txCalls` before loading; they may also swap a handler to simulate a failure.
-if ((window as any).__txCalls) (window as any).__txHandlers = H;
+if ((window as any).__txCalls) Object.assign(window, { __txHandlers: H, __txEmit: mockEmit });
 const demo = new URLSearchParams(location.search).has("demo");
 const ls = (k: string) => localStorage.getItem("threadix:" + k);
 
@@ -184,6 +184,7 @@ if (demo) {
       tab_open: command(async (w, a) => {
         if (w.tabs.length >= MAX.tabs) throw "Too many tabs are open";
         const t = newTab(await toUrl(a.input ?? ""));
+        if (a.private) t.id = "p" + t.id;
         const at = a.after ? w.tabs.findIndex((x) => x.id === a.after) : -1;
         w.tabs.splice(at < 0 ? w.tabs.length : at + 1, 0, t); // right after its opener, like the backend
         if (a.activate) {

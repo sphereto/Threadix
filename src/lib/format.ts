@@ -41,8 +41,10 @@ export function dayGroup(ts: number, now = Date.now()): string {
   const y = new Date(now);
   y.setDate(y.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return "Yesterday";
-  const diff = (now - ts) / 86400000;
-  return diff < 7 ? "Earlier this week" : "Earlier";
+  if (ts > now) return "Today"; // the clock was set back
+  if ((now - ts) / 86400000 < 7) return "Earlier this week";
+  if (d.getFullYear() !== today.getFullYear()) return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  return d.getMonth() === today.getMonth() ? "Earlier this month" : d.toLocaleDateString(undefined, { month: "long" });
 }
 
 export function duration(seconds: number): string {
@@ -61,11 +63,12 @@ export function memory(b: number): string {
 export const dayKey = (d = new Date()): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-export type FileCategory = "documents" | "images" | "archives" | "other";
+export type FileCategory = "documents" | "images" | "media" | "archives" | "other";
 
 const EXT_LABEL: Record<string, string> = { docx: "DOC", xlsx: "XLS", pptx: "PPT", jpeg: "JPG", html: "HTML", webp: "WEBP" };
 const DOCS = new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "rtf", "odt", "ods", "epub"]);
 const IMGS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "heic", "bmp", "ico", "tiff"]);
+const MEDIA = new Set(["mp4", "mkv", "webm", "mov", "avi", "m4v", "mp3", "wav", "flac", "m4a", "ogg", "opus", "aac"]);
 const ARCH = new Set(["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "dmg", "tgz"]);
 
 export function extOf(name: string): string {
@@ -78,7 +81,7 @@ export const fileBadge = (name: string): string => {
 };
 export function fileCategory(name: string): FileCategory {
   const e = extOf(name);
-  return DOCS.has(e) ? "documents" : IMGS.has(e) ? "images" : ARCH.has(e) ? "archives" : "other";
+  return DOCS.has(e) ? "documents" : IMGS.has(e) ? "images" : MEDIA.has(e) ? "media" : ARCH.has(e) ? "archives" : "other";
 }
 
 export function greeting(name: string, hour = new Date().getHours()): string {

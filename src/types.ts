@@ -113,6 +113,9 @@ export interface ClosedTab {
   url: string;
   title: string;
   ws?: WorkstationState;
+  /** its place in the strip, to go back to */
+  at?: number;
+  pinned?: boolean;
 }
 
 export interface Bookmark {
@@ -162,6 +165,8 @@ export interface Download {
   finished: number | null;
   error: string | null;
   paused?: boolean;
+  /** the file is no longer where it was saved */
+  missing?: boolean;
 }
 
 export interface DayUsage {

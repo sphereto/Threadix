@@ -35,10 +35,10 @@ function DownloadsPopout() {
               key={d.id}
               d={d}
               compact
-              onReveal={() => call("download_reveal", { id: d.id })}
+              onReveal={() => void call("download_reveal", { id: d.id }).catch(() => call("downloads_open_folder"))}
               onRetry={() => sendAction("downloads", "download.retry", d.url)}
               // The pop-up has no message area, so a refused program is shown in its folder instead.
-              onOpen={() => call("download_open", { id: d.id }).catch(() => call("download_reveal", { id: d.id }))}
+              onOpen={() => call("download_open", { id: d.id }).catch(() => call("download_reveal", { id: d.id })).catch(() => call("downloads_open_folder"))}
             />
           ))
         )}
@@ -91,22 +91,25 @@ function SettingsPopout() {
   );
 }
 
-function TabMenu({ data }: { data: { id: string; pinned?: boolean; muted?: boolean; web: boolean } }) {
+function TabMenu({ data }: { data: { id: string; pinned?: boolean; muted?: boolean; web: boolean; closed?: boolean } }) {
   const items = [
     ["tab.newRight", "New tab to the right"],
     ...(data.web ? [["tab.reload", "Reload"]] : []),
     ["tab.duplicate", "Duplicate tab"],
     ["tab.pin", data.pinned ? "Unpin tab" : "Pin tab"],
     ...(data.web ? [["tab.mute", data.muted ? "Unmute tab" : "Mute tab"]] : []),
+    ...(data.web ? [["tab.copy", "Copy address"]] : []),
     ["tab.close", "Close tab"],
     ["tab.closeOthers", "Close other tabs"],
     ["tab.closeRight", "Close tabs to the right"],
+    ["tab.closeLeft", "Close tabs to the left"],
+    ["tab.reopen", "Reopen closed tab"],
   ];
   return (
     <div className="pp">
       <div className="mn" role="menu">
         {items.map(([action, label]) => (
-          <button key={action} className="mi" role="menuitem" onClick={() => sendAction("menu", action, data.id)}>
+          <button key={action} className="mi" role="menuitem" disabled={action === "tab.reopen" && !data.closed} onClick={() => sendAction("menu", action, data.id)}>
             <span>{label}</span>
           </button>
         ))}
@@ -125,6 +128,9 @@ function BookmarkMenu({ data }: { data: { id: string; url: string; title: string
         </button>
         <button className="mi" role="menuitem" onClick={() => sendAction("bookmark", "ws.add", data.url)}>
           <Icon name="split" /> <span>Add to AI workstation</span>
+        </button>
+        <button className="mi" role="menuitem" onClick={() => sendAction("bookmark", "page.bookmarks")}>
+          <Icon name="gear" /> <span>Edit bookmarks…</span>
         </button>
         <button className="mi danger" role="menuitem" onClick={() => sendAction("bookmark", "bookmark.remove", data.id)}>
           <Icon name="trash" /> <span>Remove bookmark</span>
