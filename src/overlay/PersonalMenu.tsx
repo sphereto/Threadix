@@ -5,6 +5,7 @@ import { shortcutText } from "../lib/shortcut-text";
 import { call } from "../lib/tauri";
 import { sendAction } from "../state/overlay";
 import { patchSettings, useSettings } from "../state/settings";
+import { useUpdate } from "../state/update";
 
 export interface PersonalData {
   /** the site of the shown page; none when there is no page to act on */
@@ -40,6 +41,7 @@ function Tile({ icon, label, on, onChange }: { icon: IconName; label: string; on
 /** The menu at the end of the toolbar: you, this page, your things, and the switches used most. */
 export function PersonalMenu({ data = {} }: { data?: PersonalData }) {
   const s = useSettings();
+  const ready = useUpdate((u) => (u.now?.step === "ready" ? u.now.version : null));
   const name = s.userName.trim();
   const zoom = Math.round((data.host ? (s.zoom[data.host] ?? 1) : 1) * 100);
   const step = (cmd: string) => sendAction("settings", cmd, undefined, true);
@@ -54,6 +56,12 @@ export function PersonalMenu({ data = {} }: { data?: PersonalData }) {
           <Icon name="lock" /> {data.guarded ? "Lock" : "Set password"}
         </button>
       </div>
+      {ready && (
+        <div className="pm-u">
+          <span><b>Threadix {ready} is ready</b><small>Your tabs come back after the restart</small></span>
+          <button type="button" className="btn pri" onClick={() => go("update.restart")}>Restart</button>
+        </div>
+      )}
       <div className="scroll">
         <div className="pm-g">
           <Big icon="plus" label="New tab" cmd="tab.new" />

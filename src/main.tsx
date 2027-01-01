@@ -33,6 +33,7 @@ import { initOverlayEvents } from "./state/overlay";
 import { useProfileView, type ProfileView } from "./features/panes/ProfileMenu";
 import { openExtension } from "./pages/ExtensionsPage";
 import { toast } from "./features/panes/toast";
+import { followUpdates, initUpdates, restartToUpdate } from "./state/update";
 import { hydrateSettings, useSettings } from "./state/settings";
 import { readSaved } from "./state/saved";
 import { startPersistence, useApp, type Persisted } from "./state/store";
@@ -86,6 +87,7 @@ async function boot() {
 
   if (surface === "overlay") {
     root.render(<OverlayWindow />);
+    void followUpdates();
     return;
   }
 
@@ -105,6 +107,7 @@ async function boot() {
   configureMonitor();
   await initFocus();
   initPageMenu();
+  void initUpdates();
   initPageDialog();
   await initOverlayEvents((action, data) => {
     const s = useApp.getState();
@@ -121,6 +124,7 @@ async function boot() {
         const button = document.querySelector<HTMLElement>(".ext-btn");
         return button ? void openExtension(String(data), false, button).catch(toast) : undefined;
       }
+      case "update.restart": return restartToUpdate();
       case "lock.now": return void lockNow();
       case "ws.add": return void ensureSessionForUrl(String(data));
       default: return runCommand(action, data);

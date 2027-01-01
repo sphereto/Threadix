@@ -4,6 +4,9 @@ import { call, IS_TAURI } from "../lib/tauri";
 import { ENGINES } from "../lib/url";
 import { Row, Segmented, Swatches, Toggle } from "../components/Controls";
 import { Icon } from "../components/Icon";
+import { toast } from "../features/panes/toast";
+import { updateText } from "../lib/update";
+import { checkForUpdate, restartToUpdate, useUpdate } from "../state/update";
 import { PageHead } from "../components/List";
 import { SHORTCUT_LIST } from "../state/commands";
 import { patchSettings, useSettings } from "../state/settings";
@@ -25,6 +28,7 @@ const SECTIONS: readonly (readonly [string, string])[] = [
 
 export function SettingsPage({ section }: { section?: string }) {
   const s = useSettings();
+  const update = useUpdate((u) => u.now);
   const historyN = useApp((x) => x.history.length);
   const [imported, setImported] = useState("");
   const importHistory = async (file: File | undefined) => {
@@ -46,7 +50,7 @@ export function SettingsPage({ section }: { section?: string }) {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => patchSettings({ [k]: v } as Partial<Settings>);
 
   useEffect(() => {
-    void call<typeof info>("app_info").then((i) => setInfo(i ?? { version: "0.1.0", tauri: "2", os: "browser", arch: "" }));
+    void call<typeof info>("app_info").then((i) => setInfo(i ?? { version: "", tauri: "2", os: "browser", arch: "" }));
   }, []);
 
   const jump = (id: string, smooth = true) => scroller.current?.querySelector(`#sec-${id}`)?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
@@ -251,6 +255,18 @@ export function SettingsPage({ section }: { section?: string }) {
                 <p>A private browser with a multi-pane AI workstation.</p>
               </div>
             </div>
+            <Row title="Updates" hint={updateText(update)}>
+              {update?.step === "ready" ? (
+                <button className="btn pri" onClick={restartToUpdate}>Restart to update</button>
+              ) : update?.step === "available" ? (
+                <button className="btn pri" onClick={() => useApp.getState().openUrl(update.page, { newTab: true })}>Open its page</button>
+              ) : (
+                <button className="btn" disabled={update?.step === "checking" || update?.step === "downloading"} onClick={() => void checkForUpdate().catch(toast)}>Check now</button>
+              )}
+            </Row>
+            <Row title="Check for updates automatically" hint="Asks GitHub every few hours. Nothing about you is sent.">
+              <Toggle label="Check for updates automatically" on={s.autoUpdate} onChange={(v) => set("autoUpdate", v)} />
+            </Row>
           </div>
         </section>
       </div>

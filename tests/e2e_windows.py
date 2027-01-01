@@ -852,6 +852,18 @@ def persistence(app):
     if not check(app, "a password can be set", prepare):
         return
 
+    def updates():
+        app.invoke("update_check")
+        now = app.wait("an answer about updates", lambda: (lambda s: s["step"] not in ("idle", "checking", "downloading") and s)(app.invoke("update_status")), 60)
+        if now["step"] == "failed" and "reach" in now["message"]:
+            note(f"NOT CHECKED: looking for updates, {now['message']}", "warning")
+        elif now["step"] not in ("current", "available") or now["automatic"]:
+            raise Failed(f"this copy was not installed, but: {now}")
+        else:
+            note(f"updates: {now['step']} {now['version'] or ''}")
+
+    check(app, "looks for updates, and never installs one over a copy that was not installed", updates)
+
     def quits():
         ui = app.ui()
         try:

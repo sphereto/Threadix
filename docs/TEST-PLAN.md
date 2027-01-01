@@ -42,6 +42,13 @@ nothing behind, reopening tabs in place, Undo, history, downloads, editing bookm
 3. Move a downloaded file in Explorer, come back to Downloads: it says "File moved or deleted".
 4. Open a downloaded PDF in a program that locks it, choose Delete file: you are told it could not be deleted.
 
+## By hand: updates (needs two releases, see RELEASING.md)
+
+1. Install the older release. Within a minute of starting, ⋮ gets a dot and its menu says the new version is ready.
+2. Sign in to a site, press Restart: a small progress bar, then Threadix is back with your tabs, still signed in.
+3. Settings > About shows the new version and says it is the newest.
+4. With a download running, Restart warns first.
+
 ## By hand: menus and the personal menu
 
 1. Right-click a tab, a bookmark and a page: no empty space at the bottom, icons on the left, keys on the right.

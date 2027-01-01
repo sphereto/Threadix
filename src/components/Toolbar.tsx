@@ -9,6 +9,7 @@ import type { PersonalData } from "../overlay/PersonalMenu";
 import { inSessions, useApp } from "../state/store";
 import { useDownloads, activeDownloads } from "../state/downloads";
 import { openOverlay, useOverlay } from "../state/overlay";
+import { useUpdate } from "../state/update";
 import { Icon } from "./Icon";
 import { Omnibox } from "./Omnibox";
 import { AddExtension, ExtensionButton } from "./ExtensionButton";
@@ -19,6 +20,7 @@ export function Toolbar() {
   const open = useOverlay((s) => s.open);
   const dlRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
+  const ready = useUpdate((s) => s.now?.step === "ready");
   const busy = activeDownloads(downloads).length > 0;
 
   return (
@@ -29,7 +31,7 @@ export function Toolbar() {
       <AddExtension />
       <button
         ref={dlRef}
-        className={`ib dl-btn${busy ? " busy" : ""}`}
+        className={`ib dot-btn dl-btn${busy ? " busy" : ""}`}
         title="Downloads (Ctrl+J)"
         aria-label="Downloads"
         aria-expanded={open === "downloads"}
@@ -43,8 +45,8 @@ export function Toolbar() {
       <LockButton />
       <button
         ref={menuRef}
-        className="ib"
-        title="Menu"
+        className="ib dot-btn"
+        title={ready ? "Menu: an update is ready" : "Menu"}
         aria-label="Menu"
         aria-expanded={open === "settings"}
         style={open === "settings" ? { background: "var(--s3)", color: "var(--tx)" } : undefined}
@@ -56,6 +58,7 @@ export function Toolbar() {
         }}
       >
         <Icon name="dots" />
+        {ready && <span className="dot" />}
       </button>
       <Toast />
       {loading && (

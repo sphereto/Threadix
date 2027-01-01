@@ -36,6 +36,9 @@ threadix-storage = { path = "../crates/storage" }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 sha2 = "0.11"
 base64 = "0.22"
+# Updates: the signature on a downloaded installer, and which version is newer.
+minisign-verify = "0.3"
+semver = { version = "1", features = ["serde"] }
 
 # T07: the Windows idle timer and page suspending. Already in the lockfile through Tauri.
 [target.'cfg(windows)'.dependencies]

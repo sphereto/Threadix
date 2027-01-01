@@ -94,7 +94,17 @@ H.view_snapshot = ({ label }: any) =>
   new URLSearchParams(location.search).has("shots")
     ? `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600"><rect width="960" height="600" fill="#f4f4f6"/><text x="60" y="120" font-size="48">${label}</text></svg>`)}`
     : null;
-H.app_info = () => ({ version: "0.1.0", tauri: "2.13", os: "browser", arch: "preview" });
+// ?update: a newer version arrives when asked for
+let update = { step: "idle", version: null as string | null, percent: 0, message: null as string | null, page: "https://github.com/Sphereto/Threadix/releases/latest", automatic: true, updated: false };
+const setUpdate = (x: Partial<typeof update>) => mockEmit("update://state", (update = { ...update, ...x }));
+H.update_status = () => update;
+H.update_check = () => {
+  if (update.step === "ready") return;
+  setUpdate({ step: "checking" });
+  setTimeout(() => setUpdate(new URLSearchParams(location.search).has("update") ? { step: "ready", version: "9.9.9" } : { step: "current" }), 50);
+};
+H.update_restart = () => null;
+H.app_info = () => ({ version: "0.0.0", tauri: "2.13", os: "browser", arch: "preview" });
 H.app_stats = () => ({ memoryBytes: 412 * 1048576, processes: 6 });
 H.win_toggle_maximize = () => false;
 H.win_is_maximized = () => false;

@@ -36,6 +36,11 @@ fn queue(links: Vec<String>) {
     }
 }
 
+/// Were any given at the start?
+pub fn has_links() -> bool {
+    LINKS.lock().is_ok_and(|l| !l.is_empty())
+}
+
 /// The interface collects them. Refused while locked, so they wait for the unlock.
 #[tauri::command]
 pub fn take_links() -> Vec<String> {
@@ -80,7 +85,7 @@ fn claim(dir: &Path) -> Claim {
 }
 
 /// The folder `Store` will use, worked out before Tauri exists.
-fn data_dir() -> Option<PathBuf> {
+pub fn data_dir() -> Option<PathBuf> {
     crate::portable::data_dir().or_else(|| {
         cfg!(windows)
             .then(|| std::env::var_os("APPDATA"))

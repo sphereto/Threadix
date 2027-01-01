@@ -94,6 +94,9 @@ with sync_playwright() as p:
     pg.get_by_role("button", name="Zoom in").click(); pg.wait_for_timeout(250); pg.get_by_role("button", name="Zoom in").click(); pg.wait_for_timeout(250)
     check("zoom keeps the menu open and shows the new size", pg.get_by_role("button", name="Zoom is 125%").count() == 1, pg.locator(".pm .bgroup").first.inner_text())
     pg.get_by_role("button", name="Zoom is").click(); pg.mouse.click(5, 500); pg.wait_for_timeout(150)
+    check("no word of an update when there is none", pg.locator(".pm-u, .nav [aria-label=Menu] .dot").count() == 0)
+    go(pg, "threadix://settings"); pg.get_by_role("button", name="Check now").click(); pg.wait_for_timeout(300)
+    check("looking for an update says it is the newest", pg.get_by_text("This is the newest version.").count() == 1)
     size = pg.viewport_size
     pg.set_viewport_size({"width": 1000, "height": 520}); pg.wait_for_timeout(200)
     pg.get_by_role("button", name="Menu", exact=True).click(); pg.wait_for_timeout(250)
@@ -124,6 +127,24 @@ with sync_playwright() as p:
     check("an extension's page in the store offers to add it", pg.get_by_role("button", name="Add to Threadix").count() == 1)
     pg.get_by_role("button", name="Add to Threadix").click(); pg.wait_for_timeout(300)
     check("a failed add says why and stays put", pg.get_by_text("only be added on Windows").count() == 1 and pg.locator(".add-ext").count() == 1)
+
+    # an update that is there
+    pg = b.new_page(viewport={"width": 1280, "height": 860})
+    pg.add_init_script("window.__txCalls = []")
+    pg.goto(URL + "&update"); pg.wait_for_timeout(900)
+    go(pg, "threadix://settings"); pg.get_by_role("button", name="Check now").click(); pg.wait_for_timeout(300)
+    check("an update that is ready can be installed from Settings", pg.get_by_role("button", name="Restart to update").count() == 1)
+    check("the menu button carries a dot", pg.locator(".nav [aria-label=Menu] .dot").count() == 1)
+    pg.evaluate("window.__done = 0; window.__txHandlers.update_restart = () => { window.__done++ }; 0")
+    pg.get_by_role("button", name="Menu", exact=True).click(); pg.wait_for_timeout(300)
+    check("the menu says which version is ready", pg.get_by_text("Threadix 9.9.9 is ready").count() == 1)
+    shot = os.environ.get("THREADIX_MENU_SHOT")
+    if shot:
+        pg.screenshot(path=shot)
+    pg.get_by_role("button", name="Restart", exact=True).click(); pg.wait_for_timeout(200)
+    check("with a download running, Restart warns first", pg.evaluate("window.__done") == 0 and pg.get_by_text("Restarting will stop a download").count() == 1)
+    pg.get_by_role("button", name="Restart to update").click(); pg.wait_for_timeout(200)
+    check("pressed again, it restarts", pg.evaluate("window.__done") == 1)
 
     check("no script errors", not errors, errors)
     b.close()

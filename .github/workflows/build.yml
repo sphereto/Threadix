@@ -31,6 +31,8 @@ jobs:
       # One compile produces both: the installer bundles the same exe the portable zip contains.
       - name: Build exe and installer
         run: npm run tauri -- build --bundles nsis
+        env:
+          THREADIX_UPDATE_KEY: ${{ vars.UPDATE_PUBLIC_KEY }} # empty: a copy that never updates itself
 
       - name: Package portable zip
         shell: pwsh

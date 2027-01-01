@@ -25,6 +25,8 @@ jobs:
           python: "true"
       - name: Build the exe and its installer (quick profile)
         run: npm run tauri -- build --bundles nsis -- --profile ci
+        env:
+          THREADIX_UPDATE_KEY: ${{ vars.UPDATE_PUBLIC_KEY }} # empty: a copy that never updates itself
 
       - name: Package the portable zip
         shell: pwsh

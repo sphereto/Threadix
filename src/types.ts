@@ -26,6 +26,7 @@ export interface Settings {
   weatherOk: boolean; // asked once before the first weather or place search
   paneCount: 2 | 3 | 4;
   syncScroll: boolean;
+  autoUpdate: boolean; // look for new versions and download them
   searchEngine: EngineId;
   searchSuggestions: boolean; // ask Google for suggestions while typing in the address bar
   startup: "restore" | "newtab" | "page";
@@ -57,6 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   zoom: {},
   paneCount: 3,
   syncScroll: false,
+  autoUpdate: true,
   searchEngine: "google",
   searchSuggestions: true,
   startup: "restore",

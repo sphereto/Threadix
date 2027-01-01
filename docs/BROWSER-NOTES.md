@@ -181,7 +181,7 @@ Serve it with `python3 tests/e2e-native/slow_server.py` (port 8743), point a tab
   work normally.
 - Windows and macOS are the primary targets. Linux works (WebKitGTK) but multiwebview there is the least mature;
   on Linux every popup becomes a tab (WebKitGTK reports no window size), and popout transparency needs a compositor.
-- Not included yet: several windows, tab groups, sync, automatic updates.
+- Not included yet: several windows, tab groups, sync. Updates: see RELEASING.md.
 
 ## Extensions
 

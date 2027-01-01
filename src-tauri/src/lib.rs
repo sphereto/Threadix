@@ -28,6 +28,7 @@ mod single; // T07: one running copy per data folder
 mod sitedata; // T10: localStorage and IndexedDB kept across a lock, listed and cleared
 mod store;
 mod trackers; // T08: blocks requests to tracking hosts at the network
+mod update; // new versions, from our own releases
 mod util;
 mod vault; // T05: saved logins, engine data wipe, lock/exit hooks
 mod views;
@@ -159,6 +160,9 @@ pub fn run() {
     if !single::first_instance() {
         return; // before anything below, which deletes the running copy's engine folder
     }
+    if update::install_waiting() {
+        return; // the installer starts Threadix again
+    }
     portable::prepare();
     vault::prepare(); // T05: engine working folder outside the data folder (after portable)
 
@@ -241,6 +245,9 @@ pub fn run() {
             app::win_is_maximized,
             app::open_external,
             app::app_quit,
+            update::update_status,
+            update::update_check,
+            update::update_restart,
             // ---- threads add new commands here ----
             security::security_status,
             security::security_setup,
@@ -278,5 +285,6 @@ pub fn run() {
             window_state::on_run_event(app, &event);
             monitor::on_run_event(&event);
             vault::on_run_event(app, &event);
+            update::on_run_event(&event);
         });
 }

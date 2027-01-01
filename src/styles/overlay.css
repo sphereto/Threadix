@@ -51,3 +51,7 @@ html.overlay, html.overlay body, html.overlay #root { background: transparent; }
 .pm-t.on .i { color: var(--tx); }
 .pm .sg { margin-top: var(--sp-3); }
 .pm-ac { display: flex; align-items: center; justify-content: space-between; height: var(--h-md); margin-top: var(--sp-3); font-size: var(--fs-sm); }
+.pm-u { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); padding: var(--sp-4); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--ac) 22%, var(--s1)); }
+.pm-u b, .pm-u small { display: block; }
+.pm-u b { font-weight: var(--fw-medium); font-size: var(--fs-sm); }
+.pm-u small { color: var(--tx2); font-size: var(--fs-xs); }

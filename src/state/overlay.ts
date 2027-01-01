@@ -8,7 +8,7 @@ export type OverlayView = "downloads" | "settings" | "menu" | "bookmark" | "cont
 /** Panel sizes; the window adds a 16px shadow margin on the sides and 28px at the bottom. */
 const SIZE: Record<OverlayView, { w: number; h: number }> = {
   downloads: { w: 412, h: 440 },
-  settings: { w: 392, h: 720 }, // the most it needs: a panel is only as tall as what is in it
+  settings: { w: 392, h: 784 }, // the most it needs: a panel is only as tall as what is in it
   menu: { w: 292, h: 0 }, // height computed from item count
   bookmark: { w: 268, h: 0 },
   context: { w: 292, h: 0 },
