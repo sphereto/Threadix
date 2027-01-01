@@ -391,13 +391,18 @@ def add_extension(folder):
             "manifest_version": 3, "name": "Threadix test", "version": "1.0",
             "key": EXT_KEY, "action": {"default_popup": "popup.html"},
             "permissions": ["declarativeNetRequest", "storage", "tabs"],
+            "options_page": "options.html", "background": {"service_worker": "sw.js"},
             "declarative_net_request": {"rule_resources": [{"id": "r", "enabled": True, "path": "rules.json"}]},
             "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["mark.js"]}],
         }),
         "rules.json": json.dumps([{"id": 1, "priority": 1, "action": {"type": "block"},
                                    "condition": {"urlFilter": "/ext-blocked.js", "resourceTypes": ["script"]}}]),
         "popup.html": "<!doctype html><p id=hi>popup</p><a id=out href='https://example.com/'>out</a>",
-        "mark.js": "document.documentElement.dataset.ext = 'on'",
+        "options.html": "<!doctype html><p id=options>options</p>",
+        "mark.js": "document.documentElement.dataset.ext = 'on';"
+                   "chrome.runtime.onMessage.addListener((m, s, answer) => { if (m === 'where') answer(location.href) })",
+        "sw.js": "chrome.runtime.onMessage.addListener((m, s, answer) => { if (m !== 'current') return;"
+                 "chrome.tabs.query({active: true, currentWindow: true}).then((t) => answer(t.map((x) => x.url).join(' '))); return true })",
     }
     for name, text in files.items():
         with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
@@ -902,13 +907,14 @@ def persistence(app):
         return next((x for x in app.invoke("extensions_info")["items"] if x["name"] == name), None)
 
     def open_popup(title, ext_id):
+        old = {t["targetId"] for t in app.targets()}  # one that is still open makes way for the new one
         app.ui().click(".ext-btn")
         menu = app.page("the extensions menu", lambda pg: UI_HOST in pg.url and pg.get_by_role("menuitem", name=title).count() > 0, 10)
         menu.get_by_role("menuitem", name=title).click()
 
         def there():
             seen = app.targets()
-            mine = [t for t in seen if t["url"].startswith(f"chrome-extension://{ext_id}/") and t["type"] not in ("service_worker", "background_page")]
+            mine = [t for t in seen if t["targetId"] not in old and t["url"].startswith(f"chrome-extension://{ext_id}/") and t["type"] not in ("service_worker", "background_page")]
             if mine:
                 return mine[0]
             said = app.ui().locator(".toast").all_inner_texts()
@@ -928,11 +934,58 @@ def persistence(app):
         app.wait("the popup's own page", lambda: app.evaluate_in(found, "!!document.querySelector('#hi')"), 5)
         if app.evaluate_in(found, "typeof chrome.storage?.local?.get") != "function":
             raise Failed("its page has no extension functions")
-        # what an extension is told about the page you are on: for information, not a pass or a fail
-        seen = app.evaluate_in(found, "chrome.tabs ? chrome.tabs.query({active: true}).then(t => JSON.stringify(t.map(x => x.url)), String) : 'no chrome.tabs'")
-        note(f"a popup is a {found['type']} to the engine; chrome.tabs in it says: {seen}")
 
     check(app, "an extension's popup opens from the toolbar", popup)
+
+    ASK = "chrome.tabs.query({active: true, currentWindow: true}).then(t => t.map(x => x.url).join(' '))"
+
+    def right_tab():
+        first, second = app.url_base + "/ext-first", app.url_base + "/ext-second"
+        app.go(first)
+        app.ui().keyboard.press("Control+t")
+        app.wait("a new tab", lambda: app.ui().locator(".tab.on", has_text="New Tab").count() == 1, 10)
+        found = open_popup("Threadix test", EXT_ID)
+        got = app.evaluate_in(found, ASK)
+        if got != "chrome://newtab/":
+            raise Failed(f"on the New Tab page it was told: {got}")
+        app.go(second)
+        found = open_popup("Threadix test", EXT_ID)
+        got = app.evaluate_in(found, ASK)
+        if got != second:
+            raise Failed(f"told {got}, expected {second}")
+        # the way a password manager reaches the page it fills in
+        got = app.evaluate_in(found, "chrome.tabs.query({active: true, currentWindow: true}).then(t => chrome.tabs.sendMessage(t[0].id, 'where'))")
+        if got != second:
+            raise Failed(f"its message reached {got}, expected {second}")
+        every = app.evaluate_in(found, "chrome.tabs.query({}).then(t => t.map(x => x.url).join(' '))")
+        if first not in every or "tauri.localhost" in every:
+            raise Failed(f"all tabs: {every}")
+        # its background part has no window of ours: for information, not a pass or a fail
+        try:
+            seen = app.evaluate_in(found, "Promise.race([chrome.runtime.sendMessage('current'), new Promise(r => setTimeout(r, 3000, 'no answer'))])")
+        except Exception as e:
+            seen = str(e)[:200]
+        note(f"an extension's background part is told the current tab is: {seen}")
+
+    check(app, "an extension acts on the page you are looking at", right_tab)
+
+    def popup_does():
+        made = app.url_base + "/ext-made"
+        found = open_popup("Threadix test", EXT_ID)
+        app.evaluate_in(found, f"void chrome.tabs.create({{url: '{made}'}})")
+        app.web(made)
+        app.wait("the popup to go", lambda: len(windows_of(app.proc.pid)) == 1, 10)
+        found = open_popup("Threadix test", EXT_ID)
+        app.evaluate_in(found, "void setTimeout(() => window.close(), 100)")
+        app.wait("the popup to close itself", lambda: len(windows_of(app.proc.pid)) == 1, 10)
+        found = open_popup("Threadix test", EXT_ID)
+        app.evaluate_in(found, "void chrome.runtime.openOptionsPage()")
+        shown = lambda: [t for t in app.targets() if t["url"] == f"chrome-extension://{EXT_ID}/options.html"]
+        page = app.wait("its settings window", shown, 10)[0]
+        app.evaluate_in(page, "void setTimeout(() => window.close(), 100)")
+        app.wait("its settings window to close", lambda: len(windows_of(app.proc.pid)) == 1, 10)
+
+    check(app, "a popup can open a tab, open its settings and close itself", popup_does)
 
     store = {"tried": False}
 

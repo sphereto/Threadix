@@ -6,7 +6,8 @@ import { messageOf } from "../features/panes/toast";
 import { describeAccess } from "../lib/store-page";
 import { call } from "../lib/tauri";
 import { changeExtension, loadExtensions, useExtensions, type Extension } from "../state/extensions";
-import { useApp } from "../state/store";
+import { tabLabel } from "../state/native";
+import { inSessions, useApp } from "../state/store";
 
 const STORE = "https://chromewebstore.google.com/category/extensions";
 
@@ -115,5 +116,9 @@ export function ExtensionsPage() {
 
 export function openExtension(name: string, options: boolean, anchor: HTMLElement) {
   const r = anchor.getBoundingClientRect();
-  return call("extension_open", { name, options, right: Math.round(r.right), top: Math.round(r.bottom + 6) });
+  const s = useApp.getState();
+  const page = s.activeTab();
+  // the page it may act on: none on a screen of ours or beside AI panes. A private one is left out by the other side.
+  const tab = page.kind === "web" && !inSessions(s) ? tabLabel(page.id) : null;
+  return call("extension_open", { name, options, right: Math.round(r.right), top: Math.round(r.bottom + 6), tab });
 }

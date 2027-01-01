@@ -19,6 +19,9 @@ use crate::{extensions, util, vault};
 
 const PREFIX: &str = "ext-";
 const POPUP: &str = "ext-popup-";
+const PAGE: &str = "ext-page-";
+/// Where scripts/extension.js goes to close its window.
+const CLOSE: &str = "https://threadix.invalid/close";
 const WIDTH: f64 = 400.0;
 const HEIGHT: f64 = 600.0; // the tallest Chrome allows
 
@@ -147,35 +150,77 @@ impl Drop for Opening {
     }
 }
 
-/// `right` and `top`: the corner to open under, in the main window, in logical pixels.
-#[tauri::command]
-pub async fn extension_open(
-    app: AppHandle,
-    name: String,
-    options: bool,
-    right: f64,
-    top: f64,
-) -> Result<(), String> {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let which = if options { "options" } else { "popup" };
-    let page = extensions::page(&name, which).ok_or("That extension has no such page")?;
-    let main = app.get_window("main").ok_or("main window missing")?;
-    close_where(&app, POPUP);
-    let _opening = (!options).then(|| {
-        OPENING.store(true, Ordering::SeqCst);
-        *SHOWN.lock().unwrap() = None;
-        Opening
-    });
-    let prefix = if options { "ext-options-" } else { POPUP };
-    let label = format!("{prefix}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+/// Settings pages and popped-out windows open at once, so a page can't cover the screen with them.
+const MOST_WINDOWS: usize = 5;
 
-    let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(page.clone()))
+/// What an extension's page is told about the page you are on.
+fn script(popup: bool, url: Option<&Url>) -> String {
+    let at = json!({ "popup": popup, "url": url.map(Url::as_str) });
+    format!("({})({at});", INIT_JS.trim_end())
+}
+
+const INIT_JS: &str = include_str!("../scripts/extension.js");
+
+/// Only an ordinary tab: an extension runs in the shared profile, and must not learn what is open
+/// in a private tab or in an isolated session.
+fn may_know(label: &str) -> bool {
+    label.starts_with("tab-") && !label.starts_with("tab-p")
+}
+
+/// Another of the extension's own pages, in a normal window. Makes way for it, as in Chrome.
+fn to_window(app: &AppHandle, page: Url) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let open = app.webview_windows();
+        if open.keys().filter(|l| l.starts_with(PAGE)).count() < MOST_WINDOWS
+            && show_page(&app, &page).is_ok()
+        {
+            close_where(&app, POPUP);
+        }
+    });
+}
+
+fn show_page(app: &AppHandle, page: &Url) -> Result<(), String> {
+    builder(app, page, PAGE, script(false, None))?
+        .inner_size(900.0, 700.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+    unless_locked(app)
+}
+
+/// The lock may have come while a window was being made.
+fn unless_locked(app: &AppHandle) -> Result<(), String> {
+    if app
+        .try_state::<crate::security::Security>()
+        .is_some_and(|s| s.is_unlocked())
+    {
+        return Ok(());
+    }
+    close_all(app);
+    Err("locked".into())
+}
+
+/// What every window of an extension has in common.
+fn builder<'a>(
+    app: &'a AppHandle,
+    page: &Url,
+    prefix: &str,
+    script: String,
+) -> Result<WebviewWindowBuilder<'a, tauri::Wry, AppHandle>, String> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let label = format!("{prefix}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(page.clone()))
         .title("Threadix")
         .additional_browser_args(util::BROWSER_ARGS)
         .browser_extensions_enabled(true) // it is running, so every view has this
+        .initialization_script(script)
         .on_navigation({
             let (app, page) = (app.clone(), page.clone());
             move |url| {
+                if url.as_str() == CLOSE {
+                    close_where(&app, &label);
+                    return false;
+                }
                 let stays = same_extension(&page, url) || url.as_str() == "about:blank";
                 if !stays {
                     to_tab(&app, url);
@@ -184,9 +229,13 @@ pub async fn extension_open(
             }
         })
         .on_new_window({
-            let app = app.clone();
+            let (app, page) = (app.clone(), page.clone());
             move |url, _| {
-                to_tab(&app, &url);
+                if same_extension(&page, &url) {
+                    to_window(&app, url);
+                } else {
+                    to_tab(&app, &url);
+                }
                 NewWindowResponse::Deny
             }
         })
@@ -194,46 +243,61 @@ pub async fn extension_open(
             let app = app.clone();
             move |_, event| crate::downloads::handle(&app, event)
         });
-    builder = if options {
-        builder.inner_size(900.0, 700.0)
-    } else {
-        builder
-            .inner_size(WIDTH, HEIGHT)
-            .decorations(false)
-            .resizable(false)
-            .skip_taskbar(true)
-            .visible(false)
-    };
     if let Some(dir) = vault::work_dir() {
         builder = builder.data_directory(dir.to_path_buf());
     }
     #[cfg(windows)]
     {
+        let main = app.get_window("main").ok_or("main window missing")?;
         builder = builder.owner_raw(main.hwnd().map_err(|e| e.to_string())?);
     }
-    let window = builder.build().map_err(|e| e.to_string())?;
-    if !options {
-        let origin = main.inner_position().map_err(|e| e.to_string())?;
-        let scale = main.scale_factor().map_err(|e| e.to_string())?;
-        let left = (right - WIDTH).max(0.0);
-        let at = PhysicalPosition::new(
-            (f64::from(origin.x) + left * scale).round() as i32,
-            (f64::from(origin.y) + top * scale).round() as i32,
-        );
-        window.set_position(at).map_err(|e| e.to_string())?;
-        window.show().map_err(|e| e.to_string())?;
-        *SHOWN.lock().unwrap() = Some(Instant::now());
-        let _ = window.set_focus();
+    Ok(builder)
+}
+
+/// `right` and `top`: the corner to open under, in the main window, in logical pixels.
+/// `tab`: the view of the page on screen, if one is.
+#[tauri::command]
+pub async fn extension_open(
+    app: AppHandle,
+    name: String,
+    options: bool,
+    right: f64,
+    top: f64,
+    tab: Option<String>,
+) -> Result<(), String> {
+    let which = if options { "options" } else { "popup" };
+    let page = extensions::page(&name, which).ok_or("That extension has no such page")?;
+    let main = app.get_window("main").ok_or("main window missing")?;
+    close_where(&app, POPUP);
+    if options {
+        return show_page(&app, &page);
     }
-    // The lock may have come while the window was being made.
-    if !app
-        .try_state::<crate::security::Security>()
-        .is_some_and(|s| s.is_unlocked())
-    {
-        close_all(&app);
-        return Err("locked".into());
-    }
-    Ok(())
+    OPENING.store(true, Ordering::SeqCst);
+    *SHOWN.lock().unwrap() = None;
+    let _opening = Opening;
+    let url = tab
+        .filter(|l| may_know(l))
+        .and_then(|l| app.get_webview(&l)?.url().ok());
+    let window = builder(&app, &page, POPUP, script(true, url.as_ref()))?
+        .inner_size(WIDTH, HEIGHT)
+        .decorations(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let origin = main.inner_position().map_err(|e| e.to_string())?;
+    let scale = main.scale_factor().map_err(|e| e.to_string())?;
+    let left = (right - WIDTH).max(0.0);
+    let at = PhysicalPosition::new(
+        (f64::from(origin.x) + left * scale).round() as i32,
+        (f64::from(origin.y) + top * scale).round() as i32,
+    );
+    window.set_position(at).map_err(|e| e.to_string())?;
+    window.show().map_err(|e| e.to_string())?;
+    *SHOWN.lock().unwrap() = Some(Instant::now());
+    let _ = window.set_focus();
+    unless_locked(&app)
 }
 
 #[cfg(test)]
@@ -248,6 +312,19 @@ mod tests {
         assert_eq!(on_blur(Some(early), false, true), OnBlur::TakeBack);
         assert_eq!(on_blur(Some(early), false, false), OnBlur::Close); // another program
         assert_eq!(on_blur(Some(late), false, true), OnBlur::Close);
+    }
+
+    #[test]
+    fn is_told_of_an_ordinary_tab_only() {
+        assert!(may_know("tab-12ab"));
+        for other in ["tab-p12ab", "pane-iso-1", "ui", "overlay", "ext-popup-1"] {
+            assert!(!may_know(other), "{other}");
+        }
+        let url = Url::parse("https://a.example/?q='\"</script>").unwrap();
+        let told = script(true, Some(&url));
+        assert!(told.contains(r#""popup":true"#) && told.ends_with(");"));
+        assert!(script(true, None).contains(r#""url":null"#));
+        assert!(INIT_JS.contains(CLOSE));
     }
 
     #[test]

@@ -54,6 +54,8 @@ nothing behind, reopening tabs in place, Undo, history, downloads, editing bookm
 
 1. Open uBlock Origin Lite in the Chrome Web Store, choose "Add to Threadix", turn it on, restart. Ads are gone.
 2. Do the same with Bitwarden. Sign in from its popup, then try filling a login on a page.
+   Have three sites open: the popup must offer the login for the one on screen. On a private tab it must offer none.
+   Its pop-out button and its settings open a window of their own.
 3. Rest the pointer on a tab while a video plays: the video does not blink, and typing still reaches the page.
 4. Open the profiles menu over a page: the page stays visible.
 5. Lock while an extension's popup is open: it closes.
