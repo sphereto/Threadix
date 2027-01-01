@@ -189,6 +189,10 @@ Serve it with `python3 tests/e2e-native/slow_server.py` (port 8743), point a tab
   downloaded and moves in at the next start. `extensions.json` says which are off and which are to go.
   Every change waits for a restart: the engine holds the files of what is running, and all views must
   agree on whether extensions are on (`extensions.rs`).
+- They are loaded once per profile, before its first page. Loading one again restarts it and cuts it off
+  from every open page, so a view never does that for itself.
+- A background part gets `scripts/extension.js` too: at start its folder is given `threadix-worker.js`,
+  which runs that and then the extension's own worker. It is told the page shown last is the current one.
 - Packages come only from the Chrome Web Store, over HTTPS. The header must be about the extension that
   was asked for; the signature is not checked (`crx.rs`). The store's key is written into the manifest so
   the extension keeps its real id.

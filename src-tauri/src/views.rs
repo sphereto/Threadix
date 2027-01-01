@@ -136,13 +136,27 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             .and_then(|v| v.jar(id))
             .is_some_and(|saved| !saved.is_empty());
     }
-    let first = if priming {
+    // Extensions are in place before a page loads, so it has them from its first moment. A session's
+    // profile only exists once its view does, which then starts on a blank page for them too.
+    let pool = match &target {
+        Target::Isolated(id) => format!("session {id}"),
+        _ if private => "private".into(),
+        _ => "tabs".into(),
+    };
+    if pool == "tabs" {
+        crate::extensions::ready_for_tabs(&app).await;
+    }
+    if private {
+        crate::extensions::forget_private(&app, &label);
+    }
+    let blank = priming || crate::extensions::wanted(&pool);
+    let first = if blank {
         Url::parse("about:blank").map_err(|e| e.to_string())?
     } else {
         url.clone()
     };
     // The blank page the logins are put in front of is not something the interface should hear about.
-    let hide_blank = Arc::new(priming);
+    let hide_blank = Arc::new(blank);
 
     let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(first))
         .initialization_script(content::init_script(&app, &label))
@@ -250,8 +264,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         builder = builder.profile_identifier(bytes);
     }
 
-    // the page's profile gets the extensions; the other views only agree that they are on
-    builder = crate::extensions::apply(builder, true);
+    builder = crate::extensions::apply(builder);
     let webview = window
         .add_child(
             builder,
@@ -272,6 +285,10 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
     crate::page_dialogs::attach(&app, &webview); // UI stage 2
     crate::load_errors::attach(&app, &webview); // UI stage 3
     crate::find::attach(&app, &webview); // UI stage 4
+    if !args.visible {
+        let _ = webview.hide();
+    }
+    crate::extensions::ready(webview.clone(), pool).await;
     if let Target::Isolated(id) = &target {
         // Saved logins first (off the main thread: this is an async command), then the address.
         if priming {
@@ -285,16 +302,13 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             let _ = webview.close();
             return Err("That session no longer exists".into());
         }
-        if priming {
-            if let Err(e) = webview.navigate(url) {
-                // Left in place it would stay blank: the next attempt would find it and stop there.
-                let _ = webview.close();
-                return Err(e.to_string());
-            }
-        }
     }
-    if !args.visible {
-        let _ = webview.hide();
+    if blank {
+        if let Err(e) = webview.navigate(url) {
+            // Left in place it would stay blank: the next attempt would find it and stop there.
+            let _ = webview.close();
+            return Err(e.to_string());
+        }
     }
     Ok(())
 }

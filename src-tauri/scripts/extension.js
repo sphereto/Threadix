@@ -1,6 +1,7 @@
-// Runs first in an extension's own window. To the engine every view of Threadix is a window of its own with one active
+// Runs first in an extension's own window, and in its background part (extensions.rs puts it there). To the engine every view of Threadix is a window of its own with one active
 // tab, the interface and the popup included, so an extension asking for "the current tab" could be given any of them.
 // Here it is given the page you are looking at.
+// `at.background`: no window, and nobody to say which page you are on, so it is the one shown last.
 // `at.popup`: the page under the toolbar button. `at.url`: the page you are on, or null when it has no business there.
 (function (at) {
   "use strict";
@@ -25,6 +26,7 @@
 
   let known = null; // the page may move on while the popup is open: it is still that tab
   function pick(all) {
+    if (at.background) return all.filter((t) => !/^chrome-extension:/.test(t.url || "")).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0] || null;
     if (known !== null) {
       const still = all.find((t) => t.id === known);
       if (still) return still;
@@ -68,7 +70,7 @@
 
   function fix(api) {
     const { tabs, windows, runtime } = api;
-    if (at.popup && tabs && tabs.query) {
+    if ((at.popup || at.background) && tabs && tabs.query) {
       const real = tabs.query.bind(tabs);
       put(tabs, "query", both(async (q) => {
         const { active, highlighted, currentWindow, lastFocusedWindow, windowId, ...rest } = q || {};
@@ -84,6 +86,7 @@
       }));
       put(tabs, "getCurrent", both(() => undefined)); // a popup is in no tab
     }
+    if (at.background) return; // what follows needs a window
     if (tabs) put(tabs, "create", both((p) => open((p && p.url) || "about:blank")));
     if (windows) {
       put(windows, "create", both((p) => {
@@ -102,6 +105,7 @@
   }
 
   for (const api of new Set([globalThis.chrome, globalThis.browser])) if (api) fix(api);
+  if (at.background) return;
   // the engine would take the page away and leave its empty window
   put(window, "close", () => void (location.href = CLOSE));
 })

@@ -972,14 +972,24 @@ def persistence(app):
         every = app.evaluate_in(found, "chrome.tabs.query({}).then(t => t.map(x => x.url).join(' '))")
         if first not in every or "tauri.localhost" in every:
             raise Failed(f"all tabs: {every}")
-        # its background part has no window of ours: for information, not a pass or a fail
-        try:
-            seen = app.evaluate_in(found, "Promise.race([chrome.runtime.sendMessage('current'), new Promise(r => setTimeout(r, 3000, 'no answer'))])")
-        except Exception as e:
-            seen = str(e)[:200]
-        note(f"an extension's background part is told the current tab is: {seen}")
 
     check(app, "an extension acts on the page you are looking at", right_tab)
+
+    def background():
+        first, second = app.url_base + "/ext-first", app.url_base + "/ext-second"
+        found = open_popup("Threadix test", EXT_ID)
+        asks = "Promise.race([chrome.runtime.sendMessage('current'), new Promise(r => setTimeout(r, 5000, 'no answer'))])"
+        got = app.evaluate_in(found, asks)
+        if got != second:
+            raise Failed(f"told {got}, expected {second}")
+        # does the engine notice when you go back to an older tab? For information, not a pass or a fail
+        app.ui().keyboard.press("Control+1")
+        time.sleep(1.5)
+        found = open_popup("Threadix test", EXT_ID)
+        here, got = app.evaluate_in(found, ASK), app.evaluate_in(found, asks)
+        note(f"after going back to {here}, an extension's background part is told: {got}", "notice" if here == got else "warning")
+
+    check(app, "an extension's background part is told the page, not its own popup", background)
 
     def popup_does():
         made = app.url_base + "/ext-made"

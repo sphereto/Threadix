@@ -106,7 +106,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let app = handle.clone();
             move |_wv, event| downloads::handle(&app, event)
         });
-    ui = extensions::apply(ui, false);
+    ui = extensions::apply(ui);
     // T06: every page gets the engine's working folder in code (an administrator run ignores the
     // environment variable). `views.rs` does the same for tabs and sessions; `overlay.rs` still needs it.
     if let Some(dir) = vault::work_dir() {

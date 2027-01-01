@@ -11,11 +11,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{Condvar, LazyLock, Mutex, OnceLock},
+    time::Duration,
 };
-use tauri::{webview::WebviewBuilder, Wry};
+use tauri::{webview::WebviewBuilder, AppHandle, Manager, Webview, Wry};
 
 use crate::crx;
 
@@ -236,6 +237,9 @@ impl Extensions {
         let (found, stray) = scan(&on);
         // The engine wrapper hands the engine every entry, and a stray file stops pages opening.
         if stray.is_none() {
+            for name in &found {
+                let _ = wire_background(&on.join(name)); // as it was, if that fails
+            }
             this.running = found;
         }
         this
@@ -367,23 +371,198 @@ impl Extensions {
     }
 }
 
+const SHIM: &str = "threadix-tabs.js";
+const WORKER: &str = "threadix-worker.js";
+
+/// An extension's background part has no window of ours to run a script in, so its folder gets one:
+/// a worker that runs scripts/extension.js and then the extension's own. It lies beside the original,
+/// which finds its other files from there. A new version from the store replaces the whole folder.
+fn wire_background(dir: &Path) -> Option<()> {
+    let manifest = dir.join("manifest.json");
+    let mut m = crx::read_json(&manifest)?;
+    let worker = m["background"]["service_worker"].as_str()?.to_string();
+    let shim = format!(
+        "({})({{ background: true }});\n",
+        include_str!("../scripts/extension.js").trim_end()
+    );
+    let write =
+        |to: &Path, text: &str| threadix_storage::fsutil::atomic_write(to, text.as_bytes()).ok();
+    let path = worker.trim_start_matches("./").trim_start_matches('/');
+    let (folder, file) = match path.rsplit_once('/') {
+        Some((folder, file)) => (format!("{folder}/"), file),
+        None => (String::new(), path),
+    };
+    if file == WORKER {
+        return write(&dir.join(SHIM), &shim); // done before; the script may be newer
+    }
+    if path.split('/').any(|p| p == "..") || !dir.join(path).is_file() {
+        return None;
+    }
+    let own = Value::from(format!("./{file}"));
+    let text = if m["background"]["type"] == "module" {
+        format!("import \"/{SHIM}\";\nimport {own};\n")
+    } else {
+        format!("importScripts(\"/{SHIM}\");\nimportScripts({own});\n")
+    };
+    write(&dir.join(SHIM), &shim)?;
+    write(&dir.join(format!("{folder}{WORKER}")), &text)?;
+    m["background"]["service_worker"] = Value::from(format!("{folder}{WORKER}"));
+    write(&manifest, &serde_json::to_string_pretty(&m).ok()?)
+}
+
 /// Call before any page view exists.
 pub fn init(data: &Path) {
     let _ = STATE.set(Extensions::start(data));
 }
 
-/// Applies the start-up decision to a view. `load`: this view's profile should have them.
-pub fn apply(builder: WebviewBuilder<Wry>, load: bool) -> WebviewBuilder<Wry> {
-    match STATE.get() {
-        Some(s) if !s.running.is_empty() => {
-            let builder = builder.browser_extensions_enabled(true);
-            if load {
-                builder.extensions_path(s.on_dir())
-            } else {
-                builder
-            }
+/// Every view must agree on whether there are extensions, whichever profile it is in.
+pub fn apply(builder: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> {
+    builder.browser_extensions_enabled(any())
+}
+
+fn any() -> bool {
+    STATE.get().is_some_and(|s| !s.running.is_empty())
+}
+
+// ---- into the engine -----------------------------------------------------------------------------
+
+/// How long a page waits for them. They load in a fraction of this; a page without them beats none.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// How many are still loading, by profile. A profile that is listed is never given them again:
+/// adding one that is there reloads it, which cuts it off from every page that is open.
+#[derive(Default)]
+struct Loading {
+    left: Mutex<HashMap<String, usize>>,
+    done: Condvar,
+}
+
+static LOADING: LazyLock<Loading> = LazyLock::new(Loading::default);
+
+impl Loading {
+    /// True for the first caller, who then has to load `count`.
+    fn claim(&self, profile: &str, count: usize) -> bool {
+        let mut left = self.left.lock().unwrap_or_else(|e| e.into_inner());
+        if left.contains_key(profile) {
+            return false;
         }
-        _ => builder,
+        left.insert(profile.into(), count);
+        true
+    }
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn one_done(&self, profile: &str) {
+        let mut left = self.left.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = left.get_mut(profile) {
+            *n = n.saturating_sub(1);
+        }
+        self.done.notify_all();
+    }
+    fn wait(&self, profile: &str, patience: Duration) {
+        let left = self.left.lock().unwrap_or_else(|e| e.into_inner());
+        drop(
+            self.done
+                .wait_timeout_while(left, patience, |l| l.get(profile).is_some_and(|n| *n > 0)),
+        );
+    }
+}
+
+/// Is there anything to load into `profile` before its first page?
+pub fn wanted(profile: &str) -> bool {
+    any()
+        && !LOADING
+            .left
+            .lock()
+            .is_ok_and(|left| left.contains_key(profile))
+}
+
+/// Loads them into the profile `host` is in, once, and waits until they are there, so that the page
+/// that comes next has them from its first moment. Not on the main thread: it does the loading.
+pub async fn ready(host: Webview, profile: String) {
+    let Some(s) = STATE.get().filter(|_| any()) else {
+        return;
+    };
+    let folders: Vec<PathBuf> = s.running.iter().map(|n| s.on_dir().join(n)).collect();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        if LOADING.claim(&profile, folders.len()) {
+            engine::add(&host, folders, &profile);
+        }
+        LOADING.wait(&profile, PATIENCE);
+    })
+    .await;
+}
+
+/// The profile every ordinary tab shares. The interface is in it too, so it can take them before
+/// there is a tab.
+pub async fn ready_for_tabs(app: &AppHandle) {
+    if let Some(ui) = app.get_webview("ui") {
+        ready(ui, "tabs".into()).await;
+    }
+}
+
+/// The private profile is gone when its last page closes, so the next one starts over.
+pub fn forget_private(app: &AppHandle, but: &str) {
+    if !app
+        .webviews()
+        .keys()
+        .any(|l| l.starts_with("tab-p") && l != but)
+    {
+        if let Ok(mut left) = LOADING.left.lock() {
+            left.remove("private");
+        }
+    }
+}
+
+#[cfg(windows)]
+mod engine {
+    #![allow(unsafe_code)]
+    use super::{PathBuf, Webview, LOADING};
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::{ICoreWebView2Profile7, ICoreWebView2_13},
+        ProfileAddBrowserExtensionCompletedHandler,
+    };
+    use windows_core::{Interface, HSTRING};
+
+    pub(super) fn add(host: &Webview, folders: Vec<PathBuf>, profile: &str) {
+        let (count, name) = (folders.len(), profile.to_string());
+        let sent = host.with_webview(move |platform| {
+            // SAFETY: `with_webview` runs this on the thread that owns the controller; every call
+            // is on objects the engine hands us.
+            let profile = unsafe {
+                platform
+                    .controller()
+                    .CoreWebView2()
+                    .and_then(|c| c.cast::<ICoreWebView2_13>())
+                    .and_then(|c| c.Profile())
+                    .and_then(|p| p.cast::<ICoreWebView2Profile7>())
+            };
+            for folder in folders {
+                let of = name.clone();
+                let handler =
+                    ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |_, _| {
+                        LOADING.one_done(&of);
+                        Ok(())
+                    }));
+                let path = HSTRING::from(folder.as_path());
+                // SAFETY: as above; both arguments outlive the call.
+                let asked = profile
+                    .as_ref()
+                    .is_ok_and(|p| unsafe { p.AddBrowserExtension(&path, &handler) }.is_ok());
+                if !asked {
+                    LOADING.one_done(&name); // nothing will answer
+                }
+            }
+        });
+        if sent.is_err() {
+            (0..count).for_each(|_| LOADING.one_done(profile));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod engine {
+    use super::{PathBuf, Webview, LOADING};
+    pub(super) fn add(_: &Webview, folders: Vec<PathBuf>, profile: &str) {
+        folders.iter().for_each(|_| LOADING.one_done(profile));
     }
 }
 
@@ -551,6 +730,68 @@ mod tests {
         assert!(s.plan().remove.is_empty() && s.plan().off.is_empty());
         assert!(s.change("b", |_| ()).is_err());
         assert!(s.change("../a", |_| ()).is_err());
+    }
+
+    #[test]
+    fn the_background_part_gets_our_script_first_and_only_once() {
+        let d = tempfile::tempdir().unwrap();
+        let read = |p: &str| std::fs::read_to_string(d.path().join(p)).unwrap();
+        let set = |background: &str| {
+            let m = format!(r#"{{"manifest_version":3,"name":"n","version":"1"{background}}}"#);
+            std::fs::write(d.path().join("manifest.json"), m).unwrap();
+        };
+        std::fs::create_dir(d.path().join("js")).unwrap();
+        std::fs::write(d.path().join("js/sw.js"), "own").unwrap();
+
+        set(r#","background":{"service_worker":"/js/sw.js"}"#);
+        wire_background(d.path()).unwrap();
+        let first = (read("manifest.json"), read("js/threadix-worker.js"));
+        assert!(first.0.contains("js/threadix-worker.js"));
+        assert_eq!(
+            first.1,
+            "importScripts(\"/threadix-tabs.js\");\nimportScripts(\"./sw.js\");\n"
+        );
+        assert!(read(SHIM).ends_with("({ background: true });\n"));
+        wire_background(d.path()).unwrap();
+        assert_eq!(
+            first,
+            (read("manifest.json"), read("js/threadix-worker.js"))
+        );
+        assert_eq!(read("js/sw.js"), "own");
+
+        set(r#","background":{"service_worker":"js/sw.js","type":"module"}"#);
+        wire_background(d.path()).unwrap();
+        assert!(read("js/threadix-worker.js").ends_with("import \"./sw.js\";\n"));
+
+        for odd in [
+            "",
+            r#","background":{"service_worker":"gone.js"}"#,
+            r#","background":{"service_worker":"../x/sw.js"}"#,
+        ] {
+            set(odd);
+            let before = read("manifest.json");
+            assert!(wire_background(d.path()).is_none());
+            assert_eq!(read("manifest.json"), before);
+        }
+    }
+
+    #[test]
+    fn a_profile_loads_them_once_and_a_page_waits_for_that() {
+        let l = Loading::default();
+        let soon = Duration::from_millis(20);
+        l.wait("tabs", soon); // nothing is loading
+        assert!(l.claim("tabs", 2) && !l.claim("tabs", 2) && l.claim("session a", 1));
+        l.one_done("tabs");
+        let t = std::time::Instant::now();
+        l.wait("tabs", soon);
+        assert!(t.elapsed() >= soon, "one is still on its way");
+        std::thread::scope(|s| {
+            s.spawn(|| l.one_done("tabs"));
+            l.wait("tabs", Duration::from_secs(20));
+        });
+        assert!(t.elapsed() < Duration::from_secs(10));
+        l.one_done("tabs"); // an answer too many is harmless
+        assert!(!l.claim("tabs", 2));
     }
 
     #[test]

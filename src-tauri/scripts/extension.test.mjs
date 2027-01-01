@@ -89,3 +89,16 @@ test("an extension without tab functions still starts", () => {
   const ctx = vm.createContext({ chrome: {}, location: { href: ME }, window: {}, URL, Set, Promise });
   vm.runInContext(`(${SRC.trim()})({"popup":true,"url":null})`, ctx);
 });
+
+test("the background part is given the page shown last, never Threadix or an extension's own page", async () => {
+  const list = [tab(1, "http://tauri.localhost/", { lastAccessed: 99 }), tab(3, "https://a.example/", { lastAccessed: 5 }), tab(4, "https://b.example/", { lastAccessed: 9 }), tab(5, ME, { lastAccessed: 50 })];
+  const location = { href: "chrome-extension://abc/sw.js" };
+  const create = () => {};
+  const chrome = { tabs: { create, query: async () => list }, runtime: {} };
+  const ctx = vm.createContext({ chrome, location, URL, Set, Promise }); // a worker has no window
+  vm.runInContext(`(${SRC.trim()})({ background: true })`, ctx);
+  assert.deepEqual(ids(await chrome.tabs.query({ active: true, currentWindow: true })), [4]);
+  assert.equal(chrome.tabs.create, create);
+  list.splice(1, 2);
+  assert.deepEqual(ids(await chrome.tabs.query({ active: true })), [-1]);
+});
