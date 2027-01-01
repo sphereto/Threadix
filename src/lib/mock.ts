@@ -85,6 +85,8 @@ H.extension_set = ({ name, on }: any) => (EXT.items.forEach((x) => x.name === na
 H.extension_remove = ({ name }: any) => ((EXT.items = EXT.items.filter((x) => x.name !== name)), extNow());
 H.extension_open = () => null;
 H.extensions_open_folder = () => null;
+/** `?slow`: a page takes a while to open, as it does while extensions load. */
+H.view_create = () => (new URLSearchParams(location.search).has("slow") ? new Promise((done) => setTimeout(done, 2500)) : undefined);
 H.view_unsaved = () => new URLSearchParams(location.search).has("unsaved");
 H.open_default_apps = () => null;
 // The browser preview has no network or native pages: a few fixed suggestions, no picture.

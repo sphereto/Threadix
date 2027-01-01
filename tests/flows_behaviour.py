@@ -58,6 +58,14 @@ with sync_playwright() as p:
         go(pg, where)
         bad = rings(pg)
         check(f"every focused control has a ring: {where}", not bad, bad)
+
+    pg.goto(URL + "&slow"); pg.wait_for_timeout(1000)
+    pg.evaluate("window.__txCalls = []")
+    pg.keyboard.press("Control+t"); pg.wait_for_timeout(200)
+    go(pg, "https://first.example/"); go(pg, "https://second.example/"); go(pg, "https://third.example/")
+    sent = "window.__txCalls.filter((c) => c.cmd === 'view_create' || c.cmd === 'view_navigate').map((c) => c.cmd + ' ' + (c.args.url ?? c.args.args.url))"
+    early = pg.evaluate(sent); pg.wait_for_timeout(2500)
+    check("an address typed while the page is still opening is not lost", early == ["view_create https://first.example/"] and pg.evaluate(sent) == early + ["view_navigate https://third.example/"], (early, pg.evaluate(sent)))
     check("no script errors", not errors, errors)
 
 print("FAILED" if failed else "ALL PASSED")

@@ -11,7 +11,8 @@ reinstalled by hand. Anyone who has it and its password can make updates your co
 It needs a terminal. Without a computer, use one in the browser: on the repository's page, **Code > Codespaces > Create
 codespace on main** (GitHub includes free hours).
 
-1. Run this and choose a password when it asks:
+1. Run this. Answer `y` if it asks to install something, then choose a password. Nothing shows while you type it, and
+   it asks twice:
 
    ```bash
    npx @tauri-apps/cli@2 signer generate -w ~/threadix.key
@@ -20,14 +21,14 @@ codespace on main** (GitHub includes free hours).
 2. Show the private key, and then the public one:
 
    ```bash
-   cat ~/threadix.key
+   cat ~/threadix.key; echo
    ```
 
    ```bash
-   cat ~/threadix.key.pub
+   cat ~/threadix.key.pub; echo
    ```
 
-3. Save both, and the password, in your password manager. Never put the private one in the repository, an issue or a chat.
+3. Each is one long line; copy all of it and nothing else. Save both, and the password, in your password manager. Never put the private one in the repository, an issue or a chat.
 4. In the repository, open **Settings > Secrets and variables > Actions**:
    - tab **Secrets**, New repository secret: `UPDATE_PRIVATE_KEY`, the private key
    - tab **Secrets**, New repository secret: `UPDATE_KEY_PASSWORD`, the password

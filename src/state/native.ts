@@ -40,6 +40,8 @@ export const paneLabel = (id: string) => `pane-iso-${id}`;
 const slots = new Map<string, HTMLElement>();
 const created = new Set<string>();
 const creating = new Set<string>();
+/** Where a page was sent while it was still being made, which can take seconds (extensions and sign-ins load first). */
+const next = new Map<string, string>();
 /** Slots whose page was refused. Not retried until the slot is opened again. */
 const failed = new Set<string>();
 const sent = new Map<string, string>();
@@ -109,6 +111,9 @@ async function createView(label: string, want: Wanted, x: number, y: number, w: 
   } finally {
     creating.delete(label);
   }
+  const url = next.get(label);
+  next.delete(label);
+  if (url && url !== want.url) void navigateView(label, url);
   if (pendingFocus === label) {
     pendingFocus = null;
     void call("view_focus", { label });
@@ -198,6 +203,7 @@ async function flushOnce() {
 
 export function navigateView(label: string, url: string) {
   if (created.has(label)) return call("view_navigate", { label, url });
+  if (creating.has(label)) next.set(label, url);
 }
 
 /** Send JS to a pane's page (prompt broadcast). */
