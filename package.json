@@ -20,13 +20,13 @@
     "@fontsource/geist-sans": "^5.2.0",
     "@tauri-apps/api": "^2.9.0",
     "motion": "^15.0.3",
-    "react": "^18.3.1",
+    "react": "^19.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^5.0.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.9.0",
-    "@types/react": "^18.3.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "~5.7.2",
