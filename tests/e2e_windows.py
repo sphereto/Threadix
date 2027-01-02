@@ -712,9 +712,9 @@ def run(app, base):
         app.go(base + "/opens-closes").evaluate("url => setTimeout(() => window.open(url), 800)", base + "/closes")
         app.detach()
         time.sleep(2.5)
-        page = app.web(base + "/closes")
         before = app.tab_count()
-        page.evaluate("setTimeout(() => window.close(), 800)")
+        # looked up last: every look at the app, counting tabs too, makes earlier pages unusable
+        app.web(base + "/closes").evaluate("setTimeout(() => window.close(), 800)")
         app.detach()
         app.wait("its tab to close", lambda: app.tab_count() == before - 1, 15)
 
