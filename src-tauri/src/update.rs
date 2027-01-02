@@ -210,12 +210,34 @@ enum AtStart {
     Install(PathBuf),
 }
 
+/// Empties the folder. The note goes first, so that what is left without it is never used or told
+/// about again. False: the installer is still there, as Windows keeps a program that is running.
+fn clean_up(dir: &Path) -> bool {
+    let _ = fs::remove_file(dir.join("update.json"));
+    let _ = fs::remove_dir_all(dir);
+    !dir.exists()
+}
+
+/// The installer starts Threadix as the last thing it does, so it is still running at that moment.
+fn clean_up_later(dir: PathBuf) {
+    std::thread::spawn(move || {
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            // a note: a newer one was downloaded in the meantime
+            if pending(&dir).is_some() || clean_up(&dir) {
+                return;
+            }
+        }
+    });
+}
+
 fn at_start(dir: &Path, key: &str, current: &Version) -> AtStart {
     let Some(mut p) = pending(dir) else {
+        clean_up(dir); // left from before
         return AtStart::Nothing;
     };
     if p.version <= *current {
-        let _ = fs::remove_dir_all(dir);
+        clean_up(dir);
         return if p.tried && p.version == *current {
             AtStart::JustUpdated
         } else {
@@ -253,7 +275,12 @@ pub fn install_waiting() -> bool {
     if single::has_links() {
         return false;
     }
-    match at_start(&folder(&data), key, &current()) {
+    let dir = folder(&data);
+    let found = at_start(&dir, key, &current());
+    if dir.exists() && pending(&dir).is_none() {
+        clean_up_later(dir);
+    }
+    match found {
         AtStart::Nothing => false,
         AtStart::JustUpdated => {
             UPDATED.store(true, Ordering::SeqCst);

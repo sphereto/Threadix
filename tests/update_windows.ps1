@@ -46,4 +46,7 @@ while ((Get-Date) -lt $until) {
   }
 }
 Get-ChildItem $updates -ErrorAction SilentlyContinue | Out-Host
-Fail "$last did not become $Version. Windows lists $(Installed)"
+Get-Process threadix, setup, explorer -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, StartTime, Path | Out-Host
+$running = [bool](Get-Process threadix -ErrorAction SilentlyContinue)
+$note = Test-Path (Join-Path $updates "update.json")
+Fail "$last did not become $Version. Windows lists $(Installed), Threadix running: $running, note still there: $note"

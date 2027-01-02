@@ -89,6 +89,34 @@ fn a_start_after_the_update_says_so_once_and_cleans_up() {
     assert_eq!(at_start(d.path(), KEY, &v("99.0.0")), AtStart::Nothing);
 }
 
+#[cfg(windows)]
+#[test]
+fn an_installer_that_is_still_running_is_cleaned_up_once_it_ends() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let d = waiting();
+    at_start(d.path(), KEY, &v("0.2.0"));
+    // as Windows holds a running program: others may read it, not delete it
+    let running = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(d.path().join("setup.exe"))
+        .unwrap();
+    assert_eq!(at_start(d.path(), KEY, &v("99.0.0")), AtStart::JustUpdated);
+    assert!(d.path().join("setup.exe").exists());
+    // said once, even if it is started again before the installer has ended
+    assert_eq!(at_start(d.path(), KEY, &v("99.0.0")), AtStart::Nothing);
+    clean_up_later(d.path().into());
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    drop(running);
+    for _ in 0..50 {
+        if !d.path().exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("the installer was left behind");
+}
+
 #[test]
 fn nothing_else_lying_there_is_ever_run() {
     let old = v("0.2.0");
