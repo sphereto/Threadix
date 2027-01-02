@@ -127,8 +127,6 @@ class Site(BaseHTTPRequestHandler):
             body += b"<iframe src='/inside'></iframe>"
         if self.path.startswith("/child"):
             body += CHILD
-        if self.path == "/closes":
-            body += b"<button id=done onclick='window.close()'>done</button>"
         if self.path == "/find":
             body += b"<p>zebra one</p><p>zebra two</p><p>zebra three</p>"
         self.send_response(200)
@@ -709,10 +707,15 @@ def run(app, base):
     check(app, "a sign-in window opens, answers the page that opened it, and closes itself", sign_in)
 
     def closes_itself():
-        app.go(base + "/opener").evaluate("url => setTimeout(() => window.open(url), 300)", base + "/closes")
+        # A page of its own: an earlier check left "/opener" open in a hidden tab, and only the page you are
+        # looking at may open anything. With the debugger gone, as in the other checks of this kind.
+        app.go(base + "/opens-closes").evaluate("url => setTimeout(() => window.open(url), 800)", base + "/closes")
+        app.detach()
+        time.sleep(2.5)
         page = app.web(base + "/closes")
         before = app.tab_count()
-        page.click("#done")
+        page.evaluate("setTimeout(() => window.close(), 800)")
+        app.detach()
         app.wait("its tab to close", lambda: app.tab_count() == before - 1, 15)
 
     check(app, "a page that closes itself closes its tab", closes_itself)
