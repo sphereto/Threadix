@@ -69,6 +69,15 @@ WATCHED = b"""<div style="height:5000px"></div><script>
 addEventListener('keydown', e => fetch('/event/key-' + e.key));
 addEventListener('scroll', () => fetch('/event/scroll' + location.pathname + '/' + Math.round(scrollY)));
 </script>"""
+# a sign-in window: it reports back to the page that opened it, and closes itself
+SIGN_IN = b"""<script>
+addEventListener('message', e => fetch('/event/heard-' + e.data));
+const signIn = name => { window.child = window.open('/' + name, name, 'width=420,height=320'); if (!child) fetch('/event/no-window'); };
+</script>"""
+CHILD = b"""<script>
+if (opener) opener.postMessage(location.pathname.slice(1), '*');
+if (location.pathname === '/child') setTimeout(close, 1500);
+</script>"""
 events = []  # (path after /event/, when)
 
 
@@ -112,6 +121,14 @@ class Site(BaseHTTPRequestHandler):
             body += WATCHED
         if self.path == "/draft":
             body += b"<script>window.onbeforeunload = () => 'unsaved'</script>"
+        if self.path == "/signin":
+            body += SIGN_IN
+        if self.path == "/framed":  # like Google with a YouTube frame in it, or a page with a captcha
+            body += b"<iframe src='/inside'></iframe>"
+        if self.path.startswith("/child"):
+            body += CHILD
+        if self.path == "/closes":
+            body += b"<button id=done onclick='window.close()'>done</button>"
         if self.path == "/find":
             body += b"<p>zebra one</p><p>zebra two</p><p>zebra three</p>"
         self.send_response(200)
@@ -469,6 +486,15 @@ def run(app, base):
 
     check(app, "Enter in the address bar loads the page in the same tab", lambda: same_tab(app, base))
 
+    def tab_name():
+        app.go(base + "/framed")
+        time.sleep(2)
+        name = app.ui().locator(".tab.on").inner_text().strip()
+        if name != "framed":
+            raise Failed(f"the tab is called {name!r}, not 'framed'")
+
+    check(app, "something embedded in a page does not rename its tab", tab_name)
+
     def new_tab_link(path):
         def fn():
             app.go(base + path)
@@ -672,6 +698,24 @@ def run(app, base):
 
     check(app, "a blank window that redirects becomes a tab (Gmail links)", blank_first("written"))
     check(app, "a blank window sent to an address becomes a tab", blank_first("located"))
+
+    def sign_in():
+        before = app.tab_count()
+        open_child(app, base, "child")
+        app.wait("it to close itself", lambda: not child_pages(app), 15)
+        if app.tab_count() != before:
+            raise Failed("the sign-in window became a tab")
+
+    check(app, "a sign-in window opens, answers the page that opened it, and closes itself", sign_in)
+
+    def closes_itself():
+        app.go(base + "/opener").evaluate("url => setTimeout(() => window.open(url), 300)", base + "/closes")
+        page = app.web(base + "/closes")
+        before = app.tab_count()
+        page.click("#done")
+        app.wait("its tab to close", lambda: app.tab_count() == before - 1, 15)
+
+    check(app, "a page that closes itself closes its tab", closes_itself)
     real_key_checks(app, (("typing reaches the page after it has loaded", lambda: typing(app, base)),
                           ("a new tab opens while the page is busy", lambda: while_busy(app, base))))
 
@@ -685,6 +729,24 @@ def run(app, base):
     # Last: panes give the engine more profiles, which changes how the debugger can attach.
     real_key_checks(app, (("Ctrl+Shift+A in a page opens the AI panes", lambda: panes(app, base)),))
     check(app, "open AI panes scroll together only when asked to", lambda: panes_scroll(app, base))
+
+
+def child_pages(app):
+    return [pg.url for pg in app.pages() if "/child" in pg.url]
+
+
+def open_child(app, base, name):
+    events.clear()
+    # with the debugger gone, so only the app and the engine take part
+    app.go(base + "/signin").evaluate(f"setTimeout(() => signIn('{name}'), 800)")
+    app.detach()
+
+    def heard():
+        if any(what == "no-window" for what, _ in events):
+            raise Failed("window.open gave the page nothing")
+        return any(what == "heard-" + name for what, _ in events)
+
+    app.wait("the page to hear from the window it opened", heard, 20)
 
 
 class NoKeys(Exception):
@@ -851,6 +913,17 @@ def persistence(app):
 
     if not check(app, "a password can be set", prepare):
         return
+
+    def lock_closes_windows():
+        open_child(app, app.url_base, "child-stays")
+        app.wait("the sign-in window", lambda: child_pages(app), 10)
+        app.ui().evaluate("() => void window.__TAURI_INTERNALS__.invoke('security_lock')")
+        app.ui(LOCK, timeout=15)
+        app.wait("the sign-in window to go", lambda: not child_pages(app), 15)
+        app.ui(LOCK).keyboard.type(PIN)
+        app.ui()
+
+    check(app, "locking closes a sign-in window", lock_closes_windows)
 
     def updates():
         app.invoke("update_check")

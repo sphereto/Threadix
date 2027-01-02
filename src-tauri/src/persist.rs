@@ -143,11 +143,19 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq> Persisted<T>
         let (mut value, source) = match self.file.load_with_source(key) {
             Ok(v) => v,
             Err(Error::Corrupt(_)) => {
-                self.file.set_aside();
-                self.note(format!(
-                    "Your saved {} could not be read, so a new one was started. The old file was kept as .damaged.",
-                    self.what
-                ));
+                if self.file.set_aside() {
+                    self.note(format!(
+                        "Your saved {} could not be read, so a new one was started. The old file was kept as .damaged.",
+                        self.what
+                    ));
+                } else {
+                    // still in its place: saving would write over the only copy
+                    self.blocked.store(true, Ordering::SeqCst);
+                    self.note(format!(
+                        "Your saved {} could not be read or moved out of the way, so nothing is saved over it.",
+                        self.what
+                    ));
+                }
                 (T::default(), Source::Fresh)
             }
             Err(e) => {

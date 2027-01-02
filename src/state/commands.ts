@@ -97,7 +97,7 @@ function bookmarkAllTabs() {
   if (!add.length) return toast("Every open page is bookmarked already");
   toast(`${add.length} page${add.length === 1 ? "" : "s"} added to “${folder}”`);
   useApp.setState((st) => ({
-    bookmarks: [...st.bookmarks, ...add.map((t) => ({ id: uid(6), title: (t.title || hostOf(t.url)).slice(0, 24), url: t.url, folder }))],
+    bookmarks: [...st.bookmarks, ...add.map((t) => ({ id: uid(6), title: (t.title || hostOf(t.url)).slice(0, 200), url: t.url, folder }))],
   }));
 }
 

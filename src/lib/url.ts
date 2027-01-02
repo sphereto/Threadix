@@ -35,10 +35,14 @@ export type Resolved =
 // letters of any alphabet: münchen.de is an address too
 const HOST_RE = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}])?\.)+(\p{L}[\p{L}\p{M}]+|xn--[a-z0-9-]+)(:\d{1,5})?([/?#].*)?$/iu;
 const LOCAL_RE = /^(?:localhost|(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?!$|[:/?#])|(?=$|[:/?#]))){4}|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#].*)?$/i;
+/** Names that only exist on your own network, where hardly anything has a certificate. */
+const OWN_RE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:local|localhost)(?::\d{1,5})?(?:[/?#].*)?$/i;
 /** A machine on your own network, by its bare name: only with a port or a slash at the end, as in Chrome. */
 const NEARBY_RE = /^[a-z](?:[a-z0-9-]*[a-z0-9])?(?::\d{2,5}(?:[/?#].*)?|\/)$/i;
 /** Endings of files, not of sites. "notes.txt" is something to search for, "notes.txt/a" is not. */
 const FILE_ENDINGS = new Set("txt js mjs ts tsx jsx json xml yml yaml toml ini css scss html htm php cpp hpp java kt csv tsv log doc docx xls xlsx ppt pptx pdf png jpg jpeg gif svg webp bmp ico mp3 wav flac mkv avi exe msi dll bat dmg iso rar gz tar bak tmp cfg conf lock wasm ipynb".split(" "));
+/** A file on this computer, or a script: not a place to go, and nobody else's business, so not a search either. */
+const HERE_RE = /^(?:(?:file|javascript|vbscript|data|blob):\S|[a-z]:[\\/]|\\\\[^\s\\])/i;
 /** "@bing cats": this one search, somewhere else. */
 const ENGINE_RE = /^@(google|bing|brave|duckduckgo|ddg)\s+(\S.*)$/i;
 
@@ -48,9 +52,11 @@ export function searchUrl(query: string, engine: EngineId): string {
   return ENGINES[engine].url.replace("%s", () => encodeURIComponent(whole));
 }
 
+/** `null`: nothing to go to. */
 export function resolveInput(raw: string, engine: EngineId): Resolved | null {
   const text = raw.trim();
   if (!text) return null;
+  if (HERE_RE.test(text)) return null;
   const lower = text.toLowerCase();
   const page = lower.replace(/\/+$/, "");
   if (Object.keys(INTERNAL).includes(page)) return { type: "internal", kind: INTERNAL[page] };
@@ -65,7 +71,7 @@ export function resolveInput(raw: string, engine: EngineId): Resolved | null {
   }
   if (lower === "about:blank") return { type: "url", url: "about:blank" };
   if (!/\s/.test(text)) {
-    if (LOCAL_RE.test(text)) return { type: "url", url: normalize("http://" + text) };
+    if (LOCAL_RE.test(text) || OWN_RE.test(text)) return { type: "url", url: normalize("http://" + text) };
     const site = HOST_RE.exec(text);
     if (site && (site[2] || site[3] || !FILE_ENDINGS.has(site[1].toLowerCase()))) return { type: "url", url: normalize("https://" + text) };
     if (NEARBY_RE.test(text)) return { type: "url", url: normalize("http://" + text) };
@@ -83,6 +89,14 @@ function normalize(u: string): string {
 
 export function isWebUrl(u: string): boolean {
   return /^https?:\/\//i.test(u);
+}
+
+export function sameOrigin(a: string, b: string | undefined): boolean {
+  try {
+    return !!b && new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
 }
 
 export function hostOf(u: string): string {

@@ -1,5 +1,8 @@
 import { flushHome } from "./home";
-import { dismissToast, toast } from "../features/panes/toast";
+import { dismissToast, messageOf, toast } from "../features/panes/toast";
+import { useLock } from "../features/lock";
+import { useProblems } from "../features/status/problems";
+import { savedText } from "../lib/fit";
 import { isPrivate } from "../lib/private";
 import { create } from "zustand";
 import { call } from "../lib/tauri";
@@ -21,6 +24,10 @@ type InternalKind = Exclude<TabKind, "web" | "newtab" | "workstation">;
 /** Tabs opened by one press. */
 const MAX_AT_ONCE = 20;
 export const MAX_HISTORY = 3000;
+/** Longer addresses carry data, not a place to come back to. */
+const MAX_VISIT_URL = 4096;
+/** The counters change all the time and matter little: they alone are written out this often. */
+const COUNTERS_EVERY = 5 * 60_000;
 const MAX_NOTICES = 100;
 const MAX_CLOSED = 50;
 
@@ -78,6 +85,11 @@ export function flushAllTabSyncs() {
   for (const id of [...syncTimers.keys()]) flushTabSync(id);
 }
 
+/** Typed something that is neither an address nor a search. */
+function nowhere(input: string) {
+  if (input.trim()) toast("Threadix opens web pages, not files or scripts from this computer. It was not sent anywhere.");
+}
+
 interface Omnibox {
   focused: boolean;
   value: string;
@@ -102,6 +114,8 @@ export interface AppState extends Persisted {
   /** bumps when the broadcast prompt should take keyboard focus */
   promptNonce: number;
   omni: Omnibox;
+  /** typed in the address bar and not yet used, by tab: it stays while you look at the page or another tab */
+  drafts: Record<string, string>;
   omniNonce: number;
   /** bumps when a native page view should grab keyboard focus */
   pageFocusNonce: number;
@@ -163,6 +177,8 @@ export interface AppState extends Persisted {
   addUsage(seconds: number, trackers: number): void;
 
   setOmni(p: Partial<Omnibox>): void;
+  /** No text forgets it. */
+  setTyped(id: string, text?: string): void;
   focusOmnibox(): void;
   setBlocker(key: string, on: boolean): void;
 }
@@ -183,6 +199,7 @@ export const useApp = create<AppState>((set, get) => ({
   broadcast: { draft: "", off: [] },
   promptNonce: 0,
   omni: { focused: false, value: "", dirty: false, sel: 0 },
+  drafts: {},
   omniNonce: 0,
   pageFocusNonce: 0,
   blockers: [],
@@ -278,16 +295,20 @@ export const useApp = create<AppState>((set, get) => ({
     if (at < 0) return false; // closed some other way while you were being asked
     clearTimeout(syncTimers.get(id));
     syncTimers.delete(id);
+    const here = get().activeId;
     // The page's native view is closed by the view manager once the tab has left the workspace.
     const w = await tryWs("tab_close", { id });
     if (!w) return false;
+    get().setTyped(id);
     // only now: a tab that could not be closed is not a closed tab
     if (tab.kind !== "newtab" && !isPrivate(id)) {
       const gone: ClosedTab = { kind: tab.kind, url: tab.url, title: tab.title, at, pinned: tab.pinned };
       set((s) => ({ closed: [gone, ...s.closed].slice(0, MAX_CLOSED) }));
     }
     if (inSessions(get())) return true;
-    set((s) => ({ pageFocusNonce: s.pageFocusNonce + 1 }));
+    // the address bar belonged to the closed tab: let it show the one you are on now
+    const moved = get().activeId !== here;
+    set((s) => ({ pageFocusNonce: s.pageFocusNonce + 1, ...(moved ? { omni: { ...s.omni, focused: false, dirty: false } } : {}) }));
     if (get().activeTab().kind === "newtab") get().focusOmnibox();
     return true;
   },
@@ -331,6 +352,9 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   patchTab(id, patch) {
+    const s = get();
+    // As in Chrome: a new address replaces what was typed, except while you are typing it.
+    if (patch.url !== undefined && s.drafts[id] && !(s.omni.focused && s.activeId === id) && s.tabs.find((t) => t.id === id)?.url !== patch.url) s.setTyped(id);
     set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
     if ("url" in patch || "title" in patch || "kind" in patch) scheduleTabSync(id);
   },
@@ -340,8 +364,9 @@ export const useApp = create<AppState>((set, get) => ({
     const tab = s.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     const r = resolveInput(input, getSettings().searchEngine);
-    if (!r) return;
+    if (!r) return nowhere(input);
     get().activate(tabId);
+    get().setTyped(tabId);
     set((st) => ({ omni: { ...st.omni, focused: false, dirty: false, value: "" } }));
     if (r.type === "internal") {
       if (r.kind === "workstation") void get().openWorkstation();
@@ -352,7 +377,7 @@ export const useApp = create<AppState>((set, get) => ({
     const url = r.url;
     if (tab.kind === "web" && hasView(tabLabel(tab.id))) {
       get().patchTab(tabId, { url, loading: true, title: titleFromUrl(url) });
-      void navigateView(tabLabel(tab.id), url);
+      void navigateView(tabLabel(tab.id), url, tab.loading);
     } else {
       // newtab / settings / downloads / not-yet-created web tab becomes a web tab in place
       get().patchTab(tabId, { kind: "web", url, loading: true, title: titleFromUrl(url), favicon: undefined, canBack: false, canFwd: false });
@@ -373,7 +398,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   openAddress(input, here = false) {
     const r = resolveInput(input, getSettings().searchEngine);
-    if (!r) return;
+    if (!r) return nowhere(input);
     set((st) => ({ omni: { ...st.omni, focused: false, dirty: false, value: "" } }));
     if (r.type === "internal") {
       if (r.kind === "workstation") void get().openWorkstation();
@@ -532,7 +557,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   recordVisit(url, title) {
-    if (!isWebUrl(url) || !getSettings().recordHistory) return;
+    if (!isWebUrl(url) || url.length > MAX_VISIT_URL || !getSettings().recordHistory) return;
     set((s) => {
       const now = Date.now();
       const i = s.history.findIndex((h) => h.url === url);
@@ -568,6 +593,14 @@ export const useApp = create<AppState>((set, get) => ({
     });
   },
 
+  setTyped(id, text) {
+    set((s) => {
+      if ((s.drafts[id] ?? "") === (text ?? "")) return s;
+      const { [id]: _, ...rest } = s.drafts;
+      return { drafts: text ? { ...rest, [id]: text } : rest };
+    });
+  },
+
   setOmni(p) {
     set((s) => ({ omni: { ...s.omni, ...p } }));
   },
@@ -600,18 +633,24 @@ export function selectPersisted(s: AppState): Persisted {
 /** Debounced write of durable state into the Rust-owned data directory. */
 export function startPersistence() {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let slow: ReturnType<typeof setTimeout> | undefined;
   let last = "";
   let failures = 0;
-  const parts = (s: AppState) => [s.tabs, s.activeId, s.closed, s.bookmarks, s.history, s.notices, s.usage, s.shortcuts, s.legacyImported];
+  const parts = (s: AppState) => [s.usage, s.tabs, s.activeId, s.closed, s.bookmarks, s.history, s.notices, s.shortcuts, s.legacyImported];
   let seen: unknown[] = [];
   const flush = () => {
-    timer = undefined;
-    const json = JSON.stringify(selectPersisted(useApp.getState()));
+    clearTimeout(slow);
+    timer = slow = undefined;
+    const json = savedText(selectPersisted(useApp.getState()));
     if (json === last) return;
     last = json;
     call("kv_set", { key: "app", value: json }).then(
-      () => (failures = 0),
       () => {
+        if (failures) useProblems.setState({ saveFailed: false });
+        failures = 0;
+      },
+      (e) => {
+        if (messageOf(e) !== "locked") useProblems.setState({ saveFailed: true });
         // locked, or the drive is away: nothing was kept, so it is not "already saved"
         if (last === json) last = "";
         timer ??= setTimeout(flush, Math.min(60_000, 2000 * 2 ** failures++));
@@ -623,7 +662,9 @@ export function startPersistence() {
     // most changes (typing, focus, a spinner) are not saved: do not write everything out to find that out
     const now = parts(s);
     if (now.every((x, i) => x === seen[i])) return;
+    const onlyCounters = now.every((x, i) => i === 0 || x === seen[i]);
     seen = now;
+    if (onlyCounters) return void (slow ??= setTimeout(flush, COUNTERS_EVERY));
     timer ??= setTimeout(flush, 600); // not pushed back by later changes, so a busy page cannot put it off for ever
   });
   window.addEventListener("beforeunload", () => {
@@ -634,3 +675,7 @@ export function startPersistence() {
 }
 
 export { INTERNAL, runWs };
+
+useLock.subscribe((s) => {
+  if (s.status?.unlocked === false) useApp.setState({ drafts: {} });
+});

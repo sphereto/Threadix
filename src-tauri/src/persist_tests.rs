@@ -379,3 +379,21 @@ fn a_change_made_while_saving_is_saved_next_time() {
     p.flush_and_forget();
     assert_eq!(p.read(|d| d.items.clone()).unwrap(), [1, 2]);
 }
+
+#[test]
+fn a_damaged_file_that_cannot_be_moved_is_never_written_over() {
+    let d = temp();
+    let keys = TestKeys::new(d.path());
+    let junk = b"garbage garbage garbage garbage garbage";
+    fs::write(d.path().join("d.bin"), junk).unwrap();
+    // every name it could be moved to is taken
+    fs::write(d.path().join("d.bin.damaged"), b"").unwrap();
+    for n in 1..100 {
+        fs::write(d.path().join(format!("d.bin.damaged.{n}")), b"").unwrap();
+    }
+    let p = doc(d.path(), &keys);
+    p.read(|d| d.items.len());
+    p.edit(|d| d.items.push(7));
+    let _ = p.save();
+    assert_eq!(fs::read(d.path().join("d.bin")).unwrap(), junk);
+}

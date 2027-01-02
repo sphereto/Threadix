@@ -1,7 +1,6 @@
 import { call, callHooks } from "../lib/tauri";
 import { isPrivate } from "../lib/private";
 import { useOverlay } from "./overlay";
-import { hostOf } from "../lib/url";
 import { useSettings } from "./settings";
 import { useApp } from "./store";
 
@@ -13,15 +12,13 @@ const recent = new Map<string, number>();
 let windowStart = 0;
 let windowCount = 0;
 
-/** What the app was doing, so a problem can be placed. Private tabs are left out unless allowed. */
+/** What the app was doing, so a problem can be placed. The files are not encrypted: no address or site goes into them. */
 function context() {
   const s = useSettings.getState();
   const a = useApp.getState();
   const tab = a.tabs.find((t) => t.id === a.activeId);
-  // plain files on disk: never a private tab's address, and only the site for any other
-  const site = tab && !isPrivate(tab.id) ? hostOf(tab.url) : undefined;
   return {
-    tab: tab ? { kind: tab.kind, private: isPrivate(tab.id), ...(site ? { site } : {}) } : null,
+    tab: tab ? { kind: tab.kind, private: isPrivate(tab.id) } : null,
     tabs: a.tabs.length,
     overlay: useOverlay.getState().open,
     focused: document.hasFocus(),

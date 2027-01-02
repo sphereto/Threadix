@@ -145,7 +145,7 @@ fn keeping(mut views: Vec<(String, bool)>, keep: &[String]) -> Vec<(String, bool
     views
 }
 
-/// Whether the page is making sound. Called from the power thread, never the main one.
+/// Whether the page is making sound that can be heard. Called from the power thread, never the main one.
 #[cfg(windows)]
 fn playing(wv: &Webview) -> bool {
     #![allow(unsafe_code)]
@@ -155,13 +155,16 @@ fn playing(wv: &Webview) -> bool {
         use windows_core::{Interface, BOOL};
         // SAFETY: called on the thread that owns the controller, as `with_webview` guarantees.
         unsafe {
-            let mut on = BOOL::default();
-            let read = platform
+            let (mut on, mut muted) = (BOOL::default(), BOOL::default());
+            let core = platform
                 .controller()
                 .CoreWebView2()
-                .and_then(|c| c.cast::<ICoreWebView2_8>())
-                .and_then(|c| c.IsDocumentPlayingAudio(&mut on));
-            let _ = tx.send(read.is_ok() && on.as_bool());
+                .and_then(|c| c.cast::<ICoreWebView2_8>());
+            let read = core.and_then(|c| {
+                c.IsMuted(&mut muted)?; // a muted page still counts as playing to the engine
+                c.IsDocumentPlayingAudio(&mut on)
+            });
+            let _ = tx.send(read.is_ok() && on.as_bool() && !muted.as_bool());
         }
     });
     asked.is_ok() && rx.recv_timeout(Duration::from_millis(500)).unwrap_or(false)
@@ -170,6 +173,30 @@ fn playing(wv: &Webview) -> bool {
 #[cfg(not(windows))]
 fn playing(_: &Webview) -> bool {
     false
+}
+
+/// The longest that playing holds the idle lock off. A page can play something nobody hears, and
+/// must not keep an unattended computer open for ever.
+const LONGEST_PLAYING: Duration = Duration::from_secs(4 * 3600);
+/// How often to ask again while it does: every page is asked.
+const ASK_AGAIN: Duration = Duration::from_secs(30);
+
+/// Whether the idle lock waits because something is playing. `asked` is when the answer was last
+/// yes, which holds for `ASK_AGAIN`.
+fn held_by_sound(
+    past_limit: Duration,
+    asked: &mut Option<Instant>,
+    now: Instant,
+    playing: impl FnOnce() -> bool,
+) -> bool {
+    if past_limit >= LONGEST_PLAYING {
+        return false;
+    }
+    if asked.is_some_and(|t| now.duration_since(t) < ASK_AGAIN) {
+        return true;
+    }
+    *asked = playing().then_some(now);
+    asked.is_some()
 }
 
 /// A video or music playing counts as somebody being there.
@@ -227,7 +254,13 @@ pub(crate) fn unload(app: &AppHandle, label: &str) -> bool {
     true
 }
 
-fn step(app: &AppHandle, hidden: &mut Hidden, held: &mut Option<Instant>, low: bool) {
+fn step(
+    app: &AppHandle,
+    hidden: &mut Hidden,
+    held: &mut Option<Instant>,
+    sound: &mut Option<Instant>,
+    low: bool,
+) {
     let (Some(sec), Some(store)) = (
         app.try_state::<security::Security>(),
         app.try_state::<Store>(),
@@ -254,7 +287,8 @@ fn step(app: &AppHandle, hidden: &mut Hidden, held: &mut Option<Instant>, low: b
         if held.is_some() && !was_held {
             diag::event("lock-held");
         }
-        if due && !anything_playing(app) {
+        let past = idle_for.saturating_sub(limit);
+        if due && !held_by_sound(past, sound, Instant::now(), || anything_playing(app)) {
             if failing {
                 diag::event("lock-after-wait");
             }
@@ -323,6 +357,7 @@ pub fn start(app: &AppHandle) {
     std::thread::spawn(move || {
         let mut hidden = Hidden::default();
         let mut held = None;
+        let mut sound = None;
         let mut sys = sysinfo::System::new().ok();
         let (mut tick, mut low) = (0u32, false);
         loop {
@@ -334,7 +369,7 @@ pub fn start(app: &AppHandle) {
                 diag::collect_notes(&app); // so they do not pile up unseen
             }
             tick = tick.wrapping_add(1);
-            step(&app, &mut hidden, &mut held, low);
+            step(&app, &mut hidden, &mut held, &mut sound, low);
         }
     });
 }
@@ -365,6 +400,20 @@ mod tests {
         assert_eq!(drive.changed(), None);
         std::fs::create_dir(&folder).unwrap();
         assert_eq!(drive.changed(), Some(true));
+    }
+
+    #[test]
+    fn sound_holds_the_lock_off_but_not_for_ever() {
+        let t = Instant::now();
+        let mut asked = None;
+        let past = Duration::from_secs(1);
+        assert!(!held_by_sound(past, &mut asked, t, || false));
+        assert!(held_by_sound(past, &mut asked, t, || true));
+        // not asked again at once, then asked
+        assert!(held_by_sound(past, &mut asked, t, || unreachable!()));
+        let later = t + ASK_AGAIN;
+        assert!(!held_by_sound(past, &mut asked, later, || false));
+        assert!(!held_by_sound(LONGEST_PLAYING, &mut asked, later, || true));
     }
 
     #[test]

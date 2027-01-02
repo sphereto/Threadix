@@ -4,6 +4,8 @@ import type { IconName } from "../components/Icon";
 import { MOD, shortcutText } from "../lib/shortcut-text";
 import { viewOrigin } from "./native";
 import { openOverlay, overlayHeight, useOverlay } from "./overlay";
+import { getSettings } from "./settings";
+import { searchUrl } from "../lib/url";
 import { useApp } from "./store";
 
 export interface PageMenu {
@@ -62,7 +64,7 @@ export async function showPageMenu(m: PageMenu) {
     if (!isPrivate(tabId)) rows.push(extra("Open link in new tab", "external", "open", m.link));
     rows.push(extra("Open link in private tab", "eyeOff", "private", m.link));
   }
-  if (tabId && m.selection) rows.push(extra("Search for selection", "search", isPrivate(tabId) ? "private" : "open", m.selection.slice(0, 500)));
+  if (tabId && m.selection) rows.push(extra("Search for selection", "search", isPrivate(tabId) ? "private" : "open", searchUrl(m.selection.slice(0, 500), getSettings().searchEngine)));
   if (tabId && !isPrivate(tabId) && !m.link && !m.selection && !m.editable) rows.push({ ...extra("Bookmark this page", "star", "bookmark", ""), keys: shortcutText("bookmark.toggle") });
   if (rows.length) rows.push({ label: "", enabled: false, sep: true, pick: { label: m.label } });
   for (const i of m.items) {

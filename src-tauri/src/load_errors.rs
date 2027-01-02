@@ -15,6 +15,26 @@ mod win {
     };
     use windows_core::{Interface, BOOL};
 
+    pub(super) fn refuse(wv: &Webview) {
+        let _ = wv.with_webview(|platform| {
+            let handler =
+                ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, args| {
+                    // SAFETY: live arguments, on the thread that owns them.
+                    args.map_or(Ok(()), |a| unsafe {
+                        a.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL)
+                    })
+                }));
+            // SAFETY: `with_webview` runs this on the thread that owns the controller.
+            unsafe {
+                let core = platform.controller().CoreWebView2();
+                if let Ok(core) = core.and_then(|c| c.cast::<ICoreWebView2_14>()) {
+                    let mut token = 0i64;
+                    let _ = core.add_ServerCertificateErrorDetected(&handler, &mut token);
+                }
+            }
+        });
+    }
+
     pub(super) fn attach(app: &AppHandle, wv: &Webview) {
         let app = app.clone();
         let label = wv.label().to_string();
@@ -88,11 +108,22 @@ mod win {
     }
 }
 
+/// For windows and panes that cannot draw our page: the engine's own error page stays, without its
+/// way past the warning.
+pub fn refuse_bad_certificates(wv: &tauri::Webview) {
+    #[cfg(windows)]
+    win::refuse(wv);
+    #[cfg(not(windows))]
+    let _ = wv;
+}
+
 /// Tabs only: a session pane has no place to draw this, so it keeps the engine's pages.
 pub fn attach(app: &tauri::AppHandle, wv: &tauri::Webview) {
     #[cfg(windows)]
     if wv.label().starts_with("tab-") {
         win::attach(app, wv);
+    } else {
+        win::refuse(wv);
     }
     #[cfg(not(windows))]
     let _ = (app, wv);

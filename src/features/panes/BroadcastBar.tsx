@@ -1,10 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { IS_MAC, call } from "../../lib/tauri";
-import { buildSendScript, providerForUrl } from "../../lib/providers";
+import { buildSendScript, promptHost, providerForUrl } from "../../lib/providers";
 import { Icon } from "../../components/Icon";
 import { evalInView, paneLabel } from "../../state/native";
 import { useApp } from "../../state/store";
 import { broadcastTargets, openSessions } from "./model";
+import { toast } from "./toast";
 
 /** One prompt, sent to every open pane that is switched on. The tab page is never a target. */
 export function BroadcastBar() {
@@ -42,12 +43,15 @@ export function BroadcastBar() {
   const send = () => {
     const text = draft.trim();
     if (!text || targets.length === 0) return;
+    const away: string[] = [];
     for (const s of open) {
       if (!targets.includes(s.id)) continue;
-      const prov = providerForUrl(live[s.id]?.url ?? "") ?? providerForUrl(s.url);
-      void evalInView(paneLabel(s.id), buildSendScript(prov, text));
+      const host = promptHost(s.url, live[s.id]?.url);
+      if (host) void evalInView(paneLabel(s.id), buildSendScript(providerForUrl(`https://${host}`), text, host));
+      else away.push(s.name);
     }
-    setDraft("");
+    if (away.length) toast(`Not sent to ${away.join(", ")}: another site is open there`);
+    if (away.length < targets.length) setDraft("");
   };
 
   const n = targets.length;

@@ -7,7 +7,7 @@ import vm from "node:vm";
 const source = readFileSync(new URL("./init.js", import.meta.url), "utf8");
 const table = JSON.parse(readFileSync(new URL("../../src/shortcuts.json", import.meta.url), "utf8"));
 
-function page({ token = "secret-token", invoke = true, open = () => ({ close() {} }), lateTimers = false } = {}) {
+function page({ token = "secret-token", invoke = true, open = () => ({ close() {} }), lateTimers = false, frame = false, block = false } = {}) {
   const calls = [];
   const listeners = {};
   const phases = {}; // the same listeners, told apart by capture and bubble
@@ -30,57 +30,41 @@ function page({ token = "secret-token", invoke = true, open = () => ({ close() {
   };
   const window = {
     ...target("window"),
-    __TX_CFG: { token, block: false, gpc: false, sync: false, keys: table.keys, reserved: table.reserved, repeat: table.repeat, observe: table.observe },
+    __TX_CFG: { token, block, trackers: ["tracker.example"], gpc: false, sync: false, keys: table.keys, reserved: table.reserved, repeat: table.repeat, observe: table.observe },
     __TAURI_INTERNALS__: invoke ? { invoke: (cmd, args) => (calls.push({ cmd, args }), Promise.resolve()) } : undefined,
     open,
     document,
-    location: { href: "https://example.com/" },
+    location: { href: "https://example.com/", hostname: "example.com" },
     history: { length: 1 },
     getComputedStyle: () => ({}),
     setTimeout: lateTimers ? (fn) => (timers.push(fn), 1) : (fn) => (fn(), 1),
   };
   window.window = window;
+  window.top = frame ? {} : window;
+  const sent = [];
+  class XMLHttpRequest {
+    heard = [];
+    readyState = 0;
+    open() { this.readyState = 1; }
+    send() { sent.push(this); }
+    dispatchEvent(e) { this.heard.push(`${e.type}@${this.readyState}`); }
+  }
+  class Element { setAttribute() {} }
   const sandbox = {
+    Element, Event, ProgressEvent: Event, URL,
     window, document, navigator: { platform: "Win32" }, location: window.location, history: window.history,
     Navigator: { prototype: {} }, setTimeout: window.setTimeout, clearTimeout() {}, console, Proxy, Reflect, JSON, Object,
-    XMLHttpRequest: function () {}, fetch: () => Promise.resolve(), getComputedStyle: window.getComputedStyle,
+    XMLHttpRequest, fetch: () => Promise.resolve(), getComputedStyle: window.getComputedStyle,
   };
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox);
-  return { window, calls, listeners, phases, flush: () => timers.splice(0).forEach((fn) => fn()) };
+  return { window, calls, listeners, phases, sent, XMLHttpRequest, flush: () => timers.splice(0).forEach((fn) => fn()) };
 }
 
 test("the page script hides its settings and token from the page", () => {
   const { window } = page();
   assert.equal(window.__TX_CFG, undefined);
   assert.ok(window.__tx, "the bridge is there");
-});
-
-test("closePopups closes the popups this page opened, once each", () => {
-  const closed = [];
-  const { window } = page({ open: () => ({ close: () => closed.push(1) }) });
-  window.open("https://example.com/login", "x", "width=400,height=500");
-  window.open("https://example.com/other");
-  window.__tx.closePopups();
-  assert.equal(closed.length, 2);
-  window.__tx.closePopups();
-  assert.equal(closed.length, 2, "nothing is closed twice");
-});
-
-test("a popup that cannot be closed does not stop the others", () => {
-  const closed = [];
-  let n = 0;
-  const { window } = page({ open: () => (++n === 1 ? { close() { throw new Error("no"); } } : { close: () => closed.push(1) }) });
-  window.open("https://a.example/");
-  window.open("https://b.example/");
-  window.__tx.closePopups();
-  assert.equal(closed.length, 1);
-});
-
-test("a blocked window.open still returns null to the page", () => {
-  const { window } = page({ open: () => null });
-  assert.equal(window.open("https://example.com/"), null);
-  window.__tx.closePopups();
 });
 
 test("every call to the backend carries the token", () => {
@@ -101,6 +85,44 @@ test("a page that replaces invoke afterwards sees nothing", () => {
   for (const fn of listeners["window:load"] ?? []) fn({});
   assert.deepEqual(stolen, []);
   assert.ok(calls.length > 0, "the real one still got the report");
+});
+
+test("a frame inside the page does not report for the tab", () => {
+  const { calls, listeners } = page({ frame: true });
+  for (const fn of listeners["window:load"] ?? []) fn({});
+  assert.deepEqual(calls, []);
+});
+
+test("a blocked request ends like one that failed, and the object can be used again", () => {
+  const { XMLHttpRequest, sent } = page({ block: true });
+  const x = new XMLHttpRequest();
+  x.open("GET", "https://tracker.example/hit");
+  x.send();
+  assert.deepEqual(x.heard, ["readystatechange@4", "error@4", "loadend@4"]);
+  assert.equal(sent.length, 0);
+  x.open("GET", "https://example.com/data");
+  assert.equal(x.readyState, 1);
+  x.send();
+  assert.equal(sent.length, 1);
+});
+
+// What the browser does with one press of a link: the window first and last, the page's own handlers between.
+function click(p, e, pageHandler) {
+  const own = { isTrusted: true, defaultPrevented: false, type: "click", button: 0, target: { closest: () => e.a }, preventDefault() { this.defaultPrevented = true; }, ...e };
+  for (const fn of p.phases["window:click:capture"] ?? []) fn(own);
+  pageHandler?.(own);
+  for (const fn of p.phases["window:click:bubble"] ?? []) fn(own);
+  return own;
+}
+const link = { href: "https://other.example/", hasAttribute: () => false, getAttribute: () => "_blank" };
+
+test("a link opens a tab unless the page handled it, even in a handler added last on the window", () => {
+  const p = page();
+  click(p, { a: link });
+  assert.equal(p.calls.filter((c) => c.args.name === "link.open").length, 1);
+  const q = page();
+  click(q, { a: link }, (e) => e.preventDefault());
+  assert.equal(q.calls.filter((c) => c.args.name === "link.open").length, 0);
 });
 
 test("with no token nothing is sent", () => {

@@ -83,9 +83,9 @@ impl SealedFile {
 
     /// For a file that cannot be read at all (main and backup both damaged): moves both to
     /// `<name>.damaged` so a later save does not overwrite them. They stay encrypted. Returns
-    /// true if anything was moved.
+    /// false if either is still in its place.
     pub fn set_aside(&self) -> bool {
-        let mut moved = false;
+        let mut clear = true;
         for path in [&self.main, &self.backup] {
             if !path.exists() {
                 continue;
@@ -101,11 +101,9 @@ impl SealedFile {
                     PathBuf::from(to)
                 })
                 .find(|to| !to.exists());
-            if let Some(to) = free {
-                moved |= fs::rename(path, &to).is_ok();
-            }
+            clear &= free.is_some_and(|to| fs::rename(path, to).is_ok());
         }
-        moved
+        clear
     }
 
     pub fn save<T: Serialize + DeserializeOwned>(&self, key: &VaultKey, data: &T) -> Result<()> {

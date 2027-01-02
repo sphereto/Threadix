@@ -6,7 +6,11 @@
 //! to the page first, as in Chrome (docs/SHORTCUTS.md). A key taken here never reaches the page,
 //! so nothing runs twice.
 
-use std::{collections::HashSet, sync::Mutex};
+use std::{
+    collections::HashSet,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 use tauri::{AppHandle, Webview};
 
 use crate::persist::guard;
@@ -27,6 +31,41 @@ pub fn set_loading(label: &str, loading: bool) {
 #[cfg_attr(not(windows), allow(dead_code))]
 fn is_loading(label: &str) -> bool {
     guard(&LOADING).as_ref().is_some_and(|s| s.contains(label))
+}
+
+/// The last shortcut the engine itself saw pressed in a page and left to the page, and when.
+static PRESSED: Mutex<Option<(String, String, Instant)>> = Mutex::new(None);
+/// How long a page may take over a key before its script passes the key on to us.
+const ANSWER_WITHIN: Duration = Duration::from_secs(2);
+
+/// Shortcuts on a punctuation key. Its place, and so its code, differs between keyboards, and the page
+/// script goes by the place: any punctuation key with Ctrl counts for any of these harmless three.
+const BY_SIGN: [&str; 3] = ["page.settings", "zoom.in", "zoom.out"];
+const ANY_SIGN: &str = "sign";
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_sign(press: Press) -> bool {
+    press.ctrl && matches!(press.vk, 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn note_press(label: &str, cmd: &str, now: Instant) {
+    *guard(&PRESSED) = Some((label.to_string(), cmd.to_string(), now));
+}
+
+/// Whether the person really pressed the keys of this command in that page. What a page script says
+/// is no proof: a hostile page can get hold of the message our script sends and send its own, to
+/// close tabs or open the developer tools. One press runs one command.
+pub fn take_press(label: &str, cmd: &str, now: Instant) -> bool {
+    let mut last = guard(&PRESSED);
+    let real = last.as_ref().is_some_and(|(l, c, at)| {
+        let same = c == cmd || (c == ANY_SIGN && BY_SIGN.contains(&cmd));
+        l == label && same && now.duration_since(*at) < ANSWER_WITHIN
+    });
+    if real {
+        *last = None;
+    }
+    real
 }
 
 /// The table's name for a Windows virtual key, as `keyName` in src/lib/keys.ts.
@@ -55,8 +94,10 @@ fn key_name(vk: u32) -> Option<String> {
 #[derive(Debug, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))]
 enum Key {
-    /// Not ours, or the page's to see first.
+    /// Not ours.
     Leave,
+    /// Ours, but the page's to see first.
+    PageFirst(String),
     /// Ours, but a held key runs once: swallowed.
     Swallow,
     Run(String),
@@ -97,7 +138,7 @@ fn decide(table: &serde_json::Value, press: Press, loading: bool) -> Key {
             .is_some_and(|l| l.iter().any(|c| c.as_str() == Some(cmd)))
     };
     if listed("observe") || !(loading || listed("reserved")) {
-        Key::Leave
+        Key::PageFirst(cmd.to_string())
     } else if press.repeat && !listed("repeat") {
         Key::Swallow
     } else {
@@ -150,8 +191,17 @@ pub fn attach(app: &AppHandle, wv: &Webview) {
                 {
                     return Ok(());
                 }
-                match decide(crate::content::shortcut_table(), press, is_loading(&label)) {
+                let decided = decide(crate::content::shortcut_table(), press, is_loading(&label));
+                if is_sign(press) && matches!(decided, Key::Leave | Key::PageFirst(_)) {
+                    note_press(&label, ANY_SIGN, std::time::Instant::now());
+                    return Ok(());
+                }
+                match decided {
                     Key::Leave => return Ok(()),
+                    Key::PageFirst(cmd) => {
+                        note_press(&label, &cmd, std::time::Instant::now());
+                        return Ok(());
+                    }
                     Key::Swallow => {}
                     Key::Run(name) => crate::util::emit_main(
                         &app,
@@ -206,7 +256,10 @@ mod tests {
     #[test]
     fn other_shortcuts_are_the_pages_first_unless_it_is_still_loading() {
         let t = shortcut_table();
-        assert_eq!(decide(t, ctrl('F'), false), Key::Leave);
+        assert_eq!(
+            decide(t, ctrl('F'), false),
+            Key::PageFirst("page.find".into())
+        );
         assert_eq!(decide(t, ctrl('F'), true), run("page.find"));
         assert_eq!(decide(t, ctrl('L'), true), run("omnibox.focus"));
     }
@@ -259,6 +312,22 @@ mod tests {
                 .fold(combo.as_str(), |k, m| k.strip_prefix(m).unwrap_or(k));
             assert!(key == "escape" || names.contains(key), "{combo}");
         }
+    }
+
+    #[test]
+    fn a_page_can_pass_on_only_a_key_that_was_pressed_in_it_and_once() {
+        let t = Instant::now();
+        assert!(!take_press("tab-1", "print", t));
+        note_press("tab-1", "print", t);
+        assert!(!take_press("tab-2", "print", t), "another page");
+        assert!(!take_press("tab-1", "devtools", t), "another command");
+        assert!(take_press("tab-1", "print", t));
+        assert!(!take_press("tab-1", "print", t), "a second time");
+        note_press("tab-1", "print", t);
+        assert!(!take_press("tab-1", "print", t + ANSWER_WITHIN));
+        note_press("tab-1", ANY_SIGN, t);
+        assert!(!take_press("tab-1", "devtools", t));
+        assert!(take_press("tab-1", "zoom.in", t));
     }
 
     #[test]

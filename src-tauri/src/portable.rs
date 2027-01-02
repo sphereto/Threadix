@@ -5,14 +5,22 @@
 //! The web engine's folder (cookies, cache, site storage) is `ThreadixData/engine` and is kept, so
 //! people stay signed in (see `vault::prepare`). The engine encrypts cookies for the Windows
 //! account, so on another PC the copy is most likely signed out of sites.
-use std::{env, path::PathBuf};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 pub fn data_dir() -> Option<PathBuf> {
     let exe = env::current_exe().ok()?;
     let dir = exe.parent()?;
-    dir.join("portable.txt")
-        .is_file()
-        .then(|| dir.join("ThreadixData"))
+    data_beside(dir)
+}
+
+/// An installed copy has its uninstaller beside it and is never portable: a stray `portable.txt` in
+/// that folder would start it empty and without its password.
+fn data_beside(dir: &Path) -> Option<PathBuf> {
+    let marked = dir.join("portable.txt").is_file() && !dir.join("uninstall.exe").exists();
+    marked.then(|| dir.join("ThreadixData"))
 }
 
 pub fn is_portable() -> bool {
@@ -33,4 +41,19 @@ pub fn prepare() {
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     let _ = profile; // macOS: the webview profile follows the OS; app data still honours portable mode
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portable_only_when_marked_and_not_installed() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(data_beside(d.path()), None);
+        std::fs::write(d.path().join("portable.txt"), b"").unwrap();
+        assert_eq!(data_beside(d.path()), Some(d.path().join("ThreadixData")));
+        std::fs::write(d.path().join("uninstall.exe"), b"").unwrap();
+        assert_eq!(data_beside(d.path()), None);
+    }
 }

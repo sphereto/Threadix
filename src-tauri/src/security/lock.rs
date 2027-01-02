@@ -75,10 +75,9 @@ impl Lock {
 
     /// `kdf` is the cost used when a secret is set (tests use a cheap one).
     pub fn open_with(path: impl Into<PathBuf>, kdf: KdfParams) -> Result<Self, String> {
-        Ok(Self {
-            keys: Keystore::open_with_kdf(path, kdf).map_err(|e| describe(&e))?,
-            key: None,
-        })
+        let mut keys = Keystore::open_with_kdf(path, kdf).map_err(|e| describe(&e))?;
+        keys.follow_clock(now_secs());
+        Ok(Self { keys, key: None })
     }
 
     pub fn status(&self, now: i64) -> Status {
@@ -117,6 +116,17 @@ impl Lock {
             self.key = Some(self.keys.unlock(secret, now).map_err(|e| describe(&e))?);
         }
         Ok(self.status(now))
+    }
+
+    /// Opens with the random secret of an app without a password. False: it opens nothing.
+    pub fn open_with_random(&mut self, secret: &str) -> Result<bool, String> {
+        if self.key.is_none() {
+            self.key = self
+                .keys
+                .open_with_random(secret)
+                .map_err(|e| describe(&e))?;
+        }
+        Ok(self.key.is_some())
     }
 
     /// Drops the key. Returns whether anything was unlocked.

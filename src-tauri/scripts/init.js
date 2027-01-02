@@ -38,27 +38,6 @@
     } catch (e) { failed(); }
   }
 
-  /* ── 0. Popups this page opens ──────────────────────────────────────────
-   * Remembered, so the lock can close them: a sign-in popup is a window of its own and would
-   * stay on screen. */
-  var popups = [];
-  try {
-    var realOpen = window.open;
-    if (typeof realOpen === 'function') {
-      window.open = new Proxy(realOpen, {
-        apply: function (target, self, args) {
-          var w = Reflect.apply(target, self, args);
-          if (w && popups.length < 20) popups.push(w);
-          return w;
-        }
-      });
-    }
-  } catch (e) {}
-  function closePopups() {
-    var list = popups; popups = [];
-    for (var i = 0; i < list.length; i++) { try { list[i].close(); } catch (e) {} }
-  }
-
   /* ── 1. Privacy signals ─────────────────────────────────────────────── */
   if (state.gpc) {
     try {
@@ -112,10 +91,19 @@
         if (isBlocked(u)) { hit(); return Promise.reject(new TypeError('Blocked by Threadix')); }
         return _fetch.apply(this, arguments);
       };
+      // Ends as a request does that could not reach its server, or a page waiting for it would wait for ever.
+      var fail = function (x) {
+        try {
+          Object.defineProperty(x, 'readyState', { value: 4, configurable: true });
+          x.dispatchEvent(new Event('readystatechange'));
+          x.dispatchEvent(new ProgressEvent('error'));
+          x.dispatchEvent(new ProgressEvent('loadend'));
+        } catch (e) {}
+      };
       var _xo = XMLHttpRequest.prototype.open, _xs = XMLHttpRequest.prototype.send;
-      XMLHttpRequest.prototype.open = function (m, u) { this.__txb = isBlocked(u); if (this.__txb) hit(); return _xo.apply(this, arguments); };
+      XMLHttpRequest.prototype.open = function (m, u) { delete this.readyState; this.__txb = isBlocked(u); if (this.__txb) hit(); return _xo.apply(this, arguments); };
       XMLHttpRequest.prototype.send = function () {
-        if (this.__txb) { var x = this; setTimeout(function () { try { x.dispatchEvent(new Event('error')); } catch (e) {} }, 0); return; }
+        if (this.__txb) { var x = this; setTimeout(function () { fail(x); }, 0); return; }
         return _xs.apply(this, arguments);
       };
       if (navigator.sendBeacon) {
@@ -144,6 +132,7 @@
   maybeInstallBlocking();
 
   /* ── 3. Page state → UI (title, favicon, history, blocked count) ───── */
+  var TOP = window === window.top; // a frame inside the page has a title and icon of its own, which are not the tab's
   var lastSent = '', timer = 0;
   function collect() {
     var fav = '';
@@ -169,7 +158,7 @@
     r.blocked = blocked;
     ipc('content_report', { report: r });
   }
-  function scheduleReport() { if (!timer) timer = setTimeout(report, 250); }
+  function scheduleReport() { if (TOP && !timer) timer = setTimeout(report, 250); }
   ['DOMContentLoaded', 'load', 'pageshow', 'popstate', 'hashchange'].forEach(function (ev) { window.addEventListener(ev, scheduleReport, true); });
   try { if (window.navigation) window.navigation.addEventListener('currententrychange', scheduleReport); } catch (e) {}
   document.addEventListener('DOMContentLoaded', function () {
@@ -225,13 +214,13 @@
     }
     if (!waiting) return;
     waiting.add(e);
+    lastWord('keydown', function (x) { if (x === e) settle(e, name); });
     // If the page stops the event before it comes back up to the window, this still settles it once it is done.
     setTimeout(function () { settle(e, name); }, 0);
   }, true);
-  // Bubble phase: the last place the page's own handlers can have seen the key.
-  window.addEventListener('keydown', function (e) {
-    if (waiting && waiting.has(e)) settle(e, commandFor(e));
-  }, false);
+  // Added while the event is on its way down, so it comes after every handler the page has, those on the window
+  // too: what the page decides to keep for itself is known by then.
+  function lastWord(type, decide) { window.addEventListener(type, decide, { once: true }); }
   function settle(e, name) {
     if (!waiting || !waiting.has(e)) return;
     waiting.delete(e);
@@ -242,8 +231,8 @@
 
   /* ── 4b. Links that open a tab (target=_blank, Ctrl/Shift/middle-click) ──
      Asked for from here, because the engine's own new-window report did not open a tab in the
-     Windows test. If the message cannot be sent, window.open tries the engine instead. Runs in
-     the bubble phase so a page's own handler can still preventDefault. */
+     Windows test. If the message cannot be sent, window.open tries the engine instead. Decided
+     last, so a page's own handler can still preventDefault. */
   function onLinkClick(e) {
     if (!e.isTrusted || e.defaultPrevented) return;
     var aux = e.type === 'auxclick';
@@ -258,8 +247,9 @@
     ipc('content_shortcut', { name: 'link.open', url: href, background: aux || ((e.ctrlKey || e.metaKey) && !e.shiftKey) },
       function () { window.open(href, '_blank', 'noopener'); }); // never a dead link
   }
-  document.addEventListener('click', onLinkClick, false);
-  document.addEventListener('auxclick', onLinkClick, false);
+  ['click', 'auxclick'].forEach(function (type) {
+    window.addEventListener(type, function (e) { lastWord(type, function (x) { if (x === e) onLinkClick(e); }); }, true);
+  });
 
   /* ── 5. Synchronised scrolling between AI panes ─────────────────────── */
   var applying = 0, scrollTimer = 0, lastScroller = null;
@@ -298,7 +288,6 @@
   /* ── API used by Rust via webview.eval() ────────────────────────────── */
   window.__tx = Object.freeze({
     config: function (c) { if (!c) return; if ('block' in c) { state.block = !!c.block; maybeInstallBlocking(); } if ('gpc' in c) state.gpc = !!c.gpc; if ('sync' in c) state.sync = !!c.sync; },
-    closePopups: closePopups,
     scrollTo: function (ratio) {
       var el = findScroller(); if (!el) return;
       var max = el.scrollHeight - el.clientHeight; if (max <= 0) return;

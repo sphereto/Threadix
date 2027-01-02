@@ -97,6 +97,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let mut ui = WebviewBuilder::new("ui", WebviewUrl::App("index.html".into()))
         .auto_resize()
         .additional_browser_args(util::BROWSER_ARGS)
+        .devtools(false) // F12 on the lock screen must open nothing
         .background_color(BG)
         .zoom_hotkeys_enabled(false)
         // On Linux every webview registers a download handler on ONE shared WebKit context and the
@@ -135,8 +136,7 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             // Kept alive until quitting has saved: letting the window close destroys every page,
             // and with them the only way to read the cookies that keep people signed in.
             api.prevent_close();
-            let _ = window.hide(); // it looks closed at once
-            app.exit(0);
+            app::close_asked(app);
         }
         ("main", WindowEvent::Moved(_) | WindowEvent::Resized(_)) => {
             window_state::track(window);
@@ -166,7 +166,12 @@ pub fn run() {
     portable::prepare();
     vault::prepare(); // T05: engine working folder outside the data folder (after portable)
 
-    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    let mut builder = tauri::Builder::default().plugin(
+        tauri_plugin_opener::Builder::new()
+            // It would take over every link with a target in every page, and its call is refused there.
+            .open_js_links_on_click(false)
+            .build(),
+    );
     // The window-state plugin writes to the OS config dir, which a portable install must not touch.
     if !portable::is_portable() {
         builder = builder.plugin(
@@ -245,6 +250,7 @@ pub fn run() {
             app::win_is_maximized,
             app::open_external,
             app::app_quit,
+            app::app_closing,
             update::update_status,
             update::update_check,
             update::update_restart,

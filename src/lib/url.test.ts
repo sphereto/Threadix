@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveInput } from "./url.ts";
+import { resolveInput, sameOrigin } from "./url.ts";
 
 const kind = (q: string) => resolveInput(q, "google")?.type;
 const url = (q: string) => (resolveInput(q, "google") as { url: string }).url;
@@ -15,9 +15,27 @@ test("addresses are opened", () => {
 });
 
 test("words, files and impossible addresses are searched", () => {
-  for (const q of ["constructor", "__proto__", "toString", "README.txt", "node.js", "999.1.1.1", "1.2.3", "and/or", "3/4", "a..b", "javascript:alert(1)", "foo:bar"]) {
+  for (const q of ["constructor", "__proto__", "toString", "README.txt", "node.js", "999.1.1.1", "1.2.3", "and/or", "3/4", "a..b", "foo:bar", "data: what is it"]) {
     assert.equal(kind(q), "search", q);
   }
+});
+
+test("files and scripts go nowhere, and are not sent to a search engine", () => {
+  for (const q of ["file:///C:/Users/me/taxes.pdf", "C:\\Users\\me\\taxes.pdf", "d:/music", "\\\\nas\\private", "javascript:alert(1)", "data:text/html,<b>x"]) {
+    assert.equal(resolveInput(q, "google"), null, q);
+  }
+});
+
+test("names on your own network have no certificate", () => {
+  assert.equal(url("printer.local"), "http://printer.local/");
+  assert.equal(url("app.localhost:3000/x"), "http://app.localhost:3000/x");
+  assert.equal(url("local.example"), "https://local.example/");
+});
+
+test("the lock belongs to the page that is there", () => {
+  assert.ok(sameOrigin("https://bank.example/login", "https://bank.example/"));
+  assert.ok(!sameOrigin("https://bank.example/", "https://evil.example/"));
+  assert.ok(!sameOrigin("https://bank.example/", undefined));
 });
 
 test("one search with another engine", () => {

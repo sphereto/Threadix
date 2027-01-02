@@ -1,7 +1,13 @@
 use serde_json::{json, Value};
-use std::{collections::HashSet, sync::Mutex};
+use std::{
+    collections::HashSet,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{AppHandle, Manager};
+
+use crate::{persist::guard, util};
 
 /// `System::new()` can fail since sysinfo 0.40, so the handle is optional: a failed start-up never
 /// panics, it only means the memory figure reads 0 until the system answers.
@@ -112,11 +118,62 @@ pub async fn open_external(url: String) -> Result<(), String> {
     if !matches!(parsed.scheme(), "http" | "https" | "mailto") {
         return Err("unsupported scheme".into());
     }
-    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+    tauri_plugin_opener::open_url(parsed.as_str(), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Since when the interface has been asking whether to leave unsaved work.
+static ASKING: Mutex<Option<Instant>> = Mutex::new(None);
+/// The interface says within this that it will ask; if not, it is stuck and the window just closes.
+const ANSWER_WITHIN: Duration = Duration::from_millis(1500);
+/// Pressing close again this long after the question appeared closes the window, whatever happened
+/// to the question.
+const INSIST_AFTER: Duration = Duration::from_secs(5);
+
+fn quit(app: &AppHandle) {
+    if let Some(w) = app.get_window("main") {
+        let _ = w.hide(); // it looks closed at once
+    }
+    app.exit(0);
+}
+
+/// The window was asked to close. Closing it would lose what was typed in a page without a word, so
+/// the interface looks at the pages first and asks if there is something to lose.
+pub fn close_asked(app: &AppHandle) {
+    let unlocked = app
+        .try_state::<crate::security::Security>()
+        .is_some_and(|s| s.is_unlocked());
+    let since = *guard(&ASKING);
+    if !unlocked || since.is_some_and(|t| t.elapsed() >= INSIST_AFTER) {
+        return quit(app);
+    }
+    if since.is_some() {
+        return;
+    }
+    util::emit_main(app, "app://closing", ());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(ANSWER_WITHIN);
+        if guard(&ASKING).is_none() && !answered_since(ANSWER_WITHIN) {
+            quit(&app);
+        }
+    });
+}
+
+static ANSWERED: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn answered_since(ago: Duration) -> bool {
+    guard(&ANSWERED).is_some_and(|t| t.elapsed() <= ago)
+}
+
+/// The interface is looking at the pages (`asking`), or the person chose to stay.
+#[tauri::command]
+pub fn app_closing(asking: bool) {
+    *guard(&ANSWERED) = Some(Instant::now());
+    *guard(&ASKING) = asking.then(Instant::now);
 }
 
 #[tauri::command]
 pub async fn app_quit(app: AppHandle) -> Result<(), String> {
-    app.exit(0);
+    quit(&app);
     Ok(())
 }

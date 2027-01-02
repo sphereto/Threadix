@@ -410,6 +410,19 @@ fn forget_marker(work: &Path) -> PathBuf {
 
 static FORGET: AtomicBool = AtomicBool::new(false);
 
+/// "Forget on exit" is now on or off. While it is on the marker is there from the start, so a crash
+/// or a power cut forgets the logins too, when Threadix next starts.
+pub fn forget_at_next_start(on: bool) {
+    let Some(marker) = work_dir().map(forget_marker) else {
+        return;
+    };
+    if on {
+        let _ = std::fs::write(marker, b"");
+    } else {
+        let _ = std::fs::remove_file(marker);
+    }
+}
+
 /// Before quitting: keep or forget the logins, then save the documents. The work runs on its own
 /// thread because reading cookies must not happen on the main thread, which is where this event
 /// arrives. A watchdog quits anyway after a few seconds.
@@ -522,6 +535,25 @@ pub fn plan(env: &Env) -> Option<Plan> {
     Some(Plan { work, scrub })
 }
 
+/// The lock file is gone while the engine's folder, with its sign-ins, is still there. Deleting one
+/// file must not open the accounts a password was guarding, so the sign-ins go with it. Only a file
+/// that is known to be absent counts: one that cannot be read keeps the app shut anyway.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn lost_its_lock(data: &Path, work: &Path) -> bool {
+    let gone = matches!(
+        std::fs::metadata(data.join(crate::security::CONFIG)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound
+    );
+    gone && std::fs::read_dir(work).is_ok_and(|mut d| d.next().is_some())
+}
+
+static UNGUARDED: AtomicBool = AtomicBool::new(false);
+
+/// Sign-ins whose lock file is gone could not be deleted (a file was in use): stay shut.
+pub fn left_unguarded() -> bool {
+    UNGUARDED.load(Ordering::SeqCst)
+}
+
 static WORK_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// The engine's folder chosen by `prepare()` (Windows). Give it to every page's builder
@@ -552,6 +584,16 @@ pub fn prepare() {
             let marker = forget_marker(&p.work);
             if marker.exists() && remove_quietly(&p.work) {
                 let _ = std::fs::remove_file(marker);
+            }
+            if crate::single::data_dir().is_some_and(|d| lost_its_lock(&d, &p.work)) {
+                // the engine of a copy that has just closed can hold its files for a moment
+                let gone = (0..20).any(|n| {
+                    if n > 0 {
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                    remove_quietly(&p.work)
+                });
+                UNGUARDED.store(!gone, Ordering::SeqCst);
             }
             if std::fs::create_dir_all(&p.work).is_ok() {
                 std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &p.work);

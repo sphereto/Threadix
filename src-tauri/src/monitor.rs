@@ -1,7 +1,7 @@
 //! Background monitoring: errors, warnings, failed operations, crashes and slow steps, written as
-//! readable JSON lines to `<data>/diagnostics/`. Unlike `diag.rs` this keeps addresses, titles and
-//! the state of the app at the time, because it exists to make bugs easy to find. It can be turned
-//! off in Settings, and it is capped in size.
+//! readable JSON lines to `<data>/diagnostics/`, with the state of the app at the time. These files
+//! are not encrypted, so no web address is ever written to them (`without_addresses`). It can be
+//! turned off in Settings, and it is capped in size.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -179,9 +179,45 @@ pub fn on_run_event(event: &tauri::RunEvent) {
     }
 }
 
-#[tauri::command]
+/// Replaces every web address, in an error's text say, by `[address]`.
+fn without_addresses(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
+        let start = rest[..at].rfind(|c| !word(c)).map_or(0, |i| {
+            i + rest[i..].chars().next().map_or(1, char::len_utf8)
+        });
+        let end = rest[at..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | ')'))
+            .map_or(rest.len(), |i| at + i);
+        // the interface's own files, which a stack trace is made of
+        if rest[at + 3..end].starts_with("tauri.localhost") {
+            out.push_str(&rest[..end]);
+        } else {
+            out.push_str(&rest[..start]);
+            out.push_str("[address]");
+        }
+        rest = &rest[end..];
+    }
+    out + rest
+}
+
+fn scrub(v: &mut Value) {
+    match v {
+        Value::String(s) => *s = without_addresses(s),
+        Value::Array(a) => a.iter_mut().for_each(scrub),
+        Value::Object(o) => o.values_mut().for_each(scrub),
+        _ => {}
+    }
+}
+
+// Off the main thread: it writes to a file.
+#[tauri::command(async)]
 pub fn monitor_log(level: String, kind: String, message: String, detail: Option<Value>) {
-    log(&level, &kind, &message, detail.unwrap_or(Value::Null));
+    let mut detail = detail.unwrap_or(Value::Null);
+    scrub(&mut detail);
+    log(&level, &kind, &without_addresses(&message), detail);
 }
 
 #[tauri::command]
@@ -244,6 +280,28 @@ pub fn monitor_clear() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_address_reaches_the_file() {
+        for (text, kept) in [
+            (
+                "failed: https://a.example/x?token=1 again",
+                "failed: [address] again",
+            ),
+            ("(\"blob:https://b.example/1\")", "(\"blob:[address]\")"),
+            ("é→http://a.example", "é→[address]"),
+            (
+                "at f (http://tauri.localhost/a.js:1:2)",
+                "at f (http://tauri.localhost/a.js:1:2)",
+            ),
+            ("nothing here", "nothing here"),
+        ] {
+            assert_eq!(without_addresses(text), kept);
+        }
+        let mut v = json!({ "a": ["https://a.example/"], "n": 1 });
+        scrub(&mut v);
+        assert_eq!(v, json!({ "a": ["[address]"], "n": 1 }));
+    }
 
     #[test]
     fn dates_are_right() {

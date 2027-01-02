@@ -176,6 +176,8 @@ pub struct Workspace {
     pub tabs: Vec<Tab>,
     #[serde(alias = "active_tab")]
     pub active_tab: Option<String>,
+    /// The last one shown that was not private, so that quitting on a private tab comes back to it.
+    pub last_tab: Option<String>,
     /// Groups of isolated sessions. At least one; one is shown on the toolbar at a time.
     pub profiles: Vec<Profile>,
     #[serde(alias = "active_profile")]
@@ -214,6 +216,7 @@ impl Default for Workspace {
             panes: Vec::new(),
             weights: BTreeMap::new(),
             legacy_imported: false,
+            last_tab: None,
         };
         w.sanitize();
         w
@@ -611,7 +614,13 @@ impl Workspace {
             .as_ref()
             .is_some_and(|a| self.tabs.iter().any(|t| &t.id == a))
         {
-            self.active_tab = self.tabs.first().map(|t| t.id.clone());
+            let last = self.last_tab.take();
+            self.active_tab = last
+                .filter(|l| self.tabs.iter().any(|t| &t.id == l))
+                .or_else(|| self.tabs.first().map(|t| t.id.clone()));
+        }
+        if let Some(id) = self.active_tab.as_ref().filter(|a| !is_private_id(a)) {
+            self.last_tab = Some(id.clone());
         }
 
         // panes: unique sessions of the shown profile, at most 6
@@ -1411,5 +1420,20 @@ mod private_tab_tests {
         assert!(w.tabs.iter().any(|t| t.id == id));
         let saved = serde_json::to_value(&w).unwrap();
         assert!(!saved["tabs"].to_string().contains("secret.example"));
+    }
+
+    #[test]
+    fn quitting_on_a_private_tab_comes_back_to_the_last_normal_one() {
+        let mut w = Workspace::default();
+        w.sanitize();
+        let normal = w.open_tab("https://a.example", true, None).unwrap();
+        w.sanitize();
+        let tab = w.open_tab("https://secret.example", true, None).unwrap();
+        w.make_private(&tab.id).unwrap();
+        w.sanitize();
+        let saved = serde_json::to_string(&w).unwrap();
+        let mut back: Workspace = serde_json::from_str(&saved).unwrap();
+        back.sanitize();
+        assert_eq!(back.active_tab, Some(normal.id));
     }
 }

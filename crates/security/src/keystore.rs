@@ -86,6 +86,13 @@ impl Keystore {
         self.new_kdf = kdf;
     }
 
+    /// Call at start: see `LockoutState::follow_clock`.
+    pub fn follow_clock(&mut self, now: i64) {
+        if let Some(cfg) = self.cfg.as_mut() {
+            cfg.lockout.follow_clock(now);
+        }
+    }
+
     pub fn is_configured(&self) -> bool {
         self.cfg.is_some()
     }
@@ -157,6 +164,7 @@ impl Keystore {
     /// A wrong guess is counted and saved before it is reported. A right guess with a clean
     /// counter writes nothing, which keeps a slow flash drive quiet.
     pub fn unlock(&mut self, secret: &str, now: i64) -> Result<VaultKey> {
+        self.follow_clock(now);
         let cfg = self.cfg.as_mut().ok_or(Error::NotConfigured)?;
         if let Some(s) = cfg.lockout.remaining_secs(now) {
             return Err(Error::LockedOut {
@@ -185,6 +193,13 @@ impl Keystore {
                 })
             }
         }
+    }
+
+    /// For the random secret kept beside the data when there is no password. Nobody can guess 256
+    /// random bits, so no attempt is counted and no delay applies: a start that was cut short must
+    /// not add up to one. `None`: this secret does not open the data.
+    pub fn open_with_random(&self, secret: &str) -> Result<Option<VaultKey>> {
+        Self::try_unwrap(self.cfg.as_ref().ok_or(Error::NotConfigured)?, secret)
     }
 
     /// Re-wraps the existing vault key. The vault itself is not touched.

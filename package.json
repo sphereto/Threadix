@@ -1,14 +1,14 @@
 {
   "name": "threadix",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Threadix — a fast, private browser with a multi-pane AI workstation, built on Tauri 2.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:ui": "node --experimental-strip-types --test src/features/panes/*.test.ts src/lib/zoom.test.ts src/lib/keys.test.ts src/lib/timing.test.ts src/lib/bookmarks.test.ts src/lib/omnibox.test.ts src/lib/chromeHistory.test.ts src/lib/store-page.test.ts src/lib/pages.test.ts src/lib/home.test.ts src/lib/url.test.ts src/lib/history.test.ts src/lib/update.test.ts src/state/*.test.ts src/features/lock/rules.test.mjs src-tauri/scripts/init.test.mjs src-tauri/scripts/extension.test.mjs tests/style.test.mjs tests/contrast.test.mjs",
+    "test:ui": "node --experimental-strip-types --test src/features/panes/*.test.ts src/lib/*.test.ts src/state/*.test.ts src/features/lock/rules.test.mjs src-tauri/scripts/init.test.mjs src-tauri/scripts/extension.test.mjs tests/style.test.mjs tests/contrast.test.mjs",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "app": "tauri dev",

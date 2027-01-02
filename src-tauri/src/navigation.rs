@@ -42,27 +42,25 @@ pub enum NewWindow {
     Deny,
 }
 
-/// Sign-in and payment providers whose pages are meant to run in a popup.
+/// Providers every page of which is a sign-in or a payment.
 const SIGN_IN_HOSTS: &[&str] = &[
     "accounts.google.com",
     "login.microsoftonline.com",
     "login.live.com",
     "appleid.apple.com",
-    "auth0.com",
-    "okta.com",
     "b2clogin.com",
-    "paypal.com",
-    "stripe.com",
+    "checkout.stripe.com",
+    "connect.stripe.com",
 ];
 
+/// Providers that also have ordinary pages (help, documentation), which are tabs.
+const MIXED_HOSTS: &[&str] = &["auth0.com", "okta.com", "paypal.com"];
+
 /// Words in the path that mark an authorisation step.
-const SIGN_IN_PATHS: &[&str] = &[
-    "/oauth",
-    "/authorize",
-    "/o/oauth2/",
-    "/login/oauth/",
-    "/dialog/oauth",
-];
+const SIGN_IN_PATHS: &[&str] = &["/oauth", "/authorize", "/checkout", "/signin", "/webscr"];
+
+/// What such a step always carries. A page that is only about signing in has none of these.
+const SIGN_IN_QUERY: &[&str] = &["client_id", "oauth_token", "samlrequest"];
 
 /// Whether an address looks like a sign-in step. Only the real host counts: a provider's name in a
 /// query or a look-alike host does not.
@@ -71,11 +69,18 @@ pub fn is_sign_in(url: &Url) -> bool {
         return false;
     };
     let host = host.to_ascii_lowercase();
-    let known = SIGN_IN_HOSTS
-        .iter()
-        .any(|h| host == *h || host.ends_with(&format!(".{h}")));
+    let on = |hosts: &[&str]| {
+        hosts
+            .iter()
+            .any(|h| host == *h || host.ends_with(&format!(".{h}")))
+    };
     let path = url.path().to_ascii_lowercase();
-    known || SIGN_IN_PATHS.iter().any(|p| path.contains(p))
+    let step = SIGN_IN_PATHS.iter().any(|p| path.contains(p));
+    let asks = || {
+        url.query_pairs()
+            .any(|(k, _)| SIGN_IN_QUERY.contains(&k.to_ascii_lowercase().as_str()))
+    };
+    on(SIGN_IN_HOSTS) || (step && (on(MIXED_HOSTS) || asks()))
 }
 
 /// `sized`: the page asked for a window with explicit dimensions, which is how popups are asked for.
@@ -87,6 +92,10 @@ pub fn new_window(url: &Url, sized: bool) -> NewWindow {
         } else {
             NewWindow::Blank
         };
+    }
+    // A document the page made itself (an invoice, a preview): it exists only beside that page.
+    if url.scheme() == "blob" && url.origin().is_tuple() {
+        return NewWindow::Popup;
     }
     if !matches!(url.scheme(), "http" | "https") {
         return NewWindow::Deny;

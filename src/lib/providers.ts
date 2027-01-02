@@ -73,11 +73,30 @@ const GENERIC_COMPOSER = [
   "div.ProseMirror",
 ];
 
-/** JavaScript run inside a pane: find the prompt box, type the text, send it. */
-export function buildSendScript(p: Provider | undefined, text: string): string {
+const bareHost = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * The site a prompt may be sent to in a session: a known assistant, or the session's own site. Null when a link
+ * has led the pane somewhere else, where your prompt could end up in any box of any page.
+ */
+export function promptHost(home: string, live?: string): string | null {
+  const now = bareHost(live || home);
+  return now && (now === bareHost(home) || providerForUrl(live || home)) ? now : null;
+}
+
+/** JavaScript run inside a pane: find the prompt box, type the text, send it. It does nothing if the pane has
+ *  moved to another site meanwhile. */
+export function buildSendScript(p: Provider | undefined, text: string, host: string): string {
   const composer = [...(p?.composer ?? []), ...GENERIC_COMPOSER];
   const send = p?.send ?? [];
   return `(async () => {
+  if (location.hostname.replace(/^www\\./, '') !== ${JSON.stringify(host)}) return;
   const text = ${JSON.stringify(text)};
   const composerSel = ${JSON.stringify(composer)};
   const sendSel = ${JSON.stringify(send)};

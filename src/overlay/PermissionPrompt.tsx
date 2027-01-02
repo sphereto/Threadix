@@ -29,6 +29,7 @@ export function PermissionPrompt() {
     <div role="alertdialog" aria-label="Permission request" style={BAR}>
       <span><b>{question(first)}</b>{more > 0 && <small> ({more} more waiting)</small>}</span>
       <button className="btn" onClick={() => answer("allow", true)}>Allow</button>
+      <button className="btn" onClick={() => answer("allow", false)}>Only this time</button>
       <button className="btn" onClick={() => answer("deny", false)}>Not now</button>
       <button className="btn" onClick={() => answer("deny", true)}>Block</button>
     </div>

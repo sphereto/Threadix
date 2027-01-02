@@ -341,3 +341,13 @@ fn deleting_a_file_reports_failure_and_accepts_one_already_gone() {
     d.state = "progress".into();
     assert!(delete_download(&d).is_err());
 }
+
+#[test]
+fn a_name_cannot_hide_its_ending_or_be_too_long_for_windows() {
+    // shown as "invoiceexe.pdf" when the reading direction is turned around
+    assert_eq!(sanitize("invoice\u{202e}fdp.exe"), "invoicefdp.exe");
+    assert_eq!(sanitize("CONIN$"), "_CONIN$");
+    let long = sanitize(&format!("{}.pdf", "😀".repeat(200)));
+    assert!(long.ends_with(".pdf"));
+    assert!(long.encode_utf16().count() <= 180);
+}

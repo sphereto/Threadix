@@ -16,7 +16,15 @@ thread_local! {
     static NEXT: Cell<u32> = const { Cell::new(0) };
 }
 
-fn ask(app: &AppHandle, kind: &str, origin: &str, message: &str, value: &str, answer: Answer) {
+fn ask(
+    app: &AppHandle,
+    label: &str,
+    kind: &str,
+    origin: &str,
+    message: &str,
+    value: &str,
+    answer: Answer,
+) {
     let id = NEXT.with(|n| {
         n.set(n.get().wrapping_add(1));
         n.get()
@@ -26,19 +34,19 @@ fn ask(app: &AppHandle, kind: &str, origin: &str, message: &str, value: &str, an
     crate::util::emit_main(
         app,
         "view://page-dialog",
-        json!({ "id": id, "kind": kind, "origin": origin, "message": message, "value": value }),
+        json!({ "id": id, "label": label, "kind": kind, "origin": origin, "message": message, "value": value }),
     );
 }
 
 /// A mail, phone or app link: the other program opens only after a yes.
-pub fn ask_external(app: &AppHandle, url: &Url) {
+pub fn ask_external(app: &AppHandle, label: &str, url: &Url) {
     let target = url.to_string();
     let answer = Box::new(move |ok: bool, _: &str, _: &str| {
         if ok {
             let _ = tauri_plugin_opener::open_url(target, None::<&str>);
         }
     });
-    ask(app, "external", "", url.as_str(), "", answer);
+    ask(app, label, "external", "", url.as_str(), "", answer);
 }
 
 /// Turns on the engine's own "save this password?" offer, which is off unless asked for. Saved
@@ -99,13 +107,14 @@ mod win {
     }
 
     pub(super) fn attach(app: &AppHandle, wv: &Webview) {
-        let app = app.clone();
+        let (app, label) = (app.clone(), wv.label().to_string());
         let _ = wv.with_webview(move |platform| {
             // SAFETY: `with_webview` runs this on the thread that owns the controller.
             unsafe {
                 let Ok(core) = platform.controller().CoreWebView2() else {
                     return;
                 };
+                let from = label.clone();
                 let asker = app.clone();
                 let script = ScriptDialogOpeningEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else {
@@ -130,7 +139,7 @@ mod win {
                         }
                         let _ = deferral.Complete();
                     });
-                    super::ask(&asker, kind, &origin, &message, &value, answer);
+                    super::ask(&asker, &from, kind, &origin, &message, &value, answer);
                     Ok(())
                 }));
                 let mut token = 0i64;
@@ -162,7 +171,7 @@ mod win {
                             }
                             let _ = deferral.Complete();
                         });
-                        super::ask(&app, "auth", &origin, &message, "", answer);
+                        super::ask(&app, &label, "auth", &origin, &message, "", answer);
                         Ok(())
                     }));
                 let _ = core.add_BasicAuthenticationRequested(&sign_in, &mut token);

@@ -247,3 +247,20 @@ fn the_working_folder_is_removed_with_everything_in_it_and_a_missing_one_is_fine
     assert!(!work.exists());
     assert!(remove_quietly(&work), "already gone is fine");
 }
+
+#[test]
+fn sign_ins_without_their_lock_file_are_noticed() {
+    let d = tempfile::tempdir().unwrap();
+    let (data, work) = (d.path().join("data"), d.path().join("work"));
+    std::fs::create_dir_all(&data).unwrap();
+    assert!(!lost_its_lock(&data, &work), "a first start");
+    std::fs::create_dir_all(&work).unwrap();
+    assert!(!lost_its_lock(&data, &work), "nothing in it");
+    std::fs::write(work.join("Cookies"), b"x").unwrap();
+    assert!(lost_its_lock(&data, &work));
+    std::fs::write(data.join("config.json"), b"damaged").unwrap();
+    assert!(
+        !lost_its_lock(&data, &work),
+        "a file that is there, readable or not"
+    );
+}

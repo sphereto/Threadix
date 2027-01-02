@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { inlineCompletion, matchHistory, hasWords, maySuggest, scopeOf, SCOPES, type Completion, type Scope } from "../lib/omnibox";
 import { isPrivate } from "../lib/private";
 import { call } from "../lib/tauri";
-import { ENGINES, displayUrl, hostOf, internalUrlFor, resolveInput, searchUrl } from "../lib/url";
+import { ENGINES, displayUrl, hostOf, internalUrlFor, resolveInput, sameOrigin, searchUrl } from "../lib/url";
 import { inSessions, useApp } from "../state/store";
 import { hasView, tabLabel } from "../state/native";
 import { usePageShot } from "../state/pageshot";
@@ -83,6 +83,7 @@ export function buildSuggestions(raw: string, completion: Completion | null = nu
 
   // The first row is what Enter does.
   const r = resolveInput(q, engine);
+  if (!r) return []; // a file or a script: nowhere to go, and nothing to send out
   if (completion) {
     add({ id: "url:" + completion.url, kind: "go", title: completion.title || displayUrl(completion.url), sub: displayUrl(completion.url), fill: completion.text, tag: "Go", icon: "globe", run: (here) => s.go(completion.url, here) });
     if (r?.type === "search") search(q, "search", "go");
@@ -198,6 +199,9 @@ export function Omnibox() {
   const away = useApp(inSessions);
   const omni = useApp((s) => s.omni);
   const nonce = useApp((s) => s.omniNonce);
+  const place = away ? "sessions" : tab.id;
+  const draft = useApp((s) => s.drafts[place]);
+  const setTyped = useApp((s) => s.setTyped);
   const setOmni = useApp((s) => s.setOmni);
   const setBlocker = useApp((s) => s.setBlocker);
   const history = useApp((s) => s.history);
@@ -279,10 +283,14 @@ export function Omnibox() {
   }, [omni.focused]);
 
   const typed = picked ? picked.fill : (completion?.text ?? omni.value);
-  const shown = omni.focused ? typed : away ? "" : tab.kind === "web" ? displayUrl(tab.url) : tab.kind === "newtab" ? "" : internalUrlFor(tab.kind);
-  const secure = !omni.focused && !away && tab.kind === "web" && tab.url.startsWith("https://");
+  const shown = omni.focused ? typed : draft !== undefined ? draft : away ? "" : tab.kind === "web" ? displayUrl(tab.url) : tab.kind === "newtab" ? "" : internalUrlFor(tab.kind);
+  // The lock speaks for the page you see. An address still on its way there has shown nothing yet.
+  const arrived = sameOrigin(tab.url, tab.settledUrl);
+  const showsPage = !omni.focused && draft === undefined && !away;
+  const secure = showsPage && tab.kind === "web" && arrived && tab.url.startsWith("https://");
 
   const done = () => {
+    setTyped(place);
     setOmni({ focused: false, dirty: false, value: "" });
     inputRef.current?.blur();
   };
@@ -316,7 +324,8 @@ export function Omnibox() {
       e.preventDefault();
       commit(e.ctrlKey || e.metaKey || e.altKey);
     } else if ((e.key === "ArrowRight" || e.key === "End") && !e.shiftKey && (completion || picked)) {
-      setOmni({ value: typed, sel: 0 }); // accept what is shown and go on editing it
+      setOmni({ value: typed, sel: 0 });
+      setTyped(place, typed); // accept what is shown and go on editing it
     } else if (e.key === "Delete" && e.shiftKey && picked?.kind === "history") {
       e.preventDefault();
       useApp.setState((s) => ({ history: s.history.filter((h) => h.url !== picked.fill) }));
@@ -324,7 +333,8 @@ export function Omnibox() {
     } else if (e.key === "Escape") {
       e.preventDefault();
       if (picked) setOmni({ sel: 0 });
-      else if (omni.dirty) {
+      else if (omni.dirty || draft !== undefined) {
+        setTyped(place);
         setOmni({ value: away ? "" : fullValue(tab), dirty: false, sel: 0 });
         requestAnimationFrame(() => document.activeElement === inputRef.current && inputRef.current?.select()); // select() would take focus back
       } else {
@@ -338,7 +348,7 @@ export function Omnibox() {
   return (
     <div className={`pill${omni.focused ? " focus" : ""}`} role="search">
       <Icon name={secure ? "lock" : "search"} className={`i${secure ? " secure" : ""}`} />
-      {!omni.focused && !away && tab.kind === "web" && tab.url.startsWith("http://") && <span className="insecure">Not secure</span>}
+      {showsPage && tab.kind === "web" && tab.url.startsWith("http://") && <span className="insecure">Not secure</span>}
       <input
         ref={inputRef}
         type="text"
@@ -365,13 +375,17 @@ export function Omnibox() {
         onFocus={() => {
           focusedAt.current = performance.now();
           takeShot();
-          setOmni({ focused: true, value: away ? "" : fullValue(tab), dirty: false, sel: 0 });
+          setOmni({ focused: true, value: draft ?? (away ? "" : fullValue(tab)), dirty: false, sel: 0 });
         }}
-        onBlur={() => setOmni({ focused: false, dirty: false })}
+        onBlur={() => {
+          if (draft !== undefined && !draft.trim()) setTyped(place); // an emptied box shows the address again
+          setOmni({ focused: false, dirty: false });
+        }}
         onChange={(e) => {
           if (!showPanel) takeShot();
           setDeleting((e.nativeEvent as InputEvent).inputType?.startsWith("delete") ?? false);
           setOmni({ value: e.target.value, dirty: true, sel: 0 });
+          setTyped(place, e.target.value);
         }}
         onKeyDown={onKeyDown}
       />

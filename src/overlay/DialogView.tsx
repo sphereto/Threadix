@@ -18,7 +18,7 @@ export function DialogView({ d }: { d: PageDialog }) {
   const answer = (ok: boolean) => sendAction("dialog", "dialog.answer", { id: d.id, ok, text, secret });
   const submit = (e: FormEvent) => (e.preventDefault(), answer(true));
   const title =
-    d.kind === "external" ? "Open another app?" : d.kind === "leave" ? "Leave this page?" : d.kind === "auth" ? `Sign in to ${host(d.origin)}` : `${host(d.origin)} says`;
+    d.kind === "external" ? (d.from ? `${d.from} wants to open another app` : "Open another app?") : d.kind === "leave" ? "Leave this page?" : d.kind === "auth" ? `Sign in to ${host(d.origin)}` : `${host(d.origin)} says`;
   return (
     <form className="pp dlg" onSubmit={submit}>
       <strong>{title}</strong>

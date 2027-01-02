@@ -24,7 +24,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { OverlayWindow } from "./overlay/OverlayWindow";
-import { IS_TAURI, call, surfaceName } from "./lib/tauri";
+import { closeWindow } from "./state/leave";
+import { IS_TAURI, call, on, surfaceName } from "./lib/tauri";
 import { runCommand } from "./state/commands";
 import { hydrateDownloads, useDownloads } from "./state/downloads";
 import { initNative } from "./state/native";
@@ -72,7 +73,7 @@ async function firstRun(saved: Partial<Persisted> | null, ws: Workspace, startup
   }
   if (startup !== "restore" && !useApp.getState().tabs.every((t) => t.kind === "newtab")) await useApp.getState().startFresh();
   const home = useSettings.getState().startUrl.trim();
-  if (startup === "page" && home) useApp.getState().go(home, true);
+  if (startup === "page" && home) useApp.getState().openAddress(home, true); // it may be typed without https://
 }
 
 async function boot() {
@@ -109,6 +110,7 @@ async function boot() {
   initPageMenu();
   void initUpdates();
   initPageDialog();
+  await on("app://closing", () => void closeWindow());
   await initOverlayEvents((action, data) => {
     const s = useApp.getState();
     switch (action) {

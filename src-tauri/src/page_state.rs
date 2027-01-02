@@ -16,20 +16,24 @@ mod win {
     #![allow(unsafe_code)]
     use std::sync::mpsc::Sender;
     use tauri::webview::PlatformWebview;
-    use webview2_com::ExecuteScriptCompletedHandler;
-    use windows_core::HSTRING;
+    use webview2_com::{
+        ExecuteScriptCompletedHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2_3,
+    };
+    use windows_core::{Interface, HSTRING};
 
     pub(super) fn ask(platform: &PlatformWebview, tx: Sender<bool>) -> windows_core::Result<()> {
         // SAFETY: called from `with_webview`, on the thread that owns the controller.
         unsafe {
+            // a paused page would not answer, and would then close without the question
+            let core = platform.controller().CoreWebView2()?;
+            if let Ok(pausable) = core.cast::<ICoreWebView2_3>() {
+                let _ = pausable.Resume();
+            }
             let done = ExecuteScriptCompletedHandler::create(Box::new(move |status, result| {
                 let _ = tx.send(status.is_ok() && result == "true");
                 Ok(())
             }));
-            platform
-                .controller()
-                .CoreWebView2()?
-                .ExecuteScript(&HSTRING::from(super::UNSAVED), &done)
+            core.ExecuteScript(&HSTRING::from(super::UNSAVED), &done)
         }
     }
 }
@@ -37,8 +41,8 @@ mod win {
 /// False when the page does not answer quickly: a hung page must still be closable.
 #[tauri::command]
 pub async fn view_unsaved(app: AppHandle, label: String) -> Result<bool, String> {
-    if !label.starts_with("tab-") {
-        return Err("Not a tab.".into());
+    if !crate::util::is_content_label(&label) {
+        return Err("Not a page.".into());
     }
     let wv = app.get_webview(&label).ok_or("That page is gone.")?;
     #[cfg(windows)]

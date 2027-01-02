@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use tauri::{
-    webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder},
+    webview::{PageLoadEvent, WebviewBuilder},
     window::Color,
     AppHandle, LogicalPosition, LogicalSize, Manager, Position, Rect, Size, WebviewUrl,
 };
@@ -184,7 +184,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
                 }
                 // Hand app-protocol links (mailto:, tel:) to the OS, block everything else.
                 navigation::Navigation::External => {
-                    crate::page_dialogs::ask_external(&asker, url);
+                    crate::page_dialogs::ask_external(&asker, &label, url);
                     false
                 }
                 navigation::Navigation::Block => false,
@@ -198,6 +198,9 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
                 }
                 // its script answers a little after it appears (content_report); a failed page never does
                 page_keys::set_loading(&label, matches!(payload.event(), PageLoadEvent::Started));
+                if matches!(payload.event(), PageLoadEvent::Started) {
+                    permissions::page_left(&label); // another page is in its place
+                }
                 if matches!(payload.event(), PageLoadEvent::Finished) {
                     trackers::flush(&app, &label); // the count of blocked requests so far
                 }
@@ -227,27 +230,13 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             }
         })
         .on_new_window({
-            let (app, label) = (app.clone(), label.clone());
-            move |url, features| match navigation::new_window(&url, features.size().is_some()) {
-                // An auth/payment popup runs natively so window.opener keeps working.
-                navigation::NewWindow::Popup => NewWindowResponse::Allow,
-                // Everything else (target=_blank, plain window.open) becomes a new tab.
-                navigation::NewWindow::Tab => {
-                    util::emit_main(
-                        &app,
-                        "view://new-window",
-                        json!({ "label": label, "url": url.as_str() }),
-                    );
-                    NewWindowResponse::Deny
-                }
-                // Sent somewhere right after. Only a tab: a session's page opens no tabs.
-                navigation::NewWindow::Blank if label.starts_with("tab-") => {
-                    blank_window::open(&app, &label, features, private)
-                }
-                navigation::NewWindow::Blank | navigation::NewWindow::Deny => {
-                    NewWindowResponse::Deny
-                }
-            }
+            let app = app.clone();
+            let opener = blank_window::Opener {
+                label: label.clone(),
+                private,
+                profile,
+            };
+            move |url, features| blank_window::window_for(&app, &opener, &url, features)
         })
         .on_download({
             let app = app.clone();
@@ -285,9 +274,11 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
     crate::page_dialogs::attach(&app, &webview); // UI stage 2
     crate::load_errors::attach(&app, &webview); // UI stage 3
     crate::find::attach(&app, &webview); // UI stage 4
+    close_with_page(&app, &webview);
     if !args.visible {
         let _ = webview.hide();
     }
+    stay_hidden_if_locked(&app, &webview)?;
     crate::extensions::ready(webview.clone(), pool).await;
     if let Target::Isolated(id) = &target {
         // Saved logins first (off the main thread: this is an async command), then the address.
@@ -303,6 +294,7 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
             return Err("That session no longer exists".into());
         }
     }
+    stay_hidden_if_locked(&app, &webview)?; // the steps above can take seconds
     if blank {
         if let Err(e) = webview.navigate(url) {
             // Left in place it would stay blank: the next attempt would find it and stop there.
@@ -311,6 +303,53 @@ pub async fn view_create(app: AppHandle, args: ViewCreate) -> Result<(), String>
         }
     }
     Ok(())
+}
+
+/// The lock may have come while the page was being made, after it had closed or hidden the others.
+/// The interface makes it again after the unlock.
+fn stay_hidden_if_locked(app: &AppHandle, wv: &tauri::Webview) -> Result<(), String> {
+    if app
+        .try_state::<security::Security>()
+        .is_some_and(|s| s.is_unlocked())
+    {
+        return Ok(());
+    }
+    let _ = wv.hide();
+    let _ = wv.close();
+    Err("locked".into())
+}
+
+/// A page that closes itself (`window.close()`, which the engine allows only where a browser would)
+/// closes its tab. Without this a dead page would stay in it.
+fn close_with_page(app: &AppHandle, wv: &tauri::Webview) {
+    #[cfg(windows)]
+    close::attach(app, wv);
+    #[cfg(not(windows))]
+    let _ = (app, wv);
+}
+
+#[cfg(windows)]
+mod close {
+    #![allow(unsafe_code)]
+    use serde_json::json;
+    use webview2_com::WindowCloseRequestedEventHandler;
+
+    pub(super) fn attach(app: &tauri::AppHandle, wv: &tauri::Webview) {
+        let (app, label) = (app.clone(), wv.label().to_string());
+        let _ = wv.with_webview(move |platform| {
+            let handler = WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                crate::util::emit_main(&app, "view://closed", json!({ "label": label }));
+                Ok(())
+            }));
+            // SAFETY: `with_webview` runs this on the thread that owns the controller.
+            unsafe {
+                if let Ok(core) = platform.controller().CoreWebView2() {
+                    let mut token = 0i64;
+                    let _ = core.add_WindowCloseRequested(&handler, &mut token);
+                }
+            }
+        });
+    }
 }
 
 /// Apply a whole frame of layout changes in a single IPC round-trip.
@@ -412,11 +451,35 @@ pub async fn view_focus(
 #[tauri::command]
 pub async fn view_mute(app: AppHandle, label: String, muted: bool) -> Result<(), String> {
     let wv = content_view(&app, &label)?;
+    {
+        let mut all = guard(&MUTED);
+        all.retain(|l| *l != label);
+        if muted {
+            all.push(label);
+        }
+    }
+    set_muted(&wv, muted);
+    Ok(())
+}
+
+/// The pages the person muted, so that an unlock gives back the sound of the others only.
+static MUTED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn set_muted(wv: &tauri::Webview, muted: bool) {
     #[cfg(windows)]
-    mute::set(&wv, muted).map_err(|e| e.to_string())?;
+    let _ = mute::set(wv, muted);
     #[cfg(not(windows))]
     let _ = (wv, muted);
-    Ok(())
+}
+
+/// Silence for as long as the app is locked.
+pub fn silence(app: &AppHandle, locked: bool) {
+    let muted = guard(&MUTED).clone();
+    for (label, wv) in app.webviews() {
+        if is_content_label(&label) {
+            set_muted(&wv, locked || muted.contains(&label));
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -453,15 +516,23 @@ pub async fn view_devtools(app: AppHandle, label: String) -> Result<(), String> 
 /// Windows, and it would stay on screen, showing the page, while the app is locked.
 static DEVTOOLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// What a page's own script runs to close the popups it opened (see `init.js`).
-const CLOSE_POPUPS: &str = "window.__tx&&window.__tx.closePopups&&window.__tx.closePopups()";
-
-/// Part of the lock: nothing of a page may stay on screen. Pages that had developer tools open are
-/// closed (the tools go with them; the interface makes the page again on unlock, as after an
-/// unload), and every page is asked to close the sign-in popups it opened.
+/// Part of the lock: nothing of a page may stay on screen, be heard, or keep watching. Closed are
+///
+/// * pages that had developer tools open, as the tools go with them,
+/// * pages using the camera or microphone, which would go on recording unseen,
+/// * private tabs, which the unlock does not bring back (nothing about them is kept),
+/// * popups.
+///
+/// The interface makes the first two again on unlock, as after an unload.
 pub fn lock_cleanup(app: &AppHandle) {
-    let with_tools: Vec<String> = guard(&DEVTOOLS).drain(..).collect();
-    for label in with_tools {
+    let mut closing: Vec<String> = guard(&DEVTOOLS).drain(..).collect();
+    closing.extend(permissions::take_capturing());
+    closing.extend(
+        app.webviews()
+            .into_keys()
+            .filter(|l| l.starts_with("tab-p")),
+    );
+    for label in closing {
         let Some(wv) = app.get_webview(&label) else {
             continue;
         };
@@ -470,14 +541,10 @@ pub fn lock_cleanup(app: &AppHandle) {
                 sec.forget_view(&label);
             }
             util::emit_ui(app, "view://unloaded", json!({ "label": label }));
-            diag::event("devtools-closed");
+            diag::event("closed-by-lock");
         }
     }
-    for (label, wv) in app.webviews() {
-        if is_content_label(&label) {
-            let _ = wv.eval(CLOSE_POPUPS);
-        }
-    }
+    silence(app, true);
     blank_window::close_all(app);
 }
 

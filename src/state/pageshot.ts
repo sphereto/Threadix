@@ -1,5 +1,6 @@
 // A still picture of the page, shown while something the interface draws hides the native view.
 import { create } from "zustand";
+import { useLock } from "../features/lock";
 import { call } from "../lib/tauri";
 
 interface PageShot {
@@ -28,3 +29,7 @@ export const usePageShot = create<PageShot>((set) => ({
     await Promise.all(labels.map(one));
   },
 }));
+
+useLock.subscribe((s) => {
+  if (s.status?.unlocked === false) usePageShot.setState({ by: {} });
+});

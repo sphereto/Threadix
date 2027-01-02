@@ -16,7 +16,7 @@
 //! Isolation fails closed: if the engine cannot give a page its own profile (a WebView2 runtime older
 //! than 101 quietly ignores the request), the page is not created.
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -154,8 +154,6 @@ pub struct WorkspaceState {
     import: Mutex<()>,
     /// Held while the saved logins are put back into live isolated pages, so a lock waits for it.
     restoring: Mutex<()>,
-    /// Sessions whose engine profile could not be deleted yet.
-    pending_wipes: Mutex<Vec<String>>,
 }
 
 impl WorkspaceState {
@@ -175,7 +173,6 @@ impl WorkspaceState {
             .with_status(status),
             import: Mutex::new(()),
             restoring: Mutex::new(()),
-            pending_wipes: Mutex::new(Vec::new()),
         }
     }
 
@@ -377,9 +374,38 @@ fn wipe_sessions(app: &AppHandle, ids: Vec<String>) {
     remove_profiles_later(app, ids);
 }
 
+/// Where the removed sessions whose engine profile is still on disk are remembered, encrypted.
+const WIPES: &str = "sessionWipes";
+#[cfg_attr(not(windows), allow(dead_code))]
+static WIPES_BUSY: Mutex<()> = Mutex::new(());
+
+fn wipes(store: &Store) -> Vec<String> {
+    let saved = store.kv_get(WIPES).ok().flatten();
+    saved
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// Changes that list. Nothing is written when it stays the same.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn change_wipes(app: &AppHandle, change: impl FnOnce(&mut Vec<String>)) {
+    let Some(store) = app.try_state::<Store>() else {
+        return;
+    };
+    let _one_at_a_time = guard(&WIPES_BUSY);
+    let before = wipes(&store);
+    let mut now = before.clone();
+    change(&mut now);
+    now.sort();
+    now.dedup();
+    if now != before {
+        let _ = store.kv_set(WIPES, json!(now).to_string());
+    }
+}
+
 /// Deletes the engine profiles of removed sessions, retrying while the engine still holds the files.
-/// Anything left is tried again at the next lock, and the engine's whole working folder is deleted
-/// at every start.
+/// They are written down first and crossed off one by one, so whatever is left (the app was closed
+/// or locked meanwhile) is tried again after the next unlock.
 fn remove_profiles_later(app: &AppHandle, ids: Vec<String>) {
     // WINDOWS-ONLY: `AppHandle::remove_profile` exists only on Windows and Apple builds.
     #[cfg(windows)]
@@ -389,6 +415,7 @@ fn remove_profiles_later(app: &AppHandle, ids: Vec<String>) {
         }
         let app = app.clone();
         std::thread::spawn(move || {
+            change_wipes(&app, |w| w.extend(ids.iter().cloned()));
             for id in ids {
                 let Some(bytes) = profile_bytes(&id) else {
                     continue;
@@ -401,10 +428,8 @@ fn remove_profiles_later(app: &AppHandle, ids: Vec<String>) {
                         break;
                     }
                 }
-                if !removed {
-                    if let Some(st) = app.try_state::<WorkspaceState>() {
-                        guard(&st.pending_wipes).push(id);
-                    }
+                if removed {
+                    change_wipes(&app, |w| w.retain(|x| *x != id));
                 }
             }
         });
@@ -425,8 +450,24 @@ fn on_lock(app: &AppHandle) {
     if st.flush_and_forget() {
         crate::diag::lost_on_lock();
     }
-    let retry = std::mem::take(&mut *guard(&st.pending_wipes));
-    remove_profiles_later(app, retry);
+}
+
+/// Profiles of removed sessions that are still on disk from an earlier time.
+fn on_unlock(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let Some(store) = app.try_state::<Store>() else {
+            return;
+        };
+        // The first unlock comes before the window, which the engine needs.
+        for _ in 0..60 {
+            if app.get_webview("ui").is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        remove_profiles_later(&app, wipes(&store));
+    });
 }
 
 /// Hooks the lock. Call once in `setup`, after `Store` and `Security` are managed and
@@ -443,6 +484,8 @@ pub fn install(app: &AppHandle) {
     if let Some(sec) = app.try_state::<Security>() {
         let a = app.clone();
         sec.on_lock(move |_| on_lock(&a));
+        let a = app.clone();
+        sec.on_unlock(move || on_unlock(&a));
     }
 }
 

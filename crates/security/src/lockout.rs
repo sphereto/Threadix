@@ -24,10 +24,26 @@ pub struct LockoutState {
 }
 
 impl LockoutState {
+    /// Never longer than the delay that was set, whatever the clock says now.
     pub fn remaining_secs(&self, now: i64) -> Option<u64> {
         self.locked_until
             .filter(|&t| t > now)
-            .map(|t| (t - now) as u64)
+            .map(|t| t.saturating_sub(now) as u64)
+            .map(|left| left.min(delay_secs(self.failed_attempts)))
+            .filter(|&left| left > 0)
+    }
+
+    /// The clock was moved back after the delay was set, so its end is further away than the whole
+    /// delay. Without this it would stay out of reach until the clock catches up, years perhaps:
+    /// the delay starts again from `now` instead.
+    pub fn follow_clock(&mut self, now: i64) {
+        let longest = delay_secs(self.failed_attempts) as i64;
+        if self
+            .locked_until
+            .is_some_and(|t| t.saturating_sub(now) > longest)
+        {
+            self.locked_until = (longest > 0).then(|| now.saturating_add(longest));
+        }
     }
 
     /// Counts the attempt as failed until `register_success`.
@@ -56,6 +72,19 @@ mod tests {
         assert_eq!(d, [0, 0, 0, 0, 0, 30, 60, 120, 240, 480, 960, 1920]);
         assert_eq!(delay_secs(12), 3600);
         assert_eq!(delay_secs(u32::MAX), 3600);
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_make_the_wait_longer() {
+        let mut s = LockoutState::default();
+        for _ in 0..5 {
+            s.register_attempt(1_800_000_000);
+        }
+        let year_2000 = 946_684_800;
+        assert_eq!(s.remaining_secs(year_2000), Some(30));
+        s.follow_clock(year_2000);
+        assert_eq!(s.remaining_secs(year_2000 + 10), Some(20), "it runs down");
+        assert_eq!(s.remaining_secs(year_2000 + 31), None);
     }
 
     #[test]

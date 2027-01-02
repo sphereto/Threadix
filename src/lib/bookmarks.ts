@@ -20,21 +20,39 @@ export function parseBookmarks(html: string): Imported[] {
   const out: Imported[] = [];
   const stack: string[] = [];
   let pending = "";
-  const token = /<h3([^>]*)>(.*?)<\/h3>|<(\/?)dl\b|<a\s([^>]*)>(.*?)<\/a>/gis;
-  for (const [, attrs, heading, closing, link, title] of html.matchAll(token)) {
-    // the bookmarks bar's own folder counts as the top level
-    if (heading !== undefined) pending = /personal_toolbar_folder="true"/i.test(attrs) ? "" : decode(heading);
-    else if (closing !== undefined) {
-      if (closing) stack.pop();
+  const tag = /<(\/?)(dl|h3|a)\b/gi;
+  const ends: Record<string, RegExp | null> = { h3: /<\/h3\s*>/gi, a: /<\/a\s*>/gi };
+  // One pass over the file, whatever is in it: an end that is missing once is not looked for again.
+  for (let m = tag.exec(html); m; m = tag.exec(html)) {
+    const name = m[2].toLowerCase();
+    if (name === "dl") {
+      if (m[1]) stack.pop();
       else stack.push(pending);
       pending = "";
-    } else {
-      const url = decode(/\bhref="([^"]*)"/i.exec(link)?.[1] ?? "");
+      continue;
+    }
+    const open = html.indexOf(">", tag.lastIndex);
+    const end = ends[name];
+    if (open < 0) break;
+    if (m[1] || !end) continue;
+    end.lastIndex = open + 1;
+    const close = end.exec(html);
+    if (!close) {
+      ends[name] = null;
+      continue;
+    }
+    const attrs = html.slice(tag.lastIndex, open);
+    const text = decode(html.slice(open + 1, close.index)).replace(/\s+/g, " ");
+    tag.lastIndex = end.lastIndex;
+    // the bookmarks bar's own folder counts as the top level
+    if (name === "h3") pending = /personal_toolbar_folder="true"/i.test(attrs) ? "" : text;
+    else {
+      const url = decode(/\bhref="([^"]*)"/i.exec(attrs)?.[1] ?? "");
       // Chrome writes the icon into the file, so nothing has to be fetched
-      const icon = /\bicon="(data:image\/[a-z.+-]+;base64,[a-z0-9+/=]{1,12000})"/i.exec(link)?.[1];
+      const icon = /\bicon="(data:image\/[a-z.+-]+;base64,[a-z0-9+/=]{1,12000})"/i.exec(attrs)?.[1];
       if (!/^https?:\/\//i.test(url)) continue;
       const folder = stack.filter(Boolean).join(" / ");
-      out.push({ url, title: decode(title) || url, ...(folder ? { folder } : {}), ...(icon ? { icon } : {}) });
+      out.push({ url, title: text || url, ...(folder ? { folder } : {}), ...(icon ? { icon } : {}) });
     }
   }
   return out;
@@ -42,13 +60,25 @@ export function parseBookmarks(html: string): Imported[] {
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** The HTML file every browser can import. */
-export function exportBookmarks(list: { title: string; url: string; folder?: string; icon?: string }[]): string {
-  const link = (b: (typeof list)[number]) => `<DT><A HREF="${escape(b.url)}"${b.icon?.startsWith("data:") ? ` ICON="${escape(b.icon)}"` : ""}>${escape(b.title)}</A>`;
-  const folders = [...new Set(list.flatMap((b) => (b.folder ? [b.folder] : [])))];
-  const body = [
-    ...list.filter((b) => !b.folder).map(link),
-    ...folders.flatMap((f) => [`<DT><H3>${escape(f)}</H3>`, "<DL><p>", ...list.filter((b) => b.folder === f).map(link), "</DL><p>"]),
-  ];
-  return ["<!DOCTYPE NETSCAPE-Bookmark-file-1>", '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">', "<TITLE>Bookmarks</TITLE>", "<H1>Bookmarks</H1>", "<DL><p>", ...body, "</DL><p>", ""].join("\n");
+type Saved = { title: string; url: string; folder?: string; icon?: string };
+interface Folder {
+  links: Saved[];
+  inside: Map<string, Folder>;
+}
+const emptyFolder = (): Folder => ({ links: [], inside: new Map() });
+
+/** The HTML file every browser can import. "Work / Plans" is a folder in a folder, as it was when imported. */
+export function exportBookmarks(list: Saved[]): string {
+  const top = emptyFolder();
+  for (const b of list) {
+    let at = top;
+    for (const name of (b.folder ?? "").split(" / ").filter(Boolean)) {
+      if (!at.inside.has(name)) at.inside.set(name, emptyFolder());
+      at = at.inside.get(name)!;
+    }
+    at.links.push(b);
+  }
+  const link = (b: Saved) => `<DT><A HREF="${escape(b.url)}"${b.icon?.startsWith("data:") ? ` ICON="${escape(b.icon)}"` : ""}>${escape(b.title)}</A>`;
+  const write = (f: Folder): string[] => [...f.links.map(link), ...[...f.inside].flatMap(([name, x]) => [`<DT><H3>${escape(name)}</H3>`, "<DL><p>", ...write(x), "</DL><p>"])];
+  return ["<!DOCTYPE NETSCAPE-Bookmark-file-1>", '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">', "<TITLE>Bookmarks</TITLE>", "<H1>Bookmarks</H1>", "<DL><p>", ...write(top), "</DL><p>", ""].join("\n");
 }

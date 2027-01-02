@@ -28,4 +28,11 @@
   DeleteRegKey HKCU "${TX_CLIENT}"
   DeleteRegKey HKCU "${TX_CLASS}"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ; "Delete the application data": the sign-ins, saved passwords and site storage of the web engine
+  ; live here (src-tauri/src/vault.rs), which Tauri's own step does not know about.
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+    RMDir /r "$LOCALAPPDATA\Threadix\work"
+    RMDir "$LOCALAPPDATA\Threadix" ; only if nothing else is in it
+  ${EndIf}
 !macroend

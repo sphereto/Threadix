@@ -58,6 +58,9 @@ const LIGHT: KdfParams = KdfParams {
 /// protected from anyone who can read the folder.
 const OPEN_KEY: &str = "open.key";
 
+/// The lock file. Without it the data cannot be opened.
+pub const CONFIG: &str = "config.json";
+
 type Hook = Box<dyn Fn(Reason) + Send + Sync>;
 type UnlockHook = Box<dyn Fn() + Send + Sync>;
 
@@ -84,11 +87,16 @@ pub struct Security {
 impl Security {
     /// Reads `config.json` in `dir`. Always starts locked.
     pub fn open(dir: &Path) -> Self {
-        Self::from(
-            lock::Lock::open(dir.join("config.json")),
-            dir,
-            KdfParams::default(),
-        )
+        let lock = if crate::vault::left_unguarded() {
+            Err(
+                "The lock file (config.json) is missing, and the sign-ins it guarded could not be \
+                 removed. Close other programs or restart the computer, then open Threadix again."
+                    .to_string(),
+            )
+        } else {
+            lock::Lock::open(dir.join(CONFIG))
+        };
+        Self::from(lock, dir, KdfParams::default())
     }
 
     fn from(lock: Result<lock::Lock, String>, dir: &Path, strong: KdfParams) -> Self {
@@ -143,12 +151,16 @@ impl Security {
             self.set_kdf(self.strong);
             return done.map(|_| ());
         }
-        if let Ok(secret) = std::fs::read_to_string(&self.open_key) {
-            let secret = Zeroizing::new(secret);
-            // A left-over file from an interrupted change of password opens nothing.
-            if self.unlock(secret.trim()).is_err() {
-                let _ = std::fs::remove_file(&self.open_key);
-            }
+        let secret = match std::fs::read_to_string(&self.open_key) {
+            Ok(s) => Zeroizing::new(s),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.to_string()),
+        };
+        // Only a key that is known to open nothing makes way for the password: one left over from an
+        // interrupted change of password. Any other failure keeps it, as it may be the only key. It
+        // is moved, not deleted, for the same reason.
+        if !self.with(|l| l.open_with_random(secret.trim()))? {
+            let _ = std::fs::rename(&self.open_key, self.open_key.with_extension("key.stale"));
         }
         Ok(())
     }
@@ -282,6 +294,7 @@ fn show_again(app: &AppHandle) {
     let Some(sec) = app.try_state::<Security>() else {
         return;
     };
+    crate::views::silence(app, false);
     for label in sec.views_to_restore() {
         if let Some(wv) = app.get_webview(&label) {
             let _ = wv.show();
@@ -424,6 +437,31 @@ mod tests {
             dir,
             fast(),
         )
+    }
+
+    #[test]
+    fn a_passing_problem_does_not_throw_the_only_key_away() {
+        let d = tempfile::tempdir().unwrap();
+        open(d.path()).open_without_password().unwrap();
+        let key = d.path().join("open.key");
+        let secret = std::fs::read_to_string(&key).unwrap();
+
+        // the lock file cannot be written (a full disk, a virus scanner): it opens all the same
+        let blocker = d.path().join("config.json.tmp");
+        std::fs::create_dir(&blocker).unwrap();
+        let s = open(d.path());
+        s.open_without_password().unwrap();
+        assert!(s.is_unlocked());
+        assert_eq!(std::fs::read_to_string(&key).unwrap(), secret);
+        std::fs::remove_dir(&blocker).unwrap();
+
+        // a key that opens nothing makes way for the password, but is kept
+        std::fs::write(&key, "left over").unwrap();
+        let s = open(d.path());
+        s.open_without_password().unwrap();
+        assert!(!s.is_unlocked());
+        assert!(!key.exists());
+        assert!(d.path().join("open.key.stale").exists());
     }
 
     #[test]

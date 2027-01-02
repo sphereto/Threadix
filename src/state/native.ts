@@ -16,12 +16,12 @@ import { record, timed } from "../lib/timing";
 import { findReport, openFind } from "./find";
 import { refocusPage } from "./focus";
 import { isHandover } from "./handover";
-import { clearLoadError, showLoadError } from "./loaderror";
+import { clearLoadError, showLoadError, useLoadError } from "./loaderror";
 import { showPageDialog, type PageDialog } from "./pagedialog";
 import { showPageMenu, type PageMenu } from "./pagemenu";
 import { isPrivate } from "../lib/private";
 import { captureActive } from "./thumbs";
-import { hostOf } from "../lib/url";
+import { hostOf, titleFromUrl } from "../lib/url";
 import { applyTabView } from "./tabview";
 import { call, on } from "../lib/tauri";
 import { toast } from "../features/panes/toast";
@@ -113,7 +113,7 @@ async function createView(label: string, want: Wanted, x: number, y: number, w: 
   }
   const url = next.get(label);
   next.delete(label);
-  if (url && url !== want.url) void navigateView(label, url);
+  if (url && url !== want.url) void navigateView(label, url, true);
   if (pendingFocus === label) {
     pendingFocus = null;
     void call("view_focus", { label });
@@ -175,6 +175,9 @@ async function flushOnce() {
     if (!wanted.has(label)) {
       created.delete(label);
       sent.delete(label);
+      heading.delete(label);
+      leaving.delete(label);
+      named.delete(label);
       void call("view_close", { label });
     } else if (!slots.has(label) && sent.get(label) !== "hide") {
       marks.set(label, "hide");
@@ -201,8 +204,19 @@ async function flushOnce() {
   }
 }
 
-export function navigateView(label: string, url: string) {
-  if (created.has(label)) return call("view_navigate", { label, url });
+/**
+ * Tabs sent to an address whose page is not there yet. Until it is, what the old page still says (its name, its
+ * address, that it stopped loading) is no longer about this tab. The value: an older visit was under way, and will
+ * report its end first.
+ */
+const leaving = new Map<string, boolean>();
+const isLeaving = (label: string) => leaving.has(label) || next.has(label);
+
+export function navigateView(label: string, url: string, wasLoading = false) {
+  if (created.has(label)) {
+    leaving.set(label, wasLoading);
+    return call("view_navigate", { label, url });
+  }
   if (creating.has(label)) next.set(label, url);
 }
 
@@ -229,7 +243,42 @@ function rememberIcon(url: string, icon: string) {
   if (useApp.getState().bookmarks.some(stale)) useApp.setState((s) => ({ bookmarks: s.bookmarks.map((b) => (stale(b) ? { ...b, icon } : b)) }));
 }
 
-let lastNewWindow = 0;
+/** When pages last opened something. A page cannot flood you, and a quick hand is not a flood. */
+let opened: number[] = [];
+function mayOpen(gap: number) {
+  const now = Date.now();
+  opened = opened.filter((t) => now - t < 10_000);
+  if (opened.length >= 10 || now - (opened[opened.length - 1] ?? 0) < gap) return false;
+  opened.push(now);
+  return true;
+}
+
+/** What a page opens becomes a tab next to it. Only the page you are looking at may do that. */
+function openFrom(r: Target, url: string, background: boolean, gap: number) {
+  const s = useApp.getState();
+  const seen = r.kind === "pane" ? s.ws.panes.includes(r.id) : r.id === s.activeId && !s.ws.panes.length;
+  if (!seen || !mayOpen(gap)) return;
+  if (r.kind === "pane") {
+    // The session's own site stays in the session: a tab would not be signed in as it is.
+    const home = s.ws.isolated.find((x) => x.id === r.id)?.url ?? "";
+    const here = [home, s.paneLive[r.id]?.url ?? ""].map(hostOf);
+    if (here.includes(hostOf(url))) return void navigateView(paneLabel(r.id), url);
+    return void s.newTab({ url, background: true });
+  }
+  void s.newTab({ url, background, after: r.id, private: isPrivate(r.id) });
+}
+
+/** The visit is over: remember the page you got to, unless there was none. */
+function remember(id: string) {
+  const t = useApp.getState().tabs.find((x) => x.id === id);
+  if (!t || isPrivate(id) || !t.settledUrl || t.url !== t.settledUrl || useLoadError.getState().errors[id]) return;
+  useApp.getState().recordVisit(t.settledUrl, t.title);
+}
+
+/** Where each tab is on its way to. */
+const heading = new Map<string, string>();
+/** Pages that have said what they are called since they appeared. */
+const named = new Set<string>();
 let wired = false;
 
 export async function initNative() {
@@ -247,8 +296,10 @@ export async function initNative() {
   await on<{ label: string; url: string }>("view://navigated", ({ label, url }) => {
     const r = parse(label);
     if (!r) return;
-    if (r.kind === "pane") app().patchPane(r.id, { url });
-    else app().patchTab(r.id, { url, loading: true });
+    // Only on its way there: the address changes when the page does. A page could otherwise show its own content
+    // under another site's address by starting a visit that never arrives.
+    heading.set(label, url);
+    if (r.kind === "tab") app().patchTab(r.id, { loading: true });
   });
 
   await on<{ label: string; url: string; loading: boolean }>("view://load", ({ label, url, loading }) => {
@@ -260,12 +311,23 @@ export async function initNative() {
     const r = parse(label);
     if (!r) return;
     if (r.kind === "pane") return app().patchPane(r.id, { url });
-    app().patchTab(r.id, loading ? { url, loading } : { url, loading, settledUrl: url });
+    if (next.has(label)) return; // the page it was made with; it goes on from there at once
+    const was = app().tabs.find((x) => x.id === r.id);
+    if (loading) {
+      leaving.delete(label);
+      named.delete(label);
+    } else if (leaving.get(label) && url === was?.settledUrl) {
+      return void leaving.set(label, false); // the visit that was given up, not the one you asked for
+    } else leaving.delete(label);
+    // Another site: the last one's name and picture say nothing about it. On the same site the name stays until the
+    // new page gives one, or turns out to have none.
+    const moved = loading && hostOf(url) !== hostOf(was?.settledUrl ?? "");
+    const unnamed = moved || (!loading && !named.has(label));
+    app().patchTab(r.id, { url, loading, settledUrl: url, ...(unnamed ? { title: titleFromUrl(url) } : {}), ...(moved ? { favicon: undefined } : {}) });
     refocusPage(r.id);
     if (!loading) {
       applyTabView(r.id, url);
-      const t = app().tabs.find((x) => x.id === r.id);
-      if (t && !isPrivate(t.id)) app().recordVisit(url, t.title);
+      setTimeout(() => remember(r.id), 200); // a failure is reported just after
       // once it has drawn, keep a picture for the tab's hover card
       if (r.id === app().activeId) setTimeout(() => void captureActive(), 900);
     }
@@ -275,10 +337,10 @@ export async function initNative() {
     const r = parse(label);
     if (!r || !title) return;
     if (r.kind === "pane") app().patchPane(r.id, { title });
-    else {
+    else if (!isLeaving(label)) {
+      named.add(label);
       app().patchTab(r.id, { title });
-      const t = app().tabs.find((x) => x.id === r.id);
-      if (t && !isPrivate(t.id)) app().recordVisit(t.url, title);
+      remember(r.id);
     }
   });
 
@@ -298,11 +360,13 @@ export async function initNative() {
         return;
       }
       const prev = app().tabs.find((x) => x.id === r.id);
-      if (!prev) return;
+      if (!prev || isLeaving(rep.label)) return;
+      if (rep.title) named.add(rep.label);
       app().patchTab(r.id, {
         url: rep.url || prev.url,
         title: rep.title || prev.title,
-        favicon: rep.favicon ?? (hostOf(rep.url || prev.url) === hostOf(prev.settledUrl ?? prev.url) ? prev.favicon : undefined),
+        // the interface would fetch it itself, outside the private tab and with your own cookies
+        favicon: isPrivate(r.id) ? undefined : rep.favicon ?? (hostOf(rep.url || prev.url) === hostOf(prev.settledUrl ?? prev.url) ? prev.favicon : undefined),
         canBack: rep.canBack,
         canFwd: rep.canFwd,
         settledUrl: rep.url || prev.settledUrl,
@@ -312,17 +376,21 @@ export async function initNative() {
     },
   );
 
-  // A page opening a window becomes a tab next to it. Only the page you are looking at may do that, and not in a flood.
-  await on<Parameters<typeof showLoadError>[0]>("view://load-error", showLoadError);
+  await on<Parameters<typeof showLoadError>[0]>("view://load-error", (e) => {
+    leaving.delete(e.label);
+    showLoadError(e, heading.get(e.label));
+  });
   await on<Parameters<typeof findReport>[0]>("view://find", findReport);
   await on<PageDialog>("view://page-dialog", (d) => void showPageDialog(d));
   await on<PageMenu>("view://context-menu", (m) => void showPageMenu(m));
   await on<{ label: string; url: string }>("view://new-window", ({ label, url }) => {
     const r = parse(label);
-    const now = Date.now();
-    if (!r || r.kind !== "tab" || r.id !== app().activeId || app().ws.panes.length || now - lastNewWindow < 500) return;
-    lastNewWindow = now;
-    void app().newTab({ private: isPrivate(r.id), url, after: r.id });
+    if (r) openFrom(r, url, false, 500);
+  });
+  // The page closed itself: a dead page would stay in its tab.
+  await on<{ label: string }>("view://closed", ({ label }) => {
+    const r = parse(label);
+    if (r?.kind === "tab") void app().closeTab(r.id);
   });
 
   await on<{ label: string; name: string; url?: string; background?: boolean }>("view://shortcut", ({ label, name, url, background }) => {
@@ -340,13 +408,7 @@ export async function initNative() {
       if (name === "nav.reload") return void call("view_reload", { label });
       if (name === "nav.back" || name === "nav.forward") return void call("view_history", { label, delta: name === "nav.back" ? -1 : 1 });
     }
-    if (name === "link.open") {
-      const now = Date.now();
-      if (!url || now - lastNewWindow < 100) return; // a page cannot flood you, and a quick hand is not a flood
-      lastNewWindow = now;
-      void app().newTab({ url, background: !!background, after: app().activeId, private: r.kind === "tab" && isPrivate(r.id) });
-      return;
-    }
+    if (name === "link.open") return url ? openFrom(r, url, !!background, 100) : undefined;
     runCommand(name);
   });
 
@@ -355,6 +417,7 @@ export async function initNative() {
   await on<{ label: string }>("view://unloaded", ({ label }) => {
     created.delete(label);
     sent.delete(label);
+    leaving.delete(label);
     const r = parse(label);
     if (r?.kind === "tab") app().patchTab(r.id, { canBack: false, canFwd: false, loading: false });
     schedule();

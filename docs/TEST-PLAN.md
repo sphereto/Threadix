@@ -66,3 +66,18 @@ nothing behind, reopening tabs in place, Undo, history, downloads, editing bookm
 3. Rest the pointer on a tab while a video plays: the video does not blink, and typing still reaches the page.
 4. Open the profiles menu over a page: the page stays visible.
 5. Lock while an extension's popup is open: it closes.
+
+## After the security fixes (0.2.1)
+
+Checked by CI on Windows: a sign-in window that answers its page, closes itself and is closed by the lock; a page that
+closes itself; uninstalling with and without the data. `tests/safety_behaviour.py` covers the interface's part. By hand:
+
+1. Sign in somewhere with "Continue with Google": the window says `accounts.google.com - ...`, and closes when done.
+2. Play a video, lock: silence. Unlock: the sound is back, a tab you had muted stays muted.
+3. Join a call with the microphone, lock: the page is closed. Unlock: it loads again.
+4. Type in a form, close the window: you are asked. Press close twice, five seconds apart: it closes.
+5. In a page, try Ctrl+F, Ctrl+P, Ctrl+plus, Ctrl+minus, F12 and Alt+Left: all still work. On a keyboard that is not US too.
+6. Download two files from one page: the engine asks once whether the site may.
+7. Open Google, then a page with a captcha: the tab keeps the page's own name.
+8. Type half a search, click the page, switch tabs and back: the text is still there. Escape gives the address back.
+9. While a slow page loads, enter another address: it stays in the bar until that page appears.

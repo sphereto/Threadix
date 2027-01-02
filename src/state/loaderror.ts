@@ -8,9 +8,12 @@ export interface LoadError {
 
 export const useLoadError = create<{ errors: Record<string, LoadError> }>(() => ({ errors: {} }));
 
-export function showLoadError({ label, kind }: { label: string; kind: LoadError["kind"] }) {
+/** `heading`: the address that failed, which the tab shows with the error. */
+export function showLoadError({ label, kind }: { label: string; kind: LoadError["kind"] }, heading?: string) {
   const id = label.slice("tab-".length);
-  const url = useApp.getState().tabs.find((t) => t.id === id)?.url;
+  const tab = useApp.getState().tabs.find((t) => t.id === id);
+  const url = (tab && heading) || tab?.url;
+  if (url && url !== tab?.url) useApp.getState().patchTab(id, { url });
   if (url) useLoadError.setState((s) => ({ errors: { ...s.errors, [id]: { kind, url } } }));
 }
 

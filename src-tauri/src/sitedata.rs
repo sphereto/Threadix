@@ -454,7 +454,36 @@ fn clear_site(app: &AppHandle, jar: &str, origin: &str) -> bool {
             let _ = wv.delete_cookie(c);
         }
     }
-    engine::clear_origin(&wv, origin)
+    same_site(origin)
+        .iter()
+        .filter(|o| !engine::clear_origin(&wv, o))
+        .count()
+        == 0
+}
+
+/// The addresses a listed site keeps storage under. The list is made from cookies, which say neither
+/// http or https nor whether the page was on `www.`.
+fn same_site(origin: &str) -> Vec<String> {
+    let Ok(url) = Url::parse(origin) else {
+        return Vec::new();
+    };
+    let (host, port) = (
+        host_of(origin),
+        url.port().map(|p| format!(":{p}")).unwrap_or_default(),
+    );
+    let bare = host.trim_start_matches("www.");
+    let mut out = vec![origin.to_string()];
+    for o in ["https", "http"].iter().flat_map(|s| {
+        [
+            format!("{s}://{bare}{port}"),
+            format!("{s}://www.{bare}{port}"),
+        ]
+    }) {
+        if !out.contains(&o) {
+            out.push(o);
+        }
+    }
+    out
 }
 
 fn clear(app: &AppHandle, origin: Option<String>, range: &str) -> Result<(), String> {
@@ -473,11 +502,14 @@ fn clear(app: &AppHandle, origin: Option<String>, range: &str) -> Result<(), Str
             })
             .fold(true, |ok, (jar, _)| clear_site(app, jar, &origin) && ok)
     } else {
-        if let Some(st) = app.try_state::<SiteData>() {
-            st.retire(false);
-        }
-        if let Some(v) = app.try_state::<Vault>() {
-            v.delete_files();
+        // What an older version saved has no dates of use, so only "everything" includes it.
+        if range == "all" {
+            if let Some(st) = app.try_state::<SiteData>() {
+                st.retire(false);
+            }
+            if let Some(v) = app.try_state::<Vault>() {
+                v.delete_files();
+            }
         }
         hosts(app).iter().fold(true, |ok, (_, wv)| {
             let done = if range == "all" {
@@ -672,6 +704,21 @@ mod engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listed_site_is_cleared_under_each_of_its_addresses() {
+        assert_eq!(
+            same_site("http://a.com"),
+            [
+                "http://a.com",
+                "https://a.com",
+                "https://www.a.com",
+                "http://www.a.com"
+            ]
+        );
+        assert!(same_site("http://127.0.0.1:8080").contains(&"https://127.0.0.1:8080".into()));
+        assert!(same_site("nonsense").is_empty());
+    }
 
     #[test]
     fn ranges_origins_and_cookie_domains() {

@@ -7,6 +7,9 @@ Commands are snake_case `area_verb`. JavaScript arguments and returned fields ar
 sent to the `ui` webview (and `overlay` where noted). Errors are a readable string. While locked, every command except
 `security_*`, `app_ready`, `app_info`, `win_*` and `app_quit` fails with `"locked"`.
 
+Closing the window sends `app://closing`. The interface answers `app_closing { asking: true }` within 1.5 s (without an
+answer the window just closes), looks for unsaved work, then calls `app_quit`, or `app_closing { asking: false }` to stay.
+
 ## Existing (M1), unchanged unless a section below says so
 Commands: `view_create layout navigate reload stop history close close_prefix focus devtools print eval`, `ui_focus`,
 `overlay_open ready close`, `downloads_list`, `download_open reveal remove`, `downloads_clear open_folder`,

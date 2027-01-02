@@ -182,7 +182,9 @@ impl Store {
                 .iter()
                 .any(|k| s.get(*k).and_then(Value::as_bool) == Some(true))
         }) {
-            self.forget_logins.store(v, Ordering::SeqCst);
+            if self.forget_logins.swap(v, Ordering::SeqCst) != v {
+                vault::forget_at_next_start(v);
+            }
         }
         self.forget_logins.load(Ordering::SeqCst)
     }
@@ -409,6 +411,7 @@ fn import_kv(dir: &Path, data: &mut KvDoc, source: Source) -> Imported {
 #[tauri::command]
 pub async fn settings_get(app: AppHandle, store: State<'_, Store>) -> Result<Value, String> {
     let snap = store.snapshot_checked()?;
+    store.forget_logins_on_exit(); // known from here on, whatever happens next
     vault::on_unlocked(&app);
     Ok(snap)
 }

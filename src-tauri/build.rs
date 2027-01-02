@@ -25,7 +25,7 @@ const COMMANDS: &[&str] = &[
     "settings_get", "settings_patch", "kv_get", "kv_set",
     // app / window
     "app_ready", "app_info", "app_stats", "win_minimize", "win_toggle_maximize", "win_close",
-    "win_is_maximized", "open_external", "app_quit", "update_status", "update_check", "update_restart",
+    "win_is_maximized", "open_external", "app_quit", "app_closing", "update_status", "update_check", "update_restart",
     // ---- threads add new UI command groups here ----
     // lock (T02)
     "security_status", "security_setup", "security_unlock", "security_lock", "security_change_secret",

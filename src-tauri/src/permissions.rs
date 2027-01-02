@@ -31,7 +31,11 @@ pub enum Kind {
     Notifications,
     Clipboard,
     Autoplay,
-    /// Anything else the engine can ask for (sensors, MIDI, fonts, file access...). Always denied.
+    /// Asked by the engine itself, in its own words: a second download in a row, and saving into a
+    /// file the person picked. Refusing those quietly only looked like a broken site.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Engine,
+    /// Anything else the engine can ask for (sensors, MIDI, fonts...). Always denied.
     Other,
 }
 
@@ -44,7 +48,7 @@ impl Kind {
             Self::Notifications => "notifications",
             Self::Clipboard => "clipboard",
             Self::Autoplay => "autoplay",
-            Self::Other => "other",
+            Self::Engine | Self::Other => "other",
         }
     }
 
@@ -125,7 +129,7 @@ pub fn verdict(kind: Kind, secure: bool, stored: Option<Decision>) -> Verdict {
         Decision::Deny => Verdict::Deny,
     };
     match kind {
-        Kind::Other => Verdict::Deny,
+        Kind::Other | Kind::Engine => Verdict::Deny,
         Kind::Autoplay => stored.map_or(Verdict::Allow, from_choice),
         _ if !secure => Verdict::Deny,
         _ => stored.map_or(Verdict::Ask, from_choice),
@@ -171,7 +175,9 @@ impl Book {
         kind: Kind,
         decision: Option<Decision>,
     ) -> Result<(), String> {
-        if kind == Kind::Other || origin_of(origin).as_deref() != Some(origin) {
+        if matches!(kind, Kind::Other | Kind::Engine)
+            || origin_of(origin).as_deref() != Some(origin)
+        {
             return Err("That is not a site or a permission that can be remembered.".into());
         }
         match decision {
@@ -310,9 +316,34 @@ pub enum Outcome {
     Deny,
     /// Held until the person answers; the number identifies the request.
     Wait(u64),
+    /// Left to the engine's own question.
+    Engine,
 }
 
-/// A page (`label`) at `url` asks for `kind`. Called by the engine on its own thread.
+/// Pages that were given the camera or the microphone and are still there.
+static CAPTURING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn allowed(label: &str, kind: Kind) {
+    if matches!(kind, Kind::Camera | Kind::Microphone) {
+        guard(&CAPTURING).push(label.to_string());
+    }
+}
+
+/// The page in this view was replaced by another, which has asked for nothing yet.
+pub fn page_left(label: &str) {
+    guard(&CAPTURING).retain(|l| l != label);
+}
+
+pub fn take_capturing() -> Vec<String> {
+    let mut all = std::mem::take(&mut *guard(&CAPTURING));
+    all.sort();
+    all.dedup();
+    all
+}
+
+/// The page (`label`) at `url`, or a frame inside it, asks for `kind`. As in Chrome the question and
+/// the remembered choice belong to the site in the address bar, which is the one that let the frame
+/// ask: otherwise an answer given once would hold wherever that frame is embedded. Called by the engine on its own thread.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn requested(app: &AppHandle, label: &str, url: &str, kind: Kind) -> Outcome {
     let (Some(origin), Some(store), Some(pending)) = (
@@ -326,8 +357,14 @@ pub fn requested(app: &AppHandle, label: &str, url: &str, kind: Kind) -> Outcome
     let Ok(book) = read_book(&store) else {
         return Outcome::Deny;
     };
+    if kind == Kind::Engine {
+        return Outcome::Engine;
+    }
     match verdict(kind, secure(&origin), book.get(&origin, kind)) {
-        Verdict::Allow => Outcome::Allow,
+        Verdict::Allow => {
+            allowed(label, kind);
+            Outcome::Allow
+        }
         Verdict::Deny => Outcome::Deny,
         Verdict::Ask => {
             let Some(w) = pending.add(label, &origin, kind) else {
@@ -395,6 +432,9 @@ pub async fn permission_respond(
 ) -> Result<(), String> {
     let decision = Decision::from_name(&decision).ok_or("The answer must be allow or deny.")?;
     let w = pending.take(id).ok_or("That question is no longer open.")?;
+    if decision == Decision::Allow {
+        allowed(&w.label, w.kind);
+    }
     // The person's answer is followed even if it cannot be remembered.
     platform::finish(&app, w.id, decision == Decision::Allow);
     if remember.unwrap_or(false) {
@@ -450,9 +490,12 @@ mod platform {
             ICoreWebView2Deferral, ICoreWebView2PermissionRequestedEventArgs,
             ICoreWebView2PermissionRequestedEventArgs3, COREWEBVIEW2_PERMISSION_KIND,
             COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
-            COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ, COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION,
-            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
-            COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY,
+            COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+            COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE, COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION,
+            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+            COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS,
+            COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+            COREWEBVIEW2_PERMISSION_STATE_DENY,
         },
         PermissionRequestedEventHandler,
     };
@@ -473,6 +516,8 @@ mod platform {
             COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS => Kind::Notifications,
             COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => Kind::Clipboard,
             COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY => Kind::Autoplay,
+            COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS
+            | COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE => Kind::Engine,
             _ => Kind::Other,
         }
     }
@@ -480,14 +525,16 @@ mod platform {
     pub fn attach(app: &AppHandle, wv: &Webview) {
         let (app, label) = (app.clone(), wv.label().to_string());
         let _ = wv.with_webview(move |platform| {
-            let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
-                let Some(args) = args else { return Ok(()) };
+            let handler = PermissionRequestedEventHandler::create(Box::new(move |core, args| {
+                let (Some(core), Some(args)) = (core, args) else {
+                    return Ok(());
+                };
                 let mut raw = COREWEBVIEW2_PERMISSION_KIND::default();
                 let mut uri = windows_core::PWSTR::null();
                 // SAFETY: both are valid places for the engine to write to.
                 unsafe {
                     args.PermissionKind(&mut raw)?;
-                    args.Uri(&mut uri)?;
+                    core.Source(&mut uri)?; // the page itself, not the frame that asks
                 }
                 let uri = take_pwstr(uri);
                 // Our own list is the only memory: the engine must not keep its own copy of an answer,
@@ -497,6 +544,7 @@ mod platform {
                     let _ = unsafe { more.SetSavesInProfile(false) };
                 }
                 match requested(&app, &label, &uri, kind_of(raw)) {
+                    Outcome::Engine => {}
                     Outcome::Allow => unsafe {
                         args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?
                     },

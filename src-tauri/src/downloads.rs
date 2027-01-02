@@ -213,12 +213,26 @@ impl Downloads {
 }
 
 /// Characters Windows refuses in a file name become `_`; names that are only dots or spaces
-/// vanish; device names (`CON`, `nul`, `com1.txt`...) get a leading `_`; and a long name is cut
-/// to 180 characters *without* losing its extension.
+/// vanish; device names (`CON`, `nul`, `com1.txt`...) get a leading `_`; characters that turn the
+/// reading direction around go (they make `exe.pdf` of `fdp.exe`); and a long name is cut to 180
+/// units, as Windows counts them, *without* losing its extension.
 fn sanitize(name: &str) -> String {
     const MAX: usize = 180;
+    let turns = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let units = |s: &str| s.encode_utf16().count();
+    let cut = |s: &str, max: usize| -> String {
+        let mut left = max;
+        s.chars()
+            .take_while(|c| {
+                let fits = c.len_utf16() <= left;
+                left = left.saturating_sub(c.len_utf16());
+                fits
+            })
+            .collect()
+    };
     let cleaned: String = name
         .chars()
+        .filter(|c| !turns(*c))
         .map(|c| {
             if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
                 '_'
@@ -230,27 +244,23 @@ fn sanitize(name: &str) -> String {
     let edge = |c: char| c == '.' || c.is_whitespace();
     let mut out = cleaned.trim_matches(edge).to_string();
     let stem = out.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.ends_with(|c: char| ('1'..='9').contains(&c)));
+    let reserved = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || (stem.len() == 4
+        && (stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.ends_with(|c: char| ('1'..='9').contains(&c)));
     if reserved {
         out.insert(0, '_');
     }
-    if out.chars().count() > MAX {
+    if units(&out) > MAX {
         out = match out.rfind('.') {
-            Some(dot) if dot > 0 && out[dot..].chars().count() <= 20 => {
+            Some(dot) if dot > 0 && units(&out[dot..]) <= 20 => {
                 let ext = &out[dot..];
-                let keep = MAX - ext.chars().count();
-                let stem: String = out[..dot].chars().take(keep).collect();
+                let stem = cut(&out[..dot], MAX - units(ext));
                 format!("{}{ext}", stem.trim_end_matches(edge))
             }
-            _ => out
-                .chars()
-                .take(MAX)
-                .collect::<String>()
-                .trim_end_matches(edge)
-                .to_string(),
+            _ => cut(&out, MAX).trim_end_matches(edge).to_string(),
         };
     }
     out

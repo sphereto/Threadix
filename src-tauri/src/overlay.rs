@@ -82,6 +82,7 @@ pub fn create(app: &tauri::App, main: &Window) -> tauri::Result<()> {
         .transparent(true)
         .auto_resize()
         .additional_browser_args(util::BROWSER_ARGS)
+        .devtools(false)
         // see lib.rs: all webviews must share the real download handler (Linux shared context)
         .on_download({
             let app = app.handle().clone();

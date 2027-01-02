@@ -13,18 +13,26 @@ acknowledgement within a few days.
 
 Security fixes are applied to the latest release.
 
-## What Threadix does and does not protect (milestone M1)
+## What Threadix protects
 
-This build is the browser merged into the security-core project, **before** the lock is wired in:
+- **Saved data is encrypted** (XChaCha20-Poly1305): history, bookmarks, tabs, settings, downloads list. With a
+  password (Argon2id) it cannot be read without it. Without one, the key is a file beside the data, which
+  protects nothing if both are copied.
+- **Locking** hides, mutes and covers every page, refuses every command, and closes sign-in windows, private tabs,
+  and pages that have developer tools open or were given the camera or microphone.
+- **Deleting the lock file** does not open the browser: the sign-ins it guarded are deleted at the next start.
+- **Web pages** can send three narrow messages to the browser. Each needs a secret of that page view and is
+  limited in number; a shortcut counts only if Windows saw the key pressed. Nothing a page says is trusted.
+- **AI panes** each have an engine profile of their own. What a pane opens on its own site stays in it.
+- **Diagnostics** are plain files on this computer. No web address is written to them, and nothing is sent.
 
-- **There is no lock screen and no encryption yet.** Cookies, logins, local storage, history, bookmarks and
-  the downloads list are stored as ordinary files. In portable mode they sit unencrypted in `ThreadixData/`
-  beside the exe. Do not use this build for anything sensitive on a drive you could lose.
-- Web pages can call three narrow backend commands (`content_report`, `content_shortcut`, `content_scroll`).
-  They are validated and rate-limited, but any page can call them. A per-page secret is planned.
-- Pages run in Microsoft Edge WebView2. Threadix does not sandbox them beyond what WebView2 provides.
-- Release builds are not code-signed yet, so Windows SmartScreen may warn on first run.
+## What it does not
 
-The security core in `crates/` (PIN or passphrase with Argon2id, XChaCha20-Poly1305 encrypted storage,
-lockout, auto-lock) is written and tested but not wired into this build yet. See `docs/MERGE.md`
-for when each part arrives.
+- **The engine's own folder is not encrypted by Threadix**: sign-ins, site storage and cache are in
+  `%LOCALAPPDATA%\Threadix\work` and protected by your Windows account only. Someone using that account, or a
+  program running in it, can reach them, also while Threadix is locked. Turn on BitLocker, and turn on "forget
+  sign-ins on exit" on a shared computer. Uninstalling with "Delete the application data" removes the folder.
+- After you clear history, the encrypted backup holds the earlier copy until the next save replaces it.
+- Pages run in Microsoft Edge WebView2; Threadix adds no sandbox of its own.
+- The installer is not signed with a Microsoft-trusted certificate, so SmartScreen may warn. Updates are signed
+  with a key of our own and refused without it.

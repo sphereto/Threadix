@@ -230,6 +230,14 @@ pub async fn content_shortcut(
     if !shortcut_allowed(&name) {
         return Ok(());
     }
+    // Escape (stop loading) is not reported by the engine, and harmless. Other systems have no proof
+    // to ask for; only Windows is released.
+    let pressed = !cfg!(windows)
+        || name == "nav.stop"
+        || crate::page_keys::take_press(&label, &name, std::time::Instant::now());
+    if !pressed {
+        return Ok(());
+    }
     util::emit_main(
         &app,
         "view://shortcut",
